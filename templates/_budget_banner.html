@@ -1,0 +1,14 @@
+{# Плашка бюджета ИИ: ≥80% — жёлтая, ≥100% — красная. Только главному админу (расходы — его сведения).
+   bst — services/budget.status(); если не передан, берём через глобал ai_budget_status(). #}
+{% if current_user and current_user.role == 'admin' and not current_user.operator_id %}
+{% set bst = bst if bst is defined else ai_budget_status() %}
+{% if bst and bst.level %}
+<div class="alert {{ 'alert-error' if bst.level == 'over' else 'alert-warn' }} mb-6" role="status">
+    <i data-lucide="{{ 'alert-octagon' if bst.level == 'over' else 'alert-triangle' }}" class="w-4 h-4 mt-0.5 shrink-0"></i>
+    <span>{% if bst.level == 'over' %}<b>Бюджет ИИ на месяц превышен:</b>{% else %}<b>Бюджет ИИ на месяц почти исчерпан:</b>{% endif %}
+        потрачено ${{ '%.2f' | format(bst.spent) }} из ${{ '%.2f' | format(bst.limit) }} ({{ '%.0f' | format(bst.pct) }}%).
+        {% if bst.level == 'over' %}Вызовы ИИ не блокируются — кнопки только предупреждают.{% endif %}
+        {% if request and request.url.path != '/admin/usage' %}<a href="/admin/usage" class="underline">Расходы ИИ</a>{% endif %}</span>
+</div>
+{% endif %}
+{% endif %}

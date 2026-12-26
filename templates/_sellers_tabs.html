@@ -1,0 +1,13 @@
+{# Вкладки раздела «Продажники»: список продажников, общее по команде и общая база причин (routers/sellers.py, routers/reasons.py) #}
+<nav class="sl-tabs" aria-label="Разделы продажников">
+    <a href="/sellers" {% if tab == 'sellers' %}aria-current="page"{% endif %}>Продажники</a>
+    <a href="/sellers/team" {% if tab == 'team' %}aria-current="page"{% endif %}>Команда</a>
+    <a href="/sellers/reasons" {% if tab == 'reasons' %}aria-current="page"{% endif %}>Причины отказов и покупок</a>
+</nav>
+<style>
+    .sl-tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+    .sl-tabs a { padding: 10px 14px; font-size: 15px; font-weight: 600; color: var(--muted); text-decoration: none;
+                 border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .sl-tabs a:hover { color: var(--ink); }
+    .sl-tabs a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); }
+</style>

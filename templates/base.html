@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Analis — Анализ переписок операторов{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+    <meta name="csrf-token" content="{{ csrf_token | default('') }}">
+    <script src="/static/vendor/chart.umd.min.js"></script>
+    <script src="/static/vendor/lucide.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap');
+
+        :root {
+            --primary: #2747C9;      /* акцент */
+            --primary-700: #1A3399;
+            --ink: #17191E;          /* заголовки */
+            --muted: #5B606B;        /* второстепенный текст */
+            --surface: #ffffff;
+            --bg: #F5F4F0;
+            --line: #E4E2DC;         /* тонкие границы */
+            --line-strong: #8A857B;  /* граница полей ввода (3:1) */
+            --danger: #B42318;       /* опасные действия, счётчики споров */
+            --win: #1F8A66;          /* исход «купил»: точки, полосы, значки */
+            --win-ink: #0F5C45;      /* исход «купил»: текст */
+            --win-bg: #E7F4EE;       /* исход «купил»: фон метки */
+            --lose: #C0473B;         /* исход «отказался / пропал»: точки, полосы, значки */
+            --lose-ink: #8A1F17;     /* исход «отказался / пропал»: текст */
+            --lose-bg: #FBECEA;      /* исход «отказался / пропал»: фон метки */
+            --shadow: 0 1px 2px rgba(15,23,42,.04), 0 8px 24px -12px rgba(15,23,42,.12);
+            --shadow-pop: 0 16px 44px rgba(2,6,23,.17);
+        }
+
+        body {
+            font-family: 'Golos Text', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--ink);
+            overflow-x: clip;
+            max-width: 100%;
+        }
+        html { overflow-x: clip; max-width: 100%; }
+
+        .font-display {
+            font-family: 'Golos Text', system-ui, sans-serif;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+        .page-title { margin: 0; font-family: 'Golos Text', system-ui, sans-serif; font-size: 2.25rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; color: var(--ink); }
+        .page-lede  { margin-top: 6px; font-size: 15px; color: var(--muted); }
+
+        /* Моноширинный — только код и строки для копирования */
+        .font-mono {
+            font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace !important;
+        }
+        /* Табличные цифры — только в числовых колонках таблиц (решение владельца, 2026-11-01) */
+        .num-col { font-variant-numeric: tabular-nums; }
+
+        .nav-link {
+            white-space: nowrap;
+            transition: color .1s ease, background-color .1s ease;
+        }
+        
+        .nav-link:hover {
+            color: var(--primary-700);
+        }
+
+        /* Сортируемые таблицы (static/table_sort.js) */
+        table.js-sort th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
+        table.js-sort th[data-sort]:hover { color: var(--ink); }
+        table.js-sort th .st-arrow { display: inline-block; width: 1em; color: var(--primary); }
+        .data-table th { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: normal; }
+
+        .nav-active {
+            background-color: #EFEDE7;
+            color: var(--ink);
+            font-weight: 600;
+        }
+
+        /* KPI — как в отчёте: без карточки, линия сверху, подпись под числом */
+        .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 20px; }
+        .kpi { border-top: 2px solid var(--ink); padding-top: 10px; }
+        .kpi-num { font-size: 32px; font-weight: 700; line-height: 1.05; color: var(--ink); }
+        .kpi-num span:not([class]) { font-size: 18px; font-weight: 500; color: var(--muted); }
+        .kpi-label { margin-top: 6px; font-size: 14px; line-height: 1.35; color: #4A4F59; }
+        .kpi-note { margin-top: 2px; font-size: 12px; color: var(--muted); }
+
+        .footer {
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        /* Аватар */
+        .avatar { background: var(--ink); }
+        /* Меню пользователя */
+        .user-dropdown { display: block; opacity: 0; visibility: hidden; transform: translateY(-4px); pointer-events: none;
+            transition: opacity .12s ease, transform .12s ease, visibility .12s; }
+        .user-menu.open .user-dropdown { opacity: 1; visibility: visible; transform: translateY(0); pointer-events: auto; }
+        .user-menu.open .user-caret { transform: rotate(180deg); }
+
+        /* Единые кнопки */
+        .btn-primary {
+            display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap;
+            padding: .6rem 1.15rem; font-size: .875rem; font-weight: 600; line-height: 1;
+            color: #fff; background: var(--ink);
+            border-radius: 10px; cursor: pointer;
+            transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+        }
+        .btn-primary:hover { background: #2C2F36; transform: translateY(-1px); }
+        .btn-primary:active, .btn-secondary:active { transform: scale(.96); }
+        .btn-secondary {
+            display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap;
+            padding: .55rem 1.05rem; font-size: .875rem; font-weight: 500; line-height: 1;
+            color: var(--ink); background: #fff; border: 1px solid #D9D6CE; border-radius: 10px; cursor: pointer;
+            transition: background .12s ease, border-color .12s ease, transform .12s ease;
+        }
+        .btn-secondary:hover { background: #FAF9F6; border-color: #C9C5BB; transform: translateY(-1px); }
+        .btn-primary:focus-visible, .btn-secondary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+        .btn-danger {
+            display: inline-flex; align-items: center; gap: .375rem; white-space: nowrap;
+            padding: .45rem .8rem; font-size: .75rem; font-weight: 500; line-height: 1;
+            color: var(--danger); background: #fff; border: 1px solid #F1C7C2; border-radius: 10px; cursor: pointer;
+            transition: background .12s ease, transform .12s ease;
+        }
+        .btn-danger:hover { background: #FCE7E5; }
+        .btn-danger:active { transform: scale(.96); }
+        .btn-danger:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+
+        /* Окно подтверждения (appConfirm) — вместо системного confirm() */
+        .app-dialog { width: min(440px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 16px;
+            background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop); }
+        .app-dialog::backdrop { background: rgba(23,25,30,.38); }
+        .app-dialog[open] { animation: app-dialog-in .16s ease-out; }
+        @keyframes app-dialog-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+        @media (prefers-reduced-motion: reduce) { .app-dialog[open] { animation: none; } }
+        .app-dialog-body { display: flex; gap: 14px; padding: 22px 22px 18px; }
+        .app-dialog-icon { flex: 0 0 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+            background: #EEF1FB; color: var(--primary); }
+        .app-dialog.is-danger .app-dialog-icon { background: #FCE7E5; color: var(--danger); }
+        .app-dialog-title { font-size: 16px; font-weight: 650; line-height: 1.35; margin: 6px 0 6px; letter-spacing: -0.01em; }
+        .app-dialog-text { font-size: 14px; line-height: 1.55; color: var(--muted); white-space: pre-line; }
+        .app-dialog-note { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: #FEF3E2; color: #7A4A06; font-size: 13px; line-height: 1.45; }
+        .app-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px 18px; border-top: 1px solid var(--line); background: #FBFAF7;
+            border-radius: 0 0 16px 16px; }
+        .app-dialog .btn-ok-danger { background: var(--danger); }
+        /* Промежуточная переписка (ещё идёт): ИИ не снижает оценку за отсутствие финала */
+        .tag-interim { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: #FEF3E2;
+            color: #7A4A06; font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap; vertical-align: middle; }
+        .app-dialog .btn-ok-danger:hover { background: #962018; }
+
+        /* Сообщения */
+        .alert { display: flex; gap: .5rem; align-items: flex-start; padding: 12px 16px; border-radius: 12px; font-size: 14px; line-height: 1.5; }
+        .alert-ok    { background: #E3F2EC; color: #0F4F3C; }
+        .alert-error { background: #FCE7E5; color: #8A1F17; }
+        .alert-info  { background: #EEF1FC; color: var(--primary-700); }
+        .alert-warn  { background: #FBEFD9; color: #6B3F00; }
+
+        /* Поле ввода */
+        .field {
+            display: block; width: 100%; padding: .7rem 1rem;
+            font: inherit; font-size: .875rem; line-height: 1.4; color: var(--ink);
+            background: #fff; border: 1px solid var(--line-strong); border-radius: .75rem;
+            transition: border-color .12s ease;
+        }
+        .field::placeholder { color: var(--muted); }
+        .field:focus { outline: 2px solid var(--primary); outline-offset: 0; border-color: var(--primary); }
+        .field.field-sm { padding: .5rem .75rem; }
+        .field.has-icon { padding-left: 2.5rem; }
+        .field-label { display: block; margin-bottom: .375rem; font-size: .875rem; font-weight: 500; color: var(--ink); }
+        .field-hint { margin-top: .375rem; font-size: .75rem; color: var(--muted); }
+
+        /* Пустое состояние */
+        .empty-state {
+            display: flex; flex-direction: column; align-items: center; gap: .5rem;
+            padding: 3rem 1.5rem; text-align: center;
+            border: 1px dashed #D9D6CE; border-radius: 1rem; background: #fff;
+        }
+        .empty-state .empty-ic {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 3rem; height: 3rem; border-radius: 9999px; background: #EFEDE7; color: var(--muted); margin-bottom: .25rem;
+        }
+        .pop { box-shadow: var(--shadow-pop); }
+
+        /* Экраны входа/установки (login.html, setup.html) */
+        .login-wrap { overflow: hidden; width: 100%; max-width: 100%; }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; animation-iteration-count: 1 !important; }
+            .ai-spinner { animation: ai-spin 1.6s linear infinite !important; }
+        }
+    </style>
+    <!-- Tailwind собран заранее: deploy/build_css.sh (конфиг в deploy/tailwind/tailwind.config.js) -->
+    <link rel="stylesheet" href="/static/app.css?v={{ css_v | default('1') }}">
+</head>
+<body>
+    {% set path = request.url.path if request else '' %}
+    {% set is_auth_page = path in ['/login', '/setup'] %}
+    <!-- Top Navigation (скрыта на странице входа) -->
+    {% if not is_auth_page %}
+    <nav class="site-nav bg-white sticky top-0 z-50" style="border-bottom: 1px solid var(--line)">
+        <div class="max-w-screen-xl mx-auto">
+            <div class="flex h-16 items-center px-4 sm:px-6 gap-2">
+                <div class="flex items-center gap-x-3 shrink-0">
+                    <div class="flex items-center gap-x-2.5">
+                        <img src="/static/logo.svg" width="32" height="32" alt="" class="w-8 h-8">
+                        <div>
+                            <span class="font-display text-xl">Analis</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex-1"></div>
+
+                <!-- Nav Links -->
+                {# Полное меню — с xl: на узких экранах вместе с поиском, «Загрузить» и профилем не помещается, там бургер #}
+                <div class="hidden xl:flex items-center text-sm font-medium whitespace-nowrap" style="column-gap: 0">
+                    {% if current_user %}
+                        {% if current_user.role == 'operator' %}
+                            <a href="/my" class="nav-link px-3 py-1.5 text-slate-700 hover:text-slate-900 flex items-center gap-1.5 rounded-lg hover:bg-slate-100">
+                                <i data-lucide="user" class="w-4 h-4"></i>
+                                <span>Мой кабинет</span>
+                            </a>
+                            <a href="/attention" class="nav-link px-3 py-1.5 text-slate-700 hover:text-slate-900 flex items-center gap-1.5 rounded-lg hover:bg-slate-100" title="Переписки, на которые стоит обратить внимание">
+                                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                                <span>Внимание</span>
+                            </a>
+                            <a href="/compare" class="nav-link px-3 py-1.5 text-slate-700 hover:text-slate-900 flex items-center gap-1.5 rounded-lg hover:bg-slate-100" title="Сравнить две переписки с помощью ИИ">
+                                <i data-lucide="git-compare" class="w-4 h-4"></i>
+                                <span>Сравнение</span>
+                            </a>
+                        {% else %}
+                            <a href="/analyses" class="nav-link px-3 py-1.5 text-slate-700 hover:text-slate-900 flex items-center gap-1.5 rounded-lg hover:bg-slate-100">
+                                <i data-lucide="list" class="w-4 h-4"></i>
+                                <span>Все анализы</span>
+                            </a>
+                            <a href="/attention" class="nav-link px-3 py-1.5 text-slate-700 hover:text-slate-900 flex items-center gap-1.5 rounded-lg hover:bg-slate-100" title="Переписки, на которые стоит обратить внимание">
+                                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                                <span>Внимание</span>
+                            </a>
+                            <a href="/compare" class="nav-link px-3 py-1.5 text-slate-700 hover:text-slate-900 flex items-center gap-1.5 rounded-lg hover:bg-slate-100" title="Сравнить две переписки с помощью ИИ">
+                                <i data-lucide="git-compare" class="w-4 h-4"></i>
+                                <span>Сравнение</span>
+                            </a>
+                            <a href="/statistics" class="nav-link px-3 py-1.5 text-slate-700 hover:text-slate-900 flex items-center gap-1.5 rounded-lg hover:bg-slate-100">
+                                <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                                <span>Статистика</span>
+                            </a>
+                            {% if can_see_seller_base is defined and can_see_seller_base(current_user) %}
+                            <a href="/sellers" class="nav-link px-3 py-1.5 text-slate-700 hover:text-slate-900 flex items-center gap-1.5 rounded-lg hover:bg-slate-100" title="База каждого продажника: что исправилось и что повторяется">
+                                <i data-lucide="layers" class="w-4 h-4"></i>
+                                <span>Продажники</span>
+                            </a>
+                            {% endif %}
+                        {% endif %}
+                    {% else %}
+                        {# No nav links for unauthenticated users to avoid duplicates #}
+                    {% endif %}
+                </div>
+
+                <div class="flex-1"></div>
+
+                <!-- User Menu -->
+                <div class="flex items-center gap-x-3">
+                    {% if current_user %}
+                    <a href="/search" class="nav-link w-9 h-9 flex items-center justify-center rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-100" aria-label="Поиск" title="Поиск">
+                        <i data-lucide="search" class="w-4 h-4"></i>
+                    </a>
+                    <a href="/upload" class="btn-primary" style="padding: 7px 14px">
+                        <i data-lucide="upload" class="w-4 h-4"></i><span>Загрузить</span>
+                    </a>
+                    <div class="user-menu relative">
+                        <button type="button" class="user-btn flex items-center gap-2.5 pl-1.5 pr-2.5 py-1.5 rounded-2xl hover:bg-slate-100 transition-colors" aria-haspopup="true" aria-expanded="false">
+                            <span class="avatar w-8 h-8 rounded-full flex items-center justify-center text-white font-semibold text-sm">{{ current_user.username[0] | upper }}</span>
+                            <span class="text-left leading-tight hidden sm:block">
+                                <span class="block text-sm font-semibold text-slate-800">{{ current_user.username }}</span>
+                                <span class="block text-xs text-slate-600">{% if current_user.role == 'admin' %}администратор{% else %}оператор{% endif %}</span>
+                            </span>
+                            <i data-lucide="chevron-down" class="user-caret w-4 h-4 text-slate-500 transition-transform"></i>
+                        </button>
+                        <div class="user-dropdown absolute right-0 top-full mt-2 w-60 bg-white rounded-2xl p-1 z-50 pop">
+                            <div class="flex items-center gap-3 px-3 py-2.5">
+                                <span class="avatar w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold">{{ current_user.username[0] | upper }}</span>
+                                <span class="leading-tight min-w-0">
+                                    <span class="block text-sm font-semibold text-slate-800 truncate">{{ current_user.username }}</span>
+                                    <span class="block text-xs text-slate-600">{% if current_user.role == 'admin' %}Администратор{% else %}Оператор{% endif %}</span>
+                                </span>
+                            </div>
+                            <div class="border-t border-slate-100 my-1"></div>
+                            {% if current_user.role != 'operator' %}
+                            <a href="/admin" class="flex items-center gap-2.5 px-3 py-2 text-sm text-slate-700 rounded-xl hover:bg-slate-100 transition-colors">
+                                <i data-lucide="shield" class="w-4 h-4 text-slate-500"></i><span>Админка</span>
+                            </a>
+                            {% endif %}
+                            <a href="/settings" class="flex items-center gap-2.5 px-3 py-2 text-sm text-slate-700 rounded-xl hover:bg-slate-100 transition-colors">
+                                <i data-lucide="settings" class="w-4 h-4 text-slate-500"></i><span>Настройки</span>
+                            </a>
+                            <a href="/methodology" class="flex items-center gap-2.5 px-3 py-2 text-sm text-slate-700 rounded-xl hover:bg-slate-100 transition-colors">
+                                <i data-lucide="book-open" class="w-4 h-4 text-slate-500"></i><span>Методичка</span>
+                            </a>
+                            <div class="border-t border-slate-100 my-1"></div>
+                            <a href="/logout" class="flex items-center gap-2.5 px-3 py-2 text-sm text-red-600 rounded-xl hover:bg-red-50 transition-colors">
+                                <i data-lucide="log-out" class="w-4 h-4"></i><span>Выйти</span>
+                            </a>
+                        </div>
+                    </div>
+                    {% else %}
+                    {% if not is_auth_page %}
+                    <a href="/login" class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-2xl transition-colors">
+                        <i data-lucide="log-in" class="w-4 h-4 mr-2"></i>
+                        Войти
+                    </a>
+                    {% endif %}
+                    {% endif %}
+                    {% if current_user %}
+                    <button type="button" id="mobile-nav-btn" class="xl:hidden inline-flex items-center justify-center w-11 h-11 rounded-xl text-slate-700 hover:bg-slate-100" aria-label="Меню" aria-expanded="false" aria-controls="mobile-nav">
+                        <i data-lucide="menu" class="w-5 h-5"></i>
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+            {% if current_user %}
+            <div id="mobile-nav" class="hidden xl:hidden border-t border-slate-100 px-4 py-3 space-y-1 bg-white">
+                {% if current_user.role == 'operator' %}
+                    <a href="/my" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="user" class="w-4 h-4"></i><span>Мой кабинет</span>
+                    </a>
+                    <a href="/search" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="search" class="w-4 h-4"></i><span>Поиск</span>
+                    </a>
+                    <a href="/attention" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="alert-triangle" class="w-4 h-4"></i><span>На что обратить внимание</span>
+                    </a>
+                    <a href="/compare" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="git-compare" class="w-4 h-4"></i><span>Сравнение переписок</span>
+                    </a>
+                    <a href="/upload" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="upload" class="w-4 h-4"></i><span>Загрузить</span>
+                    </a>
+                    <a href="/methodology" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="book-open" class="w-4 h-4"></i><span>Методичка</span>
+                    </a>
+                {% else %}
+                    <a href="/admin" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="shield" class="w-4 h-4"></i><span>Админка</span>
+                    </a>
+                    <a href="/analyses" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="list" class="w-4 h-4"></i><span>Все анализы</span>
+                    </a>
+                    <a href="/search" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="search" class="w-4 h-4"></i><span>Поиск</span>
+                    </a>
+                    <a href="/attention" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="alert-triangle" class="w-4 h-4"></i><span>На что обратить внимание</span>
+                    </a>
+                    <a href="/compare" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="git-compare" class="w-4 h-4"></i><span>Сравнение переписок</span>
+                    </a>
+                    <a href="/statistics" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="bar-chart-3" class="w-4 h-4"></i><span>Статистика</span>
+                    </a>
+                    {% if can_see_seller_base is defined and can_see_seller_base(current_user) %}
+                    <a href="/sellers" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="layers" class="w-4 h-4"></i><span>База продажников</span>
+                    </a>
+                    {% endif %}
+                    <a href="/upload" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="upload" class="w-4 h-4"></i><span>Загрузить</span>
+                    </a>
+                    <a href="/methodology" class="flex items-center gap-2.5 px-3 py-2.5 text-sm text-slate-700 rounded-xl hover:bg-slate-100">
+                        <i data-lucide="book-open" class="w-4 h-4"></i><span>Методичка</span>
+                    </a>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </nav>
+    {% endif %}
+
+    <!-- Main Content -->
+    <main class="{% if is_auth_page %}w-full overflow-x-clip{% else %}max-w-screen-xl mx-auto px-4 sm:px-6{% endif %}">
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Footer (скрыт на странице входа) -->
+    {% if not is_auth_page %}
+    <footer class="border-t mt-12 py-6 text-center">
+        <div class="max-w-screen-xl mx-auto px-6">
+            <div class="flex items-center justify-center gap-x-2 text-xs footer">
+                <span>Analis</span> 
+                <span class="text-slate-300">•</span> 
+                <span>Инструмент для анализа переписок операторов</span>
+            </div>
+        </div>
+    </footer>
+    {% endif %}
+
+    <dialog id="app-dialog" class="app-dialog" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-text app-dialog-note">
+        <form method="dialog">
+            <div class="app-dialog-body">
+                <div class="app-dialog-icon" aria-hidden="true"><i data-lucide="circle-help" class="w-5 h-5"></i></div>
+                <div class="min-w-0">
+                    <h2 id="app-dialog-title" class="app-dialog-title"></h2>
+                    <div id="app-dialog-text" class="app-dialog-text"></div>
+                    <div id="app-dialog-note" class="app-dialog-note" hidden></div>
+                </div>
+            </div>
+            <div class="app-dialog-actions">
+                <button type="submit" value="cancel" class="btn-secondary" data-role="cancel">Отмена</button>
+                <button type="submit" value="ok" class="btn-primary" data-role="ok">OK</button>
+            </div>
+        </form>
+    </dialog>
+    <script>
+        // Окно подтверждения в стиле сайта вместо системного confirm()/alert().
+        // appConfirm(text, {title, ok, cancel, danger, note}) → Promise<boolean>; appAlert(text, {title}) → Promise.
+        // Формы: <form data-confirm="текст" [data-confirm-title] [data-confirm-ok] [data-confirm-danger]> — спросит перед отправкой.
+        (function(){
+            var dlg = document.getElementById('app-dialog');
+            var pending = null;
+            function open(text, o, alertOnly){
+                o = o || {};
+                if (!dlg || typeof dlg.showModal !== 'function') {   // очень старый браузер — системное окно
+                    if (alertOnly) { window.alert(text); return Promise.resolve(true); }
+                    return Promise.resolve(window.confirm(text));
+                }
+                if (pending) { pending(false); pending = null; }
+                var danger = !!o.danger;
+                dlg.classList.toggle('is-danger', danger);
+                dlg.querySelector('.app-dialog-title').textContent = o.title || (alertOnly ? 'Внимание' : 'Подтвердите действие');
+                dlg.querySelector('.app-dialog-text').textContent = text || '';
+                var note = dlg.querySelector('.app-dialog-note');
+                note.textContent = o.note || ''; note.hidden = !o.note;
+                var ok = dlg.querySelector('[data-role="ok"]'), cancel = dlg.querySelector('[data-role="cancel"]');
+                ok.textContent = o.ok || (alertOnly ? 'Понятно' : (danger ? 'Удалить' : 'Подтвердить'));
+                ok.classList.toggle('btn-ok-danger', danger);
+                cancel.textContent = o.cancel || 'Отмена';
+                cancel.hidden = !!alertOnly;
+                var icon = dlg.querySelector('.app-dialog-icon');
+                icon.innerHTML = '<i data-lucide="' + (danger ? 'triangle-alert' : (alertOnly ? 'info' : 'circle-help')) + '" class="w-5 h-5"></i>';
+                if (window.lucide && lucide.createIcons) lucide.createIcons();
+                dlg.returnValue = '';
+                if (!dlg.open) dlg.showModal();
+                (danger ? cancel : ok).focus();   // для опасных действий по Enter — отмена
+                return new Promise(function(resolve){ pending = resolve; });
+            }
+            if (dlg) dlg.addEventListener('close', function(){
+                var r = dlg.returnValue === 'ok';
+                if (pending) { var p = pending; pending = null; p(r); }
+            });
+            // Клик по фону закрывает окно — только если и нажали, и отпустили на фоне (не при выделении текста)
+            var downOnBackdrop = false;
+            if (dlg) dlg.addEventListener('mousedown', function(e){ downOnBackdrop = e.target === dlg; });
+            if (dlg) dlg.addEventListener('click', function(e){ if (e.target === dlg && downOnBackdrop) dlg.close('cancel'); downOnBackdrop = false; });
+            window.appConfirm = function(text, o){ return open(text, o, false); };
+            window.appAlert = function(text, o){ return open(text, o, true); };
+            document.addEventListener('submit', function(e){
+                var f = e.target;
+                if (!(f instanceof HTMLFormElement) || !f.dataset.confirm || f.method === 'dialog') return;
+                if (f.dataset.confirmed === '1') { f.dataset.confirmed = ''; return; }
+                e.preventDefault();
+                e.stopPropagation();   // собственные submit-обработчики формы сработают только после подтверждения
+                var submitter = e.submitter || null;
+                appConfirm(f.dataset.confirm, {
+                    title: f.dataset.confirmTitle, ok: f.dataset.confirmOk, danger: f.dataset.confirmDanger === '1'
+                }).then(function(yes){
+                    if (!yes) return;
+                    f.dataset.confirmed = '1';
+                    if (f.requestSubmit) f.requestSubmit(submitter && submitter.form === f ? submitter : undefined); else f.submit();
+                });
+            }, true);
+        })();
+
+        // Initialize Lucide icons
+        document.addEventListener('DOMContentLoaded', function() {
+            var CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+            document.querySelectorAll('form[method="post"], form[method="POST"]').forEach(function(f){
+                if (!f.querySelector('input[name="csrf_token"]') && CSRF) {
+                    var i = document.createElement('input');
+                    i.type = 'hidden'; i.name = 'csrf_token'; i.value = CSRF;
+                    f.appendChild(i);
+                }
+            });
+            if (window.lucide && lucide.createIcons) lucide.createIcons();
+
+            // Дропдаун пользователя
+            var um = document.querySelector('.user-menu');
+            if (um) {
+                var btn = um.querySelector('.user-btn');
+                btn.addEventListener('click', function(e){
+                    e.stopPropagation();
+                    var open = um.classList.toggle('open');
+                    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                });
+                document.addEventListener('click', function(){ um.classList.remove('open'); btn.setAttribute('aria-expanded','false'); });
+                um.querySelector('.user-dropdown').addEventListener('click', function(e){ e.stopPropagation(); });
+            }
+
+            var mb = document.getElementById('mobile-nav-btn');
+            var mn = document.getElementById('mobile-nav');
+            if (mb && mn) {
+                mb.addEventListener('click', function(e){
+                    e.stopPropagation();
+                    var open = !mn.classList.contains('hidden');
+                    open = !open;
+                    mn.classList.toggle('hidden', !open);
+                    mb.setAttribute('aria-expanded', open ? 'true' : 'false');
+                });
+            }
+
+            // Подсветка активного пункта навигации
+            var path = window.location.pathname;
+            document.querySelectorAll('.nav-link').forEach(function(a){
+                var href = a.getAttribute('href');
+                if (href && href !== '/' && path.indexOf(href) === 0) a.classList.add('nav-active');
+            });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="login-wrap relative min-h-screen py-10 flex items-center justify-center px-4 overflow-hidden">
+    <div class="relative w-full max-w-md">
+        <div class="flex items-center gap-2.5 justify-center mb-6">
+            <img src="/static/logo.svg" width="44" height="44" alt="" class="w-11 h-11">
+            <span class="font-display text-3xl tracking-tight">Analis</span>
+        </div>
+        <div class="bg-white border rounded-2xl p-8" style="border-color: var(--line)">
+            <div class="mb-6 text-center">
+                <h1 class="font-display text-3xl tracking-tight text-slate-900">Первый запуск</h1>
+                <p class="text-sm text-slate-600 mt-1">Создайте администратора. Дефолтного пароля нет.</p>
+            </div>
+            {% if error %}
+            <div class="alert alert-error mb-5">{{ error }}</div>
+            {% endif %}
+            <form action="/setup" method="post" class="space-y-4">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div>
+                    <label for="f-username" class="field-label">Логин</label>
+                    <input type="text" name="username" id="f-username" value="admin" required
+                           class="field">
+                </div>
+                <div>
+                    <label for="f-password" class="field-label">Пароль (от 10 символов)</label>
+                    <input type="password" name="password" id="f-password" required minlength="10"
+                           class="field">
+                </div>
+                <div>
+                    <label for="f-password2" class="field-label">Повторите пароль</label>
+                    <input type="password" name="password2" id="f-password2" required minlength="10"
+                           class="field">
+                </div>
+                <button type="submit" class="btn-primary w-full justify-center py-3.5 mt-2">
+                    <span>Создать администратора</span>
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

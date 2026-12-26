@@ -1,0 +1,76 @@
+{# Раскрытие пункта таблицы «Ошибки» / «Сильные стороны» (templates/seller_base.html): переписки одной загрузки по пункту,
+   сгруппированные по отметке, и ручная правка отметки (кнопка «Поправить» — одно нажатие на вариант).
+   Цитата видна всем, у кого есть доступ к базе; ссылка на разбор — только при доступе к нему. #}
+{% import "_macros.html" as fmt %}
+{% set d = p.drill %}
+{% set err = d.code.startswith('e_') %}
+{% set row = ((p.error_rows if err else p.strength_rows) | selectattr('code', 'equalto', d.code) | list | first) if (p.error_rows or p.strength_rows) else none %}
+{% set by = {} %}
+{% for c in d.chats %}{% set _ = by.setdefault(c.state, []).append(c) %}{% endfor %}
+{% set yes_t = 'ошибка есть' if err else 'сделал' %}
+{% set no_t = 'ошибки нет' if err else 'не сделал' %}
+{% set groups = (('yes', 'Ошибка есть' if err else 'Сделал'), ('disputed', 'Под вопросом — проверка разметки не согласилась'),
+                 ('no', 'Ошибки нет' if err else 'Не сделал'), ('na', 'Повода не было')) %}
+{% set state_t = {'yes': yes_t, 'no': no_t, 'na': 'повода не было', 'disputed': 'под вопросом'} %}
+{% set n_app = (by.get('yes', []) | length) + (by.get('no', []) | length) %}
+<div id="drill" class="sb-card sb-dr mb-8" style="scroll-margin-top: 126px">
+    <div class="sb-dr-head">
+        <div>
+            <div class="sb-dr-kicker">{{ 'Ошибка' if err else 'Сильная сторона' }} · {{ d.label }}</div>
+            <h2 class="sb-dr-title">{{ d.title }}</h2>
+            {% if d.chats %}<p class="sb-dr-sum">{% set n_yes = by.get('yes', []) | length %}{% set where = 'где ' ~ ('она могла случиться' if err else 'это было уместно') %}
+                {%- if n_app and n_yes %}{{ 'Ошибка была' if err else 'Сделал' }} в <b>{{ n_yes }}</b> из {{ n_app }} {{ fmt.plural(n_app, 'переписки', 'переписок', 'переписок') }}, {{ where }}
+                {%- elif n_app %}{{ 'Ошибки не было' if err else 'Не сделал' }} ни в одной из {{ n_app }} {{ fmt.plural(n_app, 'переписки', 'переписок', 'переписок') }}, {{ where }}{% elif by.get('disputed') %}Отметки в этой загрузке пока под вопросом{% else %}Ни в одной переписке не было повода{% endif %}
+                {%- if by.get('disputed') %} · под вопросом {{ by.disputed | length }}{% endif %}{% if by.get('na') and n_app %} · ещё в {{ by.na | length }} повода не было{% endif %}</p>{% endif %}
+        </div>
+        <a class="sb-dr-close" href="/sellers/{{ p.operator_id }}?{{ base_q }}#row-{{ d.code }}" aria-label="Свернуть">Свернуть ✕</a>
+    </div>
+    {% if row and row.cells | length > 1 %}
+    <nav class="sb-dr-tabs" aria-label="Загрузки">{% for c in row.cells %}
+        <a class="sb-dr-tab{% if c.batch_id == d.batch_id %} on{% endif %}" href="/sellers/{{ p.operator_id }}?{{ base_q }}&code={{ d.code }}&cell={{ c.batch_id | urlencode }}#drill">
+            <span>Загрузка {{ c.num }}</span><small>{% if c.applicable %}в {{ c.yes }} из {{ c.applicable }}{% elif c.untagged %}не размечено{% else %}повода не было{% endif %}</small></a>
+    {% endfor %}</nav>
+    {% endif %}
+    {#- «нет» и «повода не было» сворачиваются, когда есть что смотреть в первую очередь -#}
+    {% set has_main = by.get('yes') or by.get('disputed') %}
+    {% for key, gtitle in groups if by.get(key) %}
+    {% set fold = has_main and key in ('no', 'na') %}
+    <{{ 'details' if fold else 'section' }} class="sb-dr-group">
+        <{{ 'summary' if fold else 'h3' }} class="sb-dr-gh"><i class="sb-dot {{ 'lose' if (key == 'yes' and err) else 'win' if key == 'yes' else 'q' if key == 'disputed' else 'mute' }}"></i>{{ gtitle }} <span>— {{ by[key] | length }} {{ fmt.plural(by[key] | length, 'переписка', 'переписки', 'переписок') }}</span>{% if fold %}<span class="sb-dr-more">показать</span>{% endif %}</{{ 'summary' if fold else 'h3' }}>
+        <ul class="sb-dr-list">
+        {% for c in by[key] %}
+            <li class="sb-dr-item">
+                <div class="sb-dr-line">
+                    <div class="sb-dr-who"><span class="sb-dr-cl">Переписка с</span><b>{{ c.client_name }}</b>
+                        <span class="sb-note-src">{% if c.source == 'code' and d.code == 'e_reminders' %}посчитано по времени сообщений{% else %}{{ {'user': 'отмечено вручную', 'code': 'по разбору'}.get(c.source, '') }}{% endif %}
+                        {%- if c.source == 'user' %} · {{ 'по времени сообщений' if d.code == 'e_reminders' else 'ИИ' }}: {{ {'yes': 'есть', 'no': 'нет', 'na': 'не применимо', 'disputed': 'под вопросом'}.get(c.ai_state, 'не размечено') }}{% endif %}</span></div>
+                    <div class="sb-dr-acts">
+                        {% if c.can_open %}<a class="sb-link" href="/analysis/{{ c.id }}#a{{ c.id }}">Открыть разбор →</a>{% endif %}
+                        <details class="sb-dr-fix"><summary>Поправить</summary>
+                            <form method="post" action="/sellers/tag/{{ c.id }}/override" class="sb-dr-form">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="code" value="{{ d.code }}">
+                                <input type="hidden" name="back" value="{{ back }}&code={{ d.code }}&cell={{ d.batch_id | urlencode }}#drill">
+                                <span class="sb-note-src">Отметка в этой переписке:</span>
+                                {% set mine = c.state if c.source == 'user' else '' %}
+                                {% for v, t in (('yes', yes_t), ('no', no_t), ('na', 'повода не было')) %}
+                                <button type="submit" name="state" value="{{ v }}" class="sb-seg{% if mine == v %} on{% elif c.state == v %} cur{% endif %}"{% if c.state == v and not mine %} title="Так отмечено сейчас"{% endif %}>{{ t | capitalize }}</button>
+                                {% endfor %}
+                                {% if c.source == 'user' %}<button type="submit" name="state" value="ai" class="sb-seg ghost">Вернуть автоматическую отметку</button>{% endif %}
+                            </form>
+                        </details>
+                    </div>
+                </div>
+                {% if c.quote %}<div class="sb-quote{% if c.quote_by == 'client' %} client{% endif %}">
+                    {%- if d.code == 'e_reminders' %}<span class="sb-quote-by">Когда напоминал:</span>
+                    {%- elif c.quote_by == 'seller' %}<span class="sb-quote-by">Пишет продажник:</span>
+                    {%- elif c.quote_by == 'client' %}<span class="sb-quote-by">Пишет клиент:</span>
+                    {%- else %}<span class="sb-quote-by">Цитата из переписки:</span>{% endif %}{{ c.quote }}</div>{% endif %}
+                {% if c.why %}<div class="sb-dr-why"><span>Почему ИИ так решил:</span> {% if c.why_parts %}{{ fmt.quoted(c.why_parts) }}{% else %}{{ c.why }}{% endif %}</div>{% endif %}
+                {% if c.check_note %}<div class="sb-dr-why"><span>Проверка:</span> {{ c.check_note }}</div>{% endif %}
+            </li>
+        {% endfor %}
+        </ul>
+    </{{ 'details' if fold else 'section' }}>
+    {% endfor %}
+    {% if not d.chats %}<p class="sb-note-src">В этой загрузке пункт не размечен.</p>{% endif %}
+</div>

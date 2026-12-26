@@ -1,0 +1,109 @@
+{# Карточки «Динамика» по сводкам ИИ (уровень группы от загрузки к загрузке) и их графики.
+   dyn_cards — список из app.services.dynamics.operator_dynamics. Страница оператора в админке и база продажника. #}
+{% import "_macros.html" as fmt %}
+    <div class="grid grid-cols-1 {% if dyn_cards | length > 1 %}xl:grid-cols-2{% endif %} gap-4">
+        {% for d in dyn_cards %}
+        {% set last = d.points[-1] %}
+        {% set prev = d.points[-2] if d.points | length > 1 else none %}
+        <section class="bg-white border border-slate-200 rounded-2xl p-5 min-w-0">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-3">
+                <h3 class="font-semibold text-slate-900">{{ d.label }}</h3>
+                <span class="text-xs text-slate-500">{{ d.points | length }} {{ fmt.plural(d.points | length, 'сводка', 'сводки', 'сводок') }}{% if d.scope_note %} · {{ d.scope_note }}{% endif %}</span>
+            </div>
+            <div class="flex flex-wrap gap-x-8 gap-y-2 mb-4 text-sm">
+                <div>
+                    <div class="text-slate-500">Уровень группы</div>
+                    <div><span class="text-xl font-semibold text-slate-900">{{ '%.1f' | format(last.level) }}</span><span class="text-slate-500"> / 10{% if prev %} · было {{ '%.1f' | format(prev.level) }}{% endif %}</span></div>
+                </div>
+                {% if d.stage == 2 and d.has_f4 %}
+                {# Главная цифра — прошли Ф4 (как в отчёте); дошли до Ф4 — рядом мелко #}
+                <div>
+                    <div class="text-slate-500" title="Ф4 · желание купить — фаза продажника, на которой у клиента должно появиться собственное желание купить. Прошли — фаза пройдена; дошли — разговор дошёл до Ф4 с любым исходом">Прошли Ф4 · желание купить</div>
+                    <div><span class="text-xl font-semibold text-slate-900">{{ last.f4_achieved if last.f4_achieved is not none else '—' }}</span><span class="text-slate-500">{% if last.n %} из {{ last.n }}{% endif %}{% if prev and prev.f4_achieved is not none %} · было {{ prev.f4_achieved }}{% endif %}</span></div>
+                    {% if last.f4_reached is not none %}<div class="text-xs text-slate-500">Дошли до Ф4: {{ last.f4_reached }}</div>{% endif %}
+                </div>
+                {% endif %}
+                {% if d.stage == 2 and last.chance is not none %}
+                <div>
+                    <div class="text-slate-500">Средняя готовность клиента купить</div>
+                    <div><span class="text-xl font-semibold text-slate-900">{{ '%.1f' | format(last.chance) if last.chance is not none else '—' }}</span><span class="text-slate-500">{% if prev and prev.chance is not none %} · было {{ '%.1f' | format(prev.chance) }}{% endif %}</span></div>
+                </div>
+                {% endif %}
+            </div>
+            {% if d.enough %}
+            <div style="height: 220px"><canvas id="dyn-chart-{{ d.stage }}" aria-label="Уровень группы по сводкам: {{ d.label }}" role="img"></canvas></div>
+            <div class="flex items-center gap-4 mt-2 text-xs text-slate-500">
+                <span class="inline-flex items-center gap-1.5"><span class="inline-block w-4" style="height:2px;background:var(--primary)"></span>уровень группы</span>
+                {% if d.chart.chance %}<span class="inline-flex items-center gap-1.5"><span class="inline-block w-4" style="border-top:1.5px dashed var(--line-strong)"></span>средняя готовность клиента купить</span>{% endif %}
+            </div>
+            {% else %}
+            <p class="text-sm text-slate-500">Динамика появится после второй сводки</p>
+            {% endif %}
+            {% if d.points | length > 1 %}
+            <details class="mt-3">
+                <summary class="text-sm text-slate-600 cursor-pointer select-none">Все сводки</summary>
+                <div class="overflow-x-auto mt-2">
+                <table class="w-full text-sm data-table">
+                    <thead><tr class="border-b border-slate-200">
+                        <th class="text-left py-2 pr-4">Сводка</th>
+                        <th class="text-right py-2 pr-4">Диалогов</th>
+                        <th class="text-right py-2 pr-4">Уровень</th>
+                        {% if d.stage == 2 and d.has_f4 %}<th class="text-right py-2 pr-4">Дошли до Ф4</th><th class="text-right py-2 pr-4">Прошли Ф4</th>{% endif %}
+                        {% if d.stage == 2 and d.has_chance %}<th class="text-right py-2">Ср. готовность клиента купить</th>{% endif %}
+                    </tr></thead>
+                    <tbody>
+                        {% for p in d.points | reverse %}
+                        <tr class="border-t border-slate-100">
+                            <td class="py-1.5 pr-4 text-slate-700">{{ fmt.dt(p.created_at) }}</td>
+                            <td class="py-1.5 pr-4 text-right num-col">{{ p.n or '—' }}</td>
+                            <td class="py-1.5 pr-4 text-right num-col font-medium">{{ '%.1f' | format(p.level) }}</td>
+                            {% if d.stage == 2 and d.has_f4 %}
+                            <td class="py-1.5 pr-4 text-right num-col">{{ p.f4_reached if p.f4_reached is not none else '—' }}</td>
+                            <td class="py-1.5 pr-4 text-right num-col">{{ p.f4_achieved if p.f4_achieved is not none else '—' }}</td>
+                            {% endif %}
+                            {% if d.stage == 2 and d.has_chance %}<td class="py-1.5 text-right num-col">{{ '%.1f' | format(p.chance) if p.chance is not none else '—' }}</td>{% endif %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                </div>
+            </details>
+            {% endif %}
+        </section>
+        {% endfor %}
+    </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (typeof Chart === 'undefined') return;
+    // Набор как на /admin: шрифт 11, светлая сетка только по Y; уровень — акцент, шанс — тёплый серый пунктир
+    var series = {{ dyn_cards | selectattr('enough') | map(attribute='chart') | list | tojson }};
+    var stages = {{ dyn_cards | selectattr('enough') | map(attribute='stage') | list | tojson }};
+    stages.forEach(function (stage, i) {
+        var c = series[i], ctx = document.getElementById('dyn-chart-' + stage);
+        if (!ctx) return;
+        var datasets = [{ label: 'Уровень', data: c.level, borderColor: '#2747C9', backgroundColor: '#2747C9',
+                          borderWidth: 2, pointRadius: 3, pointHoverRadius: 5, tension: 0 }];
+        if (c.chance) datasets.push({ label: 'Средняя готовность клиента купить', data: c.chance, borderColor: '#8A857B', backgroundColor: '#8A857B',
+                                      borderWidth: 1.5, borderDash: [4, 3], pointRadius: 2, spanGaps: true, tension: 0 });
+        new Chart(ctx, {
+            type: 'line',
+            data: { labels: c.labels, datasets: datasets },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                scales: {
+                    x: { grid: { display: false }, ticks: { font: { size: 11 }, maxRotation: 0, autoSkip: true } },
+                    y: { min: 0, max: 10, grid: { color: '#F0EEE9' }, border: { display: false }, ticks: { font: { size: 11 }, stepSize: 2 } }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: {
+                        label: function (t) { return t.raw == null ? null : t.dataset.label + ': ' + Number(t.raw).toFixed(1); },
+                        footer: function (items) { var n = c.n[items[0].dataIndex]; return n ? 'переписок: ' + n : ''; }
+                    } }
+                }
+            }
+        });
+    });
+});
+</script>

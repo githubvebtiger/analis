@@ -1,0 +1,333 @@
+diff -ruN -x __pycache__ work/app/services/seller_tags.py trial/app/services/seller_tags.py
+--- work/app/services/seller_tags.py	2026-12-24 23:51:27.149733569 +0200
++++ trial/app/services/seller_tags.py	2026-12-24 23:54:41.480815702 +0200
+@@ -55,9 +55,13 @@
+ Оператор нативно подводит собеседника к желанию купить инсайд. По каждому пункту справочника реши:
+ yes — в переписке это есть, и ты можешь показать дословную цитату; no — этого нет;
+ na — повода не было (например, до этой фазы разговор не дошёл).
+-Одно место переписки — один пункт: не ставь одну и ту же реплику двум ошибкам.
+-Не противоречь фазам из разбора без цитаты: если Ф2 по разбору пройдена, «Ни разу не спросил о целях»
+-возможно только с цитатой, где видно, что вопроса не было.
++Одно место переписки — один пункт: не ставь одну и ту же реплику двум ошибкам. Исключение — e_legend:
++это отдельная ошибка, даже если та же реплика уже стоит у другого пункта.
++Фазы из разбора — подсказка, докуда дошёл разговор. Каждый пункт решай сам по тексту переписки.
++e_goals решай так: пройди всю переписку и найди вопрос оператора о целях, планах или деньгах на жизнь; не нашёл —
++место, где собеседник сам рассказал о своих целях, планах или деньгах. Нашёл любое из двух — state no, и в quote
++дословно эта реплика целиком. Не нашёл ни того, ни другого — state yes, quote пустая, в why — что ни вопроса, ни рассказа нет.
++Деньги, вложенные в инсайд, и цена покупки — не «деньги на жизнь».
+ 
+ === МЕТОДИЧКА ЭТАПА 2 ===
+ {_methodology()}
+@@ -91,10 +95,14 @@
+                          "required": ["items", "added"]})
+ 
+ TASK_TAG = ("Задание: разметка. Для КАЖДОГО кода справочника дай элемент items с state yes/no/na; "
+-            "для yes — quote и why. verdict и verdict_why — пустые строки, added — пустой список.")
++            "для yes — quote и why. Исключение — e_goals: при no в quote вся реплика целиком (не меньше трёх слов), "
++            "где был вопрос или рассказ, при yes quote пустая, а why заполнено. "
++            "verdict и verdict_why — пустые строки, added — пустой список.")
+ TASK_CHECK = ("Задание: независимая проверка. Ниже — отметки yes, которые поставил другой проверяющий. "
+               "Перечитай переписку сам. Для каждой отметки дай элемент items с тем же code, state yes, "
+               "verdict confirm (есть, цитата подтверждает) или reject (нет) и verdict_why — почему. "
++              "У e_goals цитаты нет: сам поищи вопрос оператора или рассказ собеседника о целях, планах, деньгах на "
++              "жизнь; нашёл — reject, и в verdict_why дословно это место; не нашёл — confirm. "
+               "Если видишь пункт, который пропущен, добавь его в added с дословной цитатой. "
+               "Остальные поля — пустые строки.\n\nОтметки:\n")
+ 
+@@ -103,7 +111,7 @@
+     if not isinstance(phases, dict) or not phases.get("reached"):
+         return "Фазы по разбору: не определены."
+     parts = [f"Дошли до Ф{phases['reached']}"]
+-    for k in ("f2", "f3", "f4"):
++    for k in ("f3", "f4"):          # статус Ф2 не подсказываем: ИИ копировал его в e_goals (15 из 15 совпадений)
+         st = (phases.get(k) or {}).get("status") if isinstance(phases.get(k), dict) else None
+         if st:
+             parts.append(f"Ф{k[1]}: {_PHASE_RU.get(st, st)}")
+@@ -131,8 +139,42 @@
+     return sorted(out, key=lambda x: T.AI_CODES.index(x["code"]))
+ 
+ 
+-def _check_task(tag: dict, na: Set[str]) -> str:
+-    return TASK_CHECK + json.dumps(yes_items(tag, na), ensure_ascii=False, sort_keys=True)
++# Находки разбора, которые проверка сверяет сама: поле разбора → коды, которыми их можно добавить
++REVIEW_CODES = {"legend_slips": ("e_legend",), "missed_signals": ("e_missed_signal", "e_no_argument")}
++TASK_REVIEW = ("\n\nНаходки из разбора этой переписки — их сделал другой проверяющий, он мог ошибиться. Проверь каждую "
++               "сам по тексту и по справочнику (с его «Не считается»). Подтвердилась, а среди отметок её нет — добавь в "
++               "added: legend_slips — код e_legend; missed_signals — e_missed_signal, а если это сомнение или возражение, "
++               "на которое не было довода, — e_no_argument. quote — та же цитата, что в находке. "
++               "Не подтвердилась — не добавляй.\n")
++
++
++def review_of(data: Optional[dict]) -> dict:
++    """Находки разбора для проверки: {legend_slips: [{quote, note}], missed_signals: [...]} — только непустые."""
++    out = {}
++    for k in REVIEW_CODES:
++        rows = [{"quote": str(x.get("quote") or "")[:400], "note": str(x.get("note") or "")[:300]}
++                for x in _list(data, k) if isinstance(x, dict) and x.get("quote")]
++        if rows:
++            out[k] = rows
++    return out
++
++
++def _check_task(tag: dict, na: Set[str], review: Optional[dict] = None) -> str:
++    return (TASK_CHECK + json.dumps(yes_items(tag, na), ensure_ascii=False, sort_keys=True)
++            + (TASK_REVIEW + json.dumps(review, ensure_ascii=False, sort_keys=True) if review else ""))
++
++
++def _from_review(code: str, quote: str, review: Optional[dict]) -> bool:
++    """Добавленный проверкой пункт — это находка разбора? Тогда его видели двое: разбор и проверка по тексту."""
++    q = _norm_words(_strip_author(quote, ""))
++    if len(q.split()) < MIN_QUOTE_WORDS:
++        return False
++    for k, codes in REVIEW_CODES.items():
++        for x in _list(review, k) if code in codes else []:
++            r = _norm_words(_strip_author(str(x.get("quote") or ""), ""))
++            if len(r.split()) >= MIN_QUOTE_WORDS and (f" {q} " in f" {r} " or f" {r} " in f" {q} "):
++                return True
++    return False
+ 
+ 
+ def build_requests(transcript: str, phases: Optional[dict], interim: bool, tag_answer: dict,
+@@ -270,7 +312,8 @@
+     return out
+ 
+ 
+-def merge(tag: dict, check: dict, transcript: str, client_name: str, na: Set[str]) -> Dict[str, dict]:
++def merge(tag: dict, check: dict, transcript: str, client_name: str, na: Set[str],
++          review: Optional[dict] = None) -> Dict[str, dict]:
+     """Итог разметки по пунктам: yes | no | na | disputed («под вопросом»). Пункта, который ИИ пропустил,
+     в итоге нет — на странице он «не размечен». См. таблицу «Итог по пункту» в описании."""
+     res: Dict[str, dict] = {}
+@@ -281,12 +324,21 @@
+         if code in na:
+             res[code] = {"state": "na", "v": v, "by": "code"}
+             continue
++        if code == "e_goals" and it["state"] == "no":
++            # «спросил» — только с доказательством: дословным местом, где был вопрос или рассказ собеседника
++            proof = str(it.get("quote") or "")[:400]
++            res[code] = ({"state": "no", "v": v, "proof": proof} if quote_found(proof, transcript, client_name) else
++                         {"state": "disputed", "v": v, "quote": "", "why": str(it.get("why") or "")[:300],
++                          "check_note": "ИИ не показал, где был вопрос о целях или деньгах"})
++            continue
+         if it["state"] != "yes":
+             res[code] = {"state": it["state"], "v": v}
+             continue
+         q, why = str(it.get("quote") or "")[:400], str(it.get("why") or "")[:300]
+         c = checks.get(code) or {}
+-        if not quote_found(q, transcript, client_name):
++        if code == "e_goals":
++            q = ""                               # ошибка — «этого не было», показать дословно нечего
++        if code != "e_goals" and not quote_found(q, transcript, client_name):
+             state, note = "disputed", "цитата не найдена в переписке"
+         elif c.get("verdict") == "confirm":
+             state, note = "yes", ""
+@@ -300,11 +352,18 @@
+             res[code] = {"state": "na", "v": T.BY_CODE[code]["v"], "by": "code"}
+     for a in _list(check, "added"):
+         code = a.get("code") if isinstance(a, dict) else None
+-        if code in T.AI_CODES and code not in na and res.get(code, {}).get("state") in (None, "no") \
++        if code not in T.AI_CODES or code in na or code == "e_goals":      # e_goals решают доказательство и verdict
++            continue
++        both = _from_review(code, str(a.get("quote") or ""), review)
++        # находка разбора, подтверждённая проверкой, важнее «повода не было» и «под вопросом» от первого прохода
++        if res.get(code, {}).get("state") in ((None, "no", "na", "disputed") if both else (None, "no")) \
+                 and quote_found(str(a.get("quote") or ""), transcript, client_name):
+-            res[code] = {"state": "disputed", "v": T.BY_CODE[code]["v"], "quote": str(a.get("quote"))[:400],
+-                         "why": str(a.get("why") or "")[:300], "check_note": "добавлено при проверке"}
++            res[code] = {"state": "yes" if both else "disputed", "v": T.BY_CODE[code]["v"],
++                         "quote": str(a.get("quote"))[:400], "why": str(a.get("why") or "")[:300],
++                         "check_note": "нашёл разбор, проверка подтвердила" if both else "добавлено при проверке"}
+     _one_event_one_item(res)
++    if res.get("e_legend", {}).get("state") == "yes" and res.get("s_legend", {}).get("state") in ("yes", "disputed"):
++        res["s_legend"].update(state="no", check_note="стоит «Ломает легенду»")      # и то и другое сразу не бывает
+     return res
+ 
+ 
+@@ -355,6 +414,15 @@
+ _warm_until = 0.0
+ 
+ 
++def _data_of(a: dict) -> Optional[dict]:
++    try:
++        q = json.loads(a.get("llm_qualitative_json") or "null")
++    except (TypeError, ValueError):
++        return None
++    d = q.get("data") if isinstance(q, dict) else None
++    return d if isinstance(d, dict) else None
++
++
+ def _phases_of(a: dict) -> Optional[dict]:
+     try:
+         q = json.loads(a.get("llm_qualitative_json") or "null")
+@@ -387,7 +455,7 @@
+         if not has_messages(transcript):
+             fail_seller_tag(aid, errors.SELLER_NO_MESSAGES, token)
+             return
+-        phases, interim = _phases_of(a), bool(a.get("interim"))
++        phases, interim, review = _phases_of(a), bool(a.get("interim")), review_of(_data_of(a))
+         na = T.code_na(phases, interim)
+         block, model = transcript_block(transcript, phases, interim), tag_model()
+         with llm_context(analysis_id=aid, operator_id=a.get("operator_id"), stage=2):
+@@ -395,13 +463,13 @@
+             if not _items(tag):                   # пункты na от кода есть всегда — проверяем сам ответ ИИ
+                 raise LLMCallError(errors.AI_BAD_ANSWER)   # до платной проверки
+             pulse_seller_tag(aid, token)
+-            check = _ask_check(block, _check_task(tag, na), model)
+-        result = merge(tag, check, transcript, a.get("client_name") or "", na)
++            check = _ask_check(block, _check_task(tag, na, review), model)
++        result = merge(tag, check, transcript, a.get("client_name") or "", na, review)
+         for c in T.AI_CODES:             # пропущенный ИИ пункт — не то же, что новый в справочнике (B.rules_changed)
+             result.setdefault(c, {"state": "skipped", "v": T.BY_CODE[c]["v"]})
+         if interim_changed(aid, interim):
+             src, rerun = INTERIM_CHANGED_SRC, True     # отметку сменили, пока ИИ размечал — разметить заново
+-        save_seller_tag(aid, token, {"src": src, "result": result, "raw": {"tag": tag, "check": check},
++        save_seller_tag(aid, token, {"src": src, "result": result, "raw": {"tag": tag, "check": check, "review": review},
+                                      "phases": phases, "model": model})
+     except (LLMConfigError, LLMCallError) as e:
+         fail_seller_tag(aid, str(e), token)
+diff -ruN -x __pycache__ work/app/services/seller_taxonomy.py trial/app/services/seller_taxonomy.py
+--- work/app/services/seller_taxonomy.py	2026-12-24 23:39:46.118861423 +0200
++++ trial/app/services/seller_taxonomy.py	2026-12-24 23:54:41.464815776 +0200
+@@ -14,14 +14,15 @@
+ 
+ from typing import Dict, List, Optional, Set
+ 
+-TAXONOMY_VERSION = 2   # 2026-12-22: s_warm и s_responsive стояли у всех переписок — ужесточены
++TAXONOMY_VERSION = 3   # 2026-12-24: e_goals решается по тексту, а не по статусу Ф2; e_legend — как в разборе;
++                       # находки разбора (легенда, сигналы) идут на проверку — v подняты у всех, кого это меняет
+ SECTIONS = ("f2", "f3", "f4", "talk", "strength")
+ SECTION_LABELS = {"f2": "Ф2 — доверие и цели", "f3": "Ф3 — возражения", "f4": "Ф4 — желание купить",
+                   "talk": "Общение", "strength": "Сильные стороны"}
+ 
+ ITEMS: List[Dict] = [
+     # ── Ошибки Ф2 ──
+-    {"code": "e_goals", "kind": "error", "section": "f2", "v": 1,
++    {"code": "e_goals", "kind": "error", "section": "f2", "v": 2,
+      "title": "Ни разу не спросил о целях и деньгах на жизнь",
+      "desc": "За всю переписку оператор ни разу не спросил собеседника о целях, планах или деньгах на жизнь, "
+              "и собеседник сам о них не рассказал.",
+@@ -41,7 +42,7 @@
+      "not": "Рассказ о своей покупке после того, как контакт завязался, — стандарт сценария. "
+             "Осторожность в рассказе о своём результате — норма."},
+     # ── Ошибки Ф3 ──
+-    {"code": "e_no_argument", "kind": "error", "section": "f3", "v": 1,
++    {"code": "e_no_argument", "kind": "error", "section": "f3", "v": 2,
+      "title": "Возражение без довода по сути",
+      "desc": "Собеседник высказал сомнение или возражение, а оператор не привёл довода по сути: ушёл в сторону, "
+              "ответил встречным вопросом на конкретное возражение, формально согласился.",
+@@ -78,7 +79,7 @@
+      "not": "Оператор свернул весь разговор — это «Сухо свернул или сам оборвал весь разговор». Осторожность "
+             "к своему результату («вдруг просто повезло», «посмотрим, как дальше пойдёт») — норма."},
+     # ── Ошибки общения ──
+-    {"code": "e_missed_signal", "kind": "error", "section": "talk", "v": 1,
++    {"code": "e_missed_signal", "kind": "error", "section": "talk", "v": 2,
+      "title": "Прошёл мимо сигнала или вопроса собеседника",
+      "desc": "Собеседник задал вопрос, поделился важным (проблема, переживание, деньги), а оператор прошёл мимо.",
+      "not": "Возражение по теме — это «Возражение без довода по сути»; «не спросил о деньгах» — это "
+@@ -90,10 +91,12 @@
+      "desc": "Оператор отвечает шаблонными заготовками, которые не связаны с тем, что написал собеседник.",
+      "not": "Вопросы сценария Ф2 и шаги скрипта, в том числе пересланная переписка с наставником или "
+             "знакомым, — заготовки по замыслу, не ошибка."},
+-    {"code": "e_legend", "kind": "error", "section": "talk", "v": 1,
++    {"code": "e_legend", "kind": "error", "section": "talk", "v": 2,
+      "title": "Ломает легенду",
+-     "desc": "Оператор противоречит своей легенде: путает факты о себе, возрасте, работе, семье, своём опыте.",
+-     "not": "Осторожность в рассказе о своём результате — норма."},
++     "desc": "Оператор противоречит тому, что сам писал о себе раньше (возраст, работа, семья, город, суммы, свой опыт), "
++             "называет собеседника чужим именем или шлёт сообщение, явно предназначенное другому.",
++     "not": "Осторожность в рассказе о своём результате — норма. Пересланная по сценарию переписка с наставником или "
++            "знакомым — не сообщение, предназначенное другому, и факты о её авторе — не факты об операторе."},
+     {"code": "e_dry_end", "kind": "error", "section": "talk", "v": 1,
+      "title": "Сухо свернул или сам оборвал весь разговор",
+      "desc": "Оператор сам сухо закончил весь разговор или оборвал его, не оставив тепла.",
+diff -ruN -x __pycache__ work/tests/test_fixes_dec.py trial/tests/test_fixes_dec.py
+--- work/tests/test_fixes_dec.py	2026-12-24 23:39:46.130861403 +0200
++++ trial/tests/test_fixes_dec.py	2026-12-24 23:54:41.468815758 +0200
+@@ -381,7 +381,7 @@
+     assert "отсюда начинай" not in p and "образцово" in p and "отреагировал сухо или мимо его слов" in p
+     assert "sale" not in p and "этапа продажника" not in p and "не ниже 7." not in p
+     assert "отреагировал сухо или мимо его слов" not in Q.system_single(2)
+-    assert T.TAXONOMY_VERSION == 2 and T.BY_CODE["s_warm"]["v"] == T.BY_CODE["s_responsive"]["v"] == 2
++    assert T.TAXONOMY_VERSION == 3 and T.BY_CODE["s_warm"]["v"] == T.BY_CODE["s_responsive"]["v"] == 2
+ 
+ 
+ # ── Opus 5.6 с запасной Opus 5.5 ─────────────────────────────────────────────
+diff -ruN -x __pycache__ work/tests/test_seller_base.py trial/tests/test_seller_base.py
+--- work/tests/test_seller_base.py	2026-12-24 23:39:46.130861403 +0200
++++ trial/tests/test_seller_base.py	2026-12-24 23:54:41.468815758 +0200
+@@ -12,7 +12,7 @@
+ 
+ 
+ def _tag(**states):
+-    return {"status": "done", "result_json": json.dumps({c: {"state": s, "v": 1, "quote": "q"} for c, s in states.items()})}
++    return {"status": "done", "result_json": json.dumps({c: {"state": s, "v": B.T.BY_CODE[c]["v"], "quote": "q"} for c, s in states.items()})}
+ 
+ 
+ def test_chat_items_priority():
+@@ -32,7 +32,7 @@
+               "outcome": {}, "interim": False, "script": None} for _ in states]
+     for ch, st in zip(chats, states):
+         for c, s in st.items():
+-            ch["items"][c] = {"state": s, "source": "ai", "v": 1}
++            ch["items"][c] = {"state": s, "source": "ai", "v": B.T.BY_CODE[c]["v"]}
+     return B.upload_stats(chats)
+ 
+ 
+diff -ruN -x __pycache__ work/tests/test_seller_tags.py trial/tests/test_seller_tags.py
+--- work/tests/test_seller_tags.py	2026-12-24 23:39:46.130861403 +0200
++++ trial/tests/test_seller_tags.py	2026-12-24 23:54:41.468815758 +0200
+@@ -334,7 +334,53 @@
+     check = _tag({"code": "e_goals", "verdict": "confirm"}, {"code": "e_no_argument", "verdict": "confirm"})
+     res = S.merge(tag, check, TX, "Маша", na=set())
+     assert res["e_no_argument"]["state"] == "yes"
+-    assert res["e_goals"]["state"] == "disputed"
++    assert res["e_goals"]["state"] == "yes" and res["e_goals"]["quote"] == ""      # «этого не было» — цитаты и нет
++
++
++def test_goals_needs_proof_that_question_was():
++    """e_goals: «нет ошибки» — только с дословным местом, где был вопрос или рассказ; «есть» — без цитаты, решает проверка."""
++    def goals(state, quote="", **check):
++        chk = _tag({"code": "e_goals", **check}) if check else _tag()
++        return S.merge(_tag({"code": "e_goals", "state": state, "quote": quote}), chk, TX, "Маша", na=set())["e_goals"]
++    assert goals("no", "ну как знаешь")["state"] == "no" and goals("no", "ну как знаешь")["proof"] == "ну как знаешь"
++    assert goals("no", "такого в тексте не было")["state"] == "disputed" and goals("no")["state"] == "disputed"
++    assert goals("yes", verdict="confirm")["state"] == "yes"
++    r = goals("yes", verdict="reject", verdict_why="спросил вот тут")
++    assert r["state"] == "disputed" and "спросил вот тут" in r["check_note"]
++
++
++def test_review_findings_go_to_check_and_count_when_confirmed():
++    data = {"legend_slips": [{"quote": "ну как знаешь", "note": "н"}, {"quote": ""}, 5],
++            "missed_signals": [{"quote": "а ты сам покупал?", "note": "м", "suggested": "лишнее"}], "phases": {}}
++    rev = S.review_of(data)
++    assert rev == {"legend_slips": [{"quote": "ну как знаешь", "note": "н"}],
++                   "missed_signals": [{"quote": "а ты сам покупал?", "note": "м"}]}
++    assert S.review_of(None) == {} and S.review_of({"legend_slips": "x"}) == {}
++    task = S._check_task(_tag(), set(), rev)
++    assert "Находки из разбора" in task and "ну как знаешь" in task and "лишнее" not in task
++    assert "Находки из разбора" not in S._check_task(_tag(), set(), {})
++    check = _tag(added=[{"code": "e_legend", "quote": "ну как знаешь", "why": "w"},
++                        {"code": "e_missed_signal", "quote": "а ты сам покупал?", "why": "w"},
++                        {"code": "e_argues", "quote": "ну как знаешь", "why": "w"}])       # этим кодом находки не добавляют
++    got = {c: r["state"] for c, r in S.merge(_tag(), check, TX, "Маша", na=set(), review=rev).items()}
++    assert got == {"e_legend": "yes", "e_missed_signal": "yes", "e_argues": "disputed"}
++    assert S.merge(_tag(), check, TX, "Маша", na=set())["e_legend"]["state"] == "disputed"  # без разбора — под вопросом
++
++
++def test_review_finding_beats_na_and_disputed_but_not_code_na():
++    rev = {"legend_slips": [{"quote": "ну как знаешь", "note": ""}]}
++    add = [{"code": "e_legend", "quote": "ну как знаешь", "why": "w"}, {"code": "e_goals", "quote": "ну как знаешь", "why": "w"}]
++    tag = _tag({"code": "e_legend", "state": "na"}, {"code": "s_legend", "state": "yes", "quote": "ну как знаешь"},
++               {"code": "e_goals", "state": "no", "quote": "ну как знаешь"})
++    res = S.merge(tag, _tag({"code": "s_legend", "verdict": "confirm"}, added=add), TX, "Маша", na=set(), review=rev)
++    assert res["e_legend"]["state"] == "yes" and res["s_legend"]["state"] == "no"      # ломает и держит сразу — не бывает
++    assert res["e_goals"]["state"] == "no"                                             # доказанное «спросил» не снимаем
++    assert S.merge(tag, _tag(added=add), TX, "Маша", na={"e_legend"}, review=rev)["e_legend"]["state"] == "na"
++
++
++def test_phase_two_status_is_not_hinted():
++    line = S._phases_line({"reached": 4, "f2": {"status": "partial"}, "f3": {"status": "achieved"}, "f4": {"status": "failed"}})
++    assert "Ф2" not in line and "Ф3: пройдена" in line and "Ф4: провал" in line
+ 
+ 
+ def test_one_event_compares_on_word_boundaries():

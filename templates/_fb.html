@@ -1,0 +1,14 @@
+{# «Не согласен»: контрол у пункта отчёта ИИ. fi — fb_info(kind, aid, тип, пункт) из main.py.
+   Форма спора рисуется скриптом в dashboard.html; текст пункта уходит на сервер и сверяется с разбором. #}
+{% macro ctl(fi) -%}
+{%- if fi.enabled -%}
+<span class="fb" data-fb-kind="{{ fi.kind }}" data-fb-aid="{{ fi.aid }}" data-fb-type="{{ fi.type }}" data-fb-text="{{ fi.text }}">
+{%- if fi.hidden -%}
+<span class="fb-tag" title="{{ fi.comments | join('\n') }}">скрыто после спора</span><button type="button" class="fb-act" data-fb-unhide="{{ fi.fid }}">вернуть</button>
+{%- else -%}
+{%- if fi.on %}<span class="fb-mark" tabindex="0" title="{{ fi.comments | join('\n') }}">оспорено</span>{% endif -%}
+<button type="button" class="fb-btn">Не согласен</button>
+{%- endif -%}
+</span>
+{%- endif -%}
+{%- endmacro %}

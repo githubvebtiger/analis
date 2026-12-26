@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+
+{% block content %}
+{% import "_macros.html" as fmt %}
+<div class="py-8">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-8">
+        <div>
+            <h1 class="page-title">Общая статистика</h1>
+            <p class="page-lede">
+                {% if op %}Показатели по перепискам оператора {% for o in ops if o.id == op %}<b>{{ o.name }}</b>{% endfor %}.{% else %}Сводные показатели по всем перепискам всех операторов.{% endif %}
+            </p>
+        </div>
+        <div class="flex items-end gap-2">
+        {% if overall and overall.reports %}
+        <a href="/statistics.csv{% if op %}?op={{ op }}{% endif %}" class="btn-secondary" title="Все переписки{% if op %} выбранного оператора{% endif %} — файл для Excel"><i data-lucide="download" class="w-4 h-4"></i><span>Скачать CSV</span></a>
+        {% endif %}
+        {% if ops %}
+        <form method="get" action="/statistics" class="flex items-end gap-2">
+            <div>
+                <label for="st-op" class="field-label">Оператор</label>
+                <select id="st-op" name="op" class="field field-sm" onchange="this.form.submit()">
+                    <option value="">все операторы</option>
+                    {% for o in ops %}<option value="{{ o.id }}"{% if op == o.id %} selected{% endif %}>{{ o.name }}</option>{% endfor %}
+                </select>
+            </div>
+            <noscript><button type="submit" class="btn-secondary">Показать</button></noscript>
+        </form>
+        {% endif %}
+        </div>
+    </div>
+
+    {% if overall and overall.reports %}
+    <!-- Крупные KPI -->
+    <div class="kpi-row mb-8">
+        <div class="kpi">
+            <div class="kpi-num">{{ fmt.dur(overall.overall_median_seconds) }}</div>
+            <div class="kpi-label">Медиана ответа</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-num">{% if overall.overall_ratio %}{{ overall.overall_ratio | ratio }}<span>×</span>{% else %}—{% endif %}</div>
+            <div class="kpi-label" title="Отношение символов оператора к символам клиента по всем перепискам (сумма к сумме)">Во сколько раз оператор пишет больше клиента</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-num">{{ fmt.num(overall.total_op_chars) }}<span> / {{ fmt.num(overall.total_cl_chars) }}</span></div>
+            <div class="kpi-label">Знаков: оператор / клиент</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-num">{{ fmt.num(overall.reports) }}<span> / {{ fmt.num(overall.total_n) }}</span></div>
+            <div class="kpi-label" title="Переписок — сколько загружено; ответов оператора — сколько раз оператор ответил на сообщения клиента">Переписок / ответов оператора</div>
+        </div>
+    </div>
+
+    <div class="text-xs text-slate-500 mb-8">Медиана — по методичке медиана по-переписочных медиан; коэффициент — по суммарным символам всех переписок. Пояснения к метрикам — в блоках отчёта (иконка ⓘ) и в <a href="/methodology" class="text-blue-600 hover:underline">методичке</a>.</div>
+
+    {% if per_analysis %}
+    {% set ST_FIRST = 25 %}
+    <div class="flex items-end justify-between gap-4 mb-3">
+        <div>
+            <h2 class="font-semibold text-xl">По перепискам</h2>
+            <p class="text-sm text-slate-500 mt-1">Время ответа и объём текста в каждой переписке. Нажмите на заголовок столбца — таблица отсортируется.{% if total_rows > per_analysis | length %} Показаны последние {{ per_analysis | length }} из {{ total_rows }} — все есть в CSV.{% endif %}</p>
+        </div>
+        <span class="text-sm text-slate-500 shrink-0">{{ per_analysis | length }} {{ fmt.plural(per_analysis | length, 'переписка', 'переписки', 'переписок') }}</span>
+    </div>
+    <div class="st-box bg-white border border-slate-200 rounded-2xl mb-8">
+        <table id="st-table" class="w-full text-sm data-table st-table js-sort{% if per_analysis | length > ST_FIRST + 5 %} st-cut{% endif %}">
+            <thead>
+                <tr>
+                    <th class="text-left px-6 py-3" data-sort="text">Клиент</th>
+                    <th class="text-left px-3 py-3" data-sort="text">Оператор</th>
+                    <th class="text-right px-3 py-3 st-grp" data-sort="num" title="Медиана времени ответа оператора в переписке">Медиана ответа</th>
+                    <th class="text-right px-3 py-3" data-sort="num" title="Самый быстрый ответ">Мин</th>
+                    <th class="text-right px-3 py-3" data-sort="num" title="Самый долгий ответ">Макс</th>
+                    <th class="text-right px-3 py-3" data-sort="num" title="Сколько раз оператор ответил на сообщения клиента">Ответов</th>
+                    <th class="text-right px-3 py-3 st-grp" data-sort="num" title="Сколько знаков написал оператор">Знаков оператора</th>
+                    <th class="text-right px-3 py-3" data-sort="num" title="Сколько знаков написал клиент">Знаков клиента</th>
+                    <th class="text-right px-3 py-3" data-sort="num" title="Во сколько раз оператор пишет больше клиента; меньше 1 — пишет меньше">Пишет больше, ×</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for a in per_analysis %}
+                {% set d = a.filename | file_date %}
+                <tr class="border-t border-slate-100">
+                    <td class="px-6 py-3"><a href="/analysis/{{ a.id }}" class="font-medium hover:text-blue-700">{{ a.client_name or '—' }}</a>{% if a.filename %}<span class="st-file" title="Файл: {{ a.filename }}">{% if d %}переписка от {{ d }}{% else %}{{ a.filename }}{% endif %}</span>{% endif %}</td>
+                    <td class="px-3 py-3 text-slate-700">{{ a.operator_name }}</td>
+                    <td class="px-3 py-3 text-right num-col whitespace-nowrap st-grp" data-v="{{ a.median if a.median is not none else '' }}">{{ fmt.dur(a.median) }}</td>
+                    <td class="px-3 py-3 text-right num-col whitespace-nowrap text-slate-600" data-v="{{ a.min if a.min is not none else '' }}">{{ fmt.dur(a.min) }}</td>
+                    <td class="px-3 py-3 text-right num-col whitespace-nowrap text-slate-600" data-v="{{ a.max if a.max is not none else '' }}">{{ fmt.dur(a.max) }}</td>
+                    <td class="px-3 py-3 text-right num-col whitespace-nowrap text-slate-600" data-v="{{ a.n if a.n is not none else '' }}">{{ a.n if a.n is not none else '—' }}</td>
+                    <td class="px-3 py-3 text-right num-col whitespace-nowrap st-grp" data-v="{{ a.chars_op if a.chars_op is not none else '' }}">{{ fmt.num(a.chars_op) if a.chars_op is not none else '—' }}</td>
+                    <td class="px-3 py-3 text-right num-col whitespace-nowrap" data-v="{{ a.chars_cl if a.chars_cl is not none else '' }}">{{ fmt.num(a.chars_cl) if a.chars_cl is not none else '—' }}</td>
+                    <td class="px-3 py-3 text-right num-col whitespace-nowrap font-semibold" data-v="{{ a.ratio if a.ratio is not none else '' }}">{{ a.ratio | ratio }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if per_analysis | length > ST_FIRST + 5 %}
+        <button type="button" class="st-more" onclick="document.getElementById('st-table').classList.remove('st-cut'); this.remove();">Показать все {{ per_analysis | length }} {{ fmt.plural(per_analysis | length, 'переписку', 'переписки', 'переписок') }}</button>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% if client_profiles %}
+    <h2 class="font-semibold text-xl mb-3">По клиентам</h2>
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <div class="overflow-x-auto">
+        <table class="w-full text-sm data-table">
+            <thead class="bg-slate-50">
+                <tr>
+                    <th class="text-left px-6 py-3">Клиент</th>
+                    <th class="text-right px-6 py-3">Переписок</th>
+                    <th class="text-right px-6 py-3">Ответов</th>
+                    <th class="text-right px-6 py-3">Медиана ответа</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for name, prof in client_profiles.items() %}
+                <tr class="border-t border-slate-100">
+                    <td class="px-6 py-3 font-medium">{{ name }}</td>
+                    <td class="px-4 py-3 text-right num-col whitespace-nowrap">{{ prof.total_chats }}</td>
+                    <td class="px-4 py-3 text-right num-col whitespace-nowrap">{{ prof.n_responses_total or '—' }}</td>
+                    <td class="px-4 py-3 text-right num-col whitespace-nowrap">{{ fmt.dur(prof.median_response_seconds) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+    {% elif current_user and current_user.role != 'operator' %}
+    <div class="text-sm text-slate-600">Сравнение по операторам — на странице <a href="/admin" class="text-blue-600 hover:underline">админки</a>.</div>
+    {% endif %}
+
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-ic"><i data-lucide="bar-chart-3" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">Пока нет данных</div>
+        <div class="text-sm text-slate-600">Загрузите переписки, чтобы увидеть статистику.</div>
+        <a href="/upload" class="btn-primary mt-3"><i data-lucide="upload" class="w-4 h-4"></i><span>Загрузить переписки</span></a>
+    </div>
+    {% endif %}
+</div>
+<style>
+    .st-table th { white-space: normal; vertical-align: bottom; }
+    .st-table th[data-sort="num"] { text-align: right; }
+    .st-table td:first-child { overflow-wrap: anywhere; }   /* «VK_Имя_2026_10_09_17_24» без пробелов не распирает таблицу */
+    .st-table th:last-child, .st-table td:last-child { padding-right: 24px; }
+    .st-table .st-grp { border-left: 1px solid var(--line); }
+    .st-file { display: block; max-width: 320px; margin-top: 2px; font-size: 13px; color: var(--muted);
+               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* шапка таблицы закреплена под меню сайта; рамка без прокрутки (overflow: clip), иначе sticky не работает */
+    .st-box { overflow: clip; }
+    .st-table thead th { position: sticky; top: 64px; z-index: 1; background: #F8FAFC; box-shadow: inset 0 -1px 0 var(--line); }
+    /* первые 25 строк; сортировка переставляет строки — скрываются всегда те, что ниже 25-й */
+    .st-table.st-cut tbody tr:nth-child(n+26) { display: none; }
+    .st-more { display: block; width: 100%; padding: 12px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; color: #1d4ed8; background: #fff; }
+    .st-more:hover { background: #F8FAFC; }
+</style>
+<script src="/static/table_sort.js"></script>
+{% endblock %}

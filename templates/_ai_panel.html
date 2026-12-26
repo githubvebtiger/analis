@@ -1,0 +1,40 @@
+{% if r.ai_state == 'done' %}
+{# Перегенерация идёт или не удалась — прошлый разбор остаётся на экране с пометкой #}
+{% if r.ai_pending == 'running' %}
+<div class="rp-busy rp-refresh"><span class="ai-spinner"></span><span>Разбор обновляется… пока показан прошлый, новый появится автоматически.</span></div>
+{% elif r.ai_pending == 'error' %}
+<div class="rp-error">Не удалось обновить разбор. {{ (r.ai_error or 'Причина не записана — попробуйте ещё раз') | sentence }} Показан прошлый разбор.</div>
+{% endif %}
+{# Отметку «промежуточная» поставили или сняли после разбора — сам разбор её ещё не учитывает #}
+{# Текст переписки обновили из того же файла после разбора (раньше в нём не было голосовых, фото, стикеров) #}
+{% if r.text_updated_at and r.ai_meta and r.ai_meta.created_at and r.ai_meta.created_at < r.text_updated_at and r.ai_pending != 'running' %}
+<div class="alert alert-warn" style="margin-bottom: 12px">Текст переписки обновлён после разбора: теперь в нём видны голосовые, фото и стикеры, которых ИИ раньше не видел. Нажмите «Пересоздать разбор», чтобы разбор учёл новый текст.</div>
+{% endif %}
+{% if r.ai_data is mapping and r.interim and not r.ai_data.interim %}
+<div class="alert alert-warn" style="margin-bottom: 12px">Разбор сделан до отметки «промежуточная», поэтому ИИ мог снизить оценку за то, чего ещё не было, — и эта оценка сейчас идёт в средние. Нажмите «Пересоздать разбор», чтобы ИИ оценил переписку без минуса за финал.</div>
+{% elif r.ai_data is mapping and not r.interim and r.ai_data.interim %}
+<div class="alert alert-warn" style="margin-bottom: 12px">Разбор сделан, пока переписка была промежуточной: финал в нём не оценивался строго. Загрузите полную переписку или нажмите «Пересоздать разбор».</div>
+{% endif %}
+{% if r.ai_data %}
+{% include "_ai_report.html" %}
+{% else %}
+<div class="ai-report">{{ r.ai_html | safe }}</div>
+{% endif %}
+<div class="rp-meta">
+    {% if r.ai_meta %}<span>Разбор от {{ r.ai_meta.created_at | dt }}</span>{% endif %}
+    <form method="post" action="/analysis/{{ r.analysis_id }}/qualitative" class="inline ai-form" data-ai-kind="chat">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="rp-link">Пересоздать разбор</button>
+    </form>
+</div>
+{% elif r.ai_state == 'running' %}
+<div class="rp-busy"><span class="ai-spinner"></span><span>ИИ разбирает переписку… обновится автоматически.</span></div>
+{% elif r.ai_state == 'error' %}
+<div class="rp-error">Разбор не получился. {{ (r.ai_error or 'Причина не записана — попробуйте ещё раз') | sentence }}</div>
+{% if r.has_transcript %}<form method="post" action="/analysis/{{ r.analysis_id }}/qualitative" class="ai-form" data-ai-kind="chat" data-ai-first="1"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn-primary"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Повторить</span></button></form>{% endif %}
+{% elif r.has_transcript %}
+<p class="rp-muted" style="margin: 0 0 12px">Разбор ещё не сгенерирован.</p>
+<form method="post" action="/analysis/{{ r.analysis_id }}/qualitative" class="ai-form" data-ai-kind="chat" data-ai-first="1"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn-primary"><i data-lucide="file-search" class="w-4 h-4"></i><span>Сгенерировать разбор</span></button></form>
+{% else %}
+<div class="alert alert-warn">Текст этой переписки не сохранён — она загружена давно. Загрузите её файл ещё раз: текст подтянется, и разбор можно будет запустить.</div>
+{% endif %}

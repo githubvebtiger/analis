@@ -1,0 +1,47 @@
+{# Причины в две колонки — «Почему отказали» / «Почему купили»: причина — ссылка на список переписок с ней.
+   Общая база причин (reasons.html) и блок «Исходы и причины» на странице продажника (seller_base.html).
+   summary — services/outcomes.reasons_summary; url — адрес списка, к нему добавляется show=…&reason=…#list. #}
+{% macro styles() %}
+<style>
+    .rs-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .rs-col-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 4px; font-size: 20px; font-weight: 700; }
+    .rs-col-h .rs-n { font-size: 16px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .rs-col-sub { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+    .rs-reason { display: block; margin: 0 -12px; padding: 12px; border-radius: 12px; color: inherit; text-decoration: none; }
+    .rs-reason + .rs-reason { margin-top: 2px; }
+    .rs-reason:hover { background: #F7F6F2; }
+    .rs-reason[aria-current="true"] { background: #F1EFEA; }
+    .rs-reason:focus-visible { outline: 2px solid var(--primary); outline-offset: 0; }
+    .rs-r-top { display: flex; align-items: baseline; gap: 12px; }
+    .rs-r-label { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; }
+    .rs-r-num { flex: none; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .rs-r-share { font-weight: 500; color: var(--muted); }
+    .rs-track { display: block; height: 8px; margin-top: 8px; border-radius: 9999px; overflow: hidden; }
+    .rs-track .bar { display: block; height: 100%; border-radius: 9999px; }
+    .rs-fail .rs-track { background: var(--lose-bg); } .rs-fail .rs-track .bar { background: var(--lose); }
+    .rs-buy .rs-track { background: var(--win-bg); } .rs-buy .rs-track .bar { background: var(--win); }
+</style>
+{% endmacro %}
+{% macro reason_cols(summary, url, show='', reason='') %}
+<div class="rs-cols">
+    {% for cls, sh, title, sub, groups, total in [
+        ('rs-fail', 'fail', 'Почему отказали', 'Отказались и пропали', summary.fail, summary.fail_n),
+        ('rs-buy', 'buy', 'Почему купили', 'Купили', summary.buy, summary.buy_n)] %}
+    <section class="cmp-card {{ cls }}">
+        <h2 class="rs-col-h">{{ title }} <span class="rs-n">{{ total }}</span></h2>
+        <p class="rs-col-sub">{{ sub }} — по причине. Нажмите на причину, чтобы увидеть переписки.</p>
+        {% for g in groups %}
+        <a class="rs-reason" href="{{ url }}show={{ sh }}&reason={{ g.code }}#list" {% if show == sh and reason == g.code %}aria-current="true"{% endif %}>
+            <span class="rs-r-top">
+                <span class="rs-r-label">{{ g.label }}</span>
+                <span class="rs-r-num">{{ g.n }} <span class="rs-r-share">· {{ g.share }}%</span></span>
+            </span>
+            <span class="rs-track" aria-hidden="true"><span class="bar" style="width: {{ g.share }}%"></span></span>
+        </a>
+        {% else %}
+        <p class="cmp-none" style="margin: 0">Пока нет переписок с таким исходом</p>
+        {% endfor %}
+    </section>
+    {% endfor %}
+</div>
+{% endmacro %}

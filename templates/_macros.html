@@ -1,0 +1,59 @@
+{# Формат длительности из секунд: >60 мин -> «N ч M мин», иначе «M мин» #}
+{%- macro dur(seconds) -%}
+{%- if seconds is none -%}—
+{%- else -%}
+{%- set m = (seconds / 60) | round(0) | int -%}
+{%- if m >= 60 -%}{{ m // 60 }} ч {{ m % 60 }} мин
+{%- else -%}{{ m }} мин
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
+{# Целое с разделителем тысяч (неразрывный пробел): 48213 -> «48 213»; none -> «—» #}
+{%- macro num(n) -%}
+{%- if n is none -%}—
+{%- else -%}{{ '{:,}'.format(n | int).replace(',', ' ') }}
+{%- endif -%}
+{%- endmacro -%}
+
+{# Дата из ISO -> «27.08.2026 23:32» (фильтр dt, main.fmt_dt); пусто -> «—» #}
+{%- macro dt(s) -%}{{ s | dt }}{%- endmacro -%}
+
+{# Русское склонение: plural(n, 'чат', 'чата', 'чатов') #}
+{%- macro plural(n, one, few, many) -%}
+{%- set n = n | int -%}
+{%- set n10 = n % 10 -%}
+{%- set n100 = n % 100 -%}
+{%- if n10 == 1 and n100 != 11 -%}{{ one }}
+{%- elif n10 >= 2 and n10 <= 4 and (n100 < 10 or n100 >= 20) -%}{{ few }}
+{%- else -%}{{ many }}
+{%- endif -%}
+{%- endmacro -%}
+
+{# Балл ИИ цветным бейджем: >=7 зелёный, >=4 янтарный, иначе красный; none -> «—» #}
+{%- macro ai_badge(score, big=false) -%}
+{%- if score is none -%}<span class="text-slate-500">—</span>
+{%- else -%}
+{%- set cls = 'bg-emerald-100 text-emerald-700' if score >= 7 else ('bg-amber-100 text-amber-700' if score >= 4 else 'bg-rose-100 text-rose-700') -%}
+<span class="inline-flex items-center justify-center {{ 'min-w-[2.6rem] text-sm' if big else 'min-w-[2.2rem] text-xs' }} px-2 py-0.5 rounded-full font-semibold {{ cls }}">{{ score }}</span>
+{%- endif -%}
+{%- endmacro -%}
+
+
+{# Пометка «промежуточная переписка»: ещё идёт — ИИ не снижает оценку за отсутствие финала, баллы считаются как обычно #}
+{%- macro interim_tag() -%}
+<span class="tag-interim" title="Переписка ещё идёт: ИИ оценивает то, что в ней уже есть, и не снижает баллы за то, что финала пока не было. В средние баллы она входит как обычная">промежуточная</span>
+{%- endmacro -%}
+
+{# Текст ИИ с цитатами «…» и подписью, чьи это слова (services/seller_tags.quote_marks): parts — [(кусок, кто)] #}
+{%- macro quoted(parts) -%}
+{%- for t, who in parts -%}
+{%- if who is none %}{{ t }}{% else %}«{{ t }}»
+{%- if who == 'seller' %}<span class="q-by"> (пишет продажник)</span>
+{%- elif who == 'client' %}<span class="q-by"> (пишет клиент)</span>
+{%- elif who == 'nf_client' %}<span class="q-by" title="Не дословно: ИИ пересказал слова клиента"> (пересказ слов клиента)</span>
+{%- elif who == 'nf_seller' %}<span class="q-by" title="Не дословно: ИИ пересказал слова продажника"> (пересказ слов продажника)</span>
+{%- elif who == 'nf' %}<span class="q-by" title="Дословно таких слов в переписках нет: это пересказ или пример от ИИ"> (не дословно)</span>
+{%- endif %}{% endif -%}
+{%- endfor -%}
+{%- endmacro -%}

@@ -1,0 +1,27 @@
+{# Общая статистика по перепискам списка. Ожидает `overall`;
+   опционально: stats_scope (подпись в заголовке), stats_note (сноска снизу).
+   Подписи — обычными словами: что значит число, а не как оно посчитано (как посчитано — в подсказке). #}
+{% import "_macros.html" as fmt %}
+<style>.kpi-sub { margin-top: 2px; font-size: 13px; color: var(--muted); cursor: help; }</style>
+<section class="mb-8">
+    <h2 class="font-semibold text-xl mb-3">Коротко по всем перепискам{% if stats_scope %} {{ stats_scope }}{% endif %}</h2>
+    <div class="kpi-row">
+        <div class="kpi">
+            <div class="kpi-num">{{ fmt.num(overall.reports) }}</div>
+            <div class="kpi-label">{{ fmt.plural(overall.reports or 0, 'переписка загружена', 'переписки загружено', 'переписок загружено') | capitalize }}</div>
+            {% if overall.total_n %}<div class="kpi-sub" title="Сколько раз оператор ответил на сообщения клиента — по ним считается время ответа">{{ 'в ней' if overall.reports == 1 else 'в них' }} {{ fmt.num(overall.total_n) }} {{ fmt.plural(overall.total_n, 'ответ', 'ответа', 'ответов') }} оператора</div>{% endif %}
+        </div>
+        <div class="kpi">
+            <div class="kpi-num">{{ fmt.dur(overall.overall_median_seconds) }}</div>
+            <div class="kpi-label">Медиана ответа оператора</div>
+            {% if overall.overall_median_seconds is not none %}<div class="kpi-sub" title="В каждой переписке берётся медиана времени ответа, затем медиана по всем перепискам">в половине переписок оператор отвечает быстрее</div>{% endif %}
+        </div>
+        <div class="kpi">
+            {% set r = overall.overall_ratio %}
+            <div class="kpi-num">{% if r and r < 1 %}{{ (1 / r) | ratio }}<span>×</span>{% elif r %}{{ r | ratio }}<span>×</span>{% else %}—{% endif %}</div>
+            <div class="kpi-label">{% if r and r < 1 %}Во столько раз клиент пишет больше оператора{% else %}Во столько раз оператор пишет больше клиента{% endif %}</div>
+            {% if overall.total_cl_chars %}<div class="kpi-sub" title="Сумма знаков в сообщениях оператора и клиента по всем перепискам">{{ fmt.num(overall.total_op_chars) }} знаков против {{ fmt.num(overall.total_cl_chars) }}</div>{% endif %}
+        </div>
+    </div>
+    {% if stats_note %}<div class="kpi-note mt-3">{{ stats_note }}</div>{% endif %}
+</section>

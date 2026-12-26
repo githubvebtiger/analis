@@ -1,0 +1,292 @@
+{% import "_macros.html" as fmt %}
+{% import "_fb.html" as fbm %}
+{# Итог по группе: вердикт, цифры, «Получается / Мешает», резерв роста, фазы и приёмы, у набивщика — критерии,
+   лучшие диалоги и типы собеседников. Каждое сведение — один раз; полный текст — только для старых сводок.
+   gv — разбор сводки (group_view.parse_group_md) + счётчики по разборам (main._group_ctx). #}
+{% set ph_titles = {'f2': 'Ф2 · доверие и цели', 'f3': 'Ф3 · возражения', 'f4': 'Ф4 · желание купить'} %}
+{% if group_state == 'running' %}
+<div class="rp-busy"><span class="ai-spinner"></span><span>ИИ собирает сводку по группе… обновится автоматически.</span></div>
+{% elif group_state == 'done' and gv %}
+{% set g = gv.parsed %}
+{# Пересборка идёт или не удалась — прошлая сводка остаётся на экране с пометкой #}
+{% if group_pending == 'running' %}
+<div class="rp-busy rp-refresh"><span class="ai-spinner"></span><span>Сводка обновляется… пока показана прошлая, новая появится автоматически.</span></div>
+{% elif group_pending == 'error' %}
+<div class="rp-error">Не удалось обновить сводку. {{ ((group_summary_meta.error if group_summary_meta else '') or 'Причина не записана — попробуйте ещё раз') | sentence }} Показана прошлая сводка.</div>
+{% endif %}
+{% if gv.stale and group_pending != 'running' %}
+{# Разборы пересоздавали после сводки (пока сводка пересобирается — плашка не нужна) — баллы и примеры в ней могут быть старыми #}
+{% set st = gv.stale %}
+<div class="rp-notice rp-stale">
+    <i data-lucide="history" class="w-4 h-4 mt-px flex-shrink-0"></i>
+    <span>{% if st.updated %}Сводка собрана до изменения разборов: обновлено {{ st.updated }} {{ fmt.plural(st.updated, 'разбор', 'разбора', 'разборов') }} после неё.{% endif %}
+        {% if st.marked %}После неё меняли отметку «промежуточная» у {{ st.marked }} {{ fmt.plural(st.marked, 'переписки', 'переписок', 'переписок') }}.{% endif %}
+        {% if st.changed %}Сводка собрана по {{ st.n_then }} {{ fmt.plural(st.n_then or 0, 'разбору', 'разборам', 'разборам') }}, сейчас готовых разборов: {{ st.n_now }}.{% endif %}</span>
+    <form method="post" action="/analysis/{{ analysis_id }}/summary" class="ai-form rp-stale-form" data-ai-kind="group"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn-secondary"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Пересоздать сводку</span></button></form>
+</div>
+{% endif %}
+{# Новый формат сводки — страница показывает всё по частям без повторов; старый — прежние блоки и полный текст #}
+{# Формат считается до вырезания скрытых после спора пунктов: иначе всё скрытое уводит в старую ветку #}
+{% set structured = gv.structured if gv.structured is defined else (g.pros or g.cons or g.reserve) %}
+{# Набивщик без распознанного разбора по критериям — показываем и полный текст, чтобы ничего не потерять #}
+{% set show_full = not structured or (gv.stage == 1 and not g.criteria) %}
+<div class="rp-itog-top">
+    <div class="rp-itog-main">
+        <div class="rp-eyebrow">Вердикт по группе</div>
+        {% if g.verdict %}
+            {% if g.verdict_lead %}<p class="rp-verdict">{{ g.verdict_lead | md_inline }}</p>{% endif %}
+            {% if g.verdict_rest %}<div class="rp-verdict-more ai-report">{{ g.verdict_rest | md_block }}</div>{% endif %}
+        {% elif g.intro %}
+            <p class="rp-verdict-more">{{ g.intro | md_inline }}</p>
+        {% else %}
+            {% if show_full %}
+            <p class="rp-verdict-more">Отдельной строкой ИИ вердикт не выделил — он внутри сводки.</p>
+            <a href="#rp-fulltext" class="rp-to-full" onclick="var d = document.getElementById('rp-fulltext'); if (d) d.open = true;">Открыть полный текст сводки ↓</a>
+            {% else %}
+            <p class="rp-verdict-more">Отдельной строкой ИИ вердикт не выделил — главное в блоках ниже.</p>
+            {% endif %}
+        {% endif %}
+    </div>
+    <div class="rp-itog-side">
+    {# У продажника средней оценки диалогов рядом нет: если в тексте сводки уровня нет, берём её #}
+    {% set lvl = g.level if g.level is not none else (gv.avg_overall if gv.stage == 2 else none) %}
+    {#- уровня нет (ИИ не написал его в сводке) — плитку не показываем, а не «— / 10» -#}
+    <div class="rp-kpis{% if lvl is none %} rp-kpis-2{% endif %}">
+        {% if lvl is not none %}
+        <div class="rp-kpi">
+            <div class="rp-kpi-num">{{ '%.1f' | format(lvl) }}<span> / 10</span></div>
+            <div class="rp-kpi-label">уровень группы</div>
+        </div>
+        {% endif %}
+        <div class="rp-kpi">
+            <div class="rp-kpi-num">{{ '%.1f' | format(gv.avg_chance) if gv.avg_chance is not none else '—' }}<span> / 10</span></div>
+            <div class="rp-kpi-label">{{ 'средняя готовность клиента купить' if gv.stage == 2 else 'средний шанс продолжения' }}</div>
+        </div>
+        {% if gv.stage == 2 and gv.funnel %}
+        {% set f4 = gv.funnel[2] %}
+        <div class="rp-kpi{% if f4.failed > f4.achieved + f4.partial %} warn{% endif %}">
+            <div class="rp-kpi-num">{{ f4.achieved }}<span> из {{ gv.n_ai }}</span></div>
+            <div class="rp-kpi-label" title="Ф4 · желание купить — фаза продажника, на которой у клиента должно появиться собственное желание купить. Прошли — фаза пройдена; дошли — разговор дошёл до Ф4 с любым исходом">прошли Ф4 · желание купить</div>
+            <div class="rp-kpi-label" style="margin-top: 2px; font-size: 13px; color: var(--muted)">дошли до Ф4: {{ f4.reached }}</div>
+        </div>
+        {% else %}
+        <div class="rp-kpi">
+            <div class="rp-kpi-num">{{ '%.1f' | format(gv.avg_overall) if gv.avg_overall is not none else '—' }}<span> / 10</span></div>
+            <div class="rp-kpi-label">средняя оценка ИИ</div>
+        </div>
+        {% endif %}
+    </div>
+    {% if gv.n_old_scale %}<div class="rp-muted" style="margin-top: 10px; font-size: 13px">{% if gv.n_old_scale == gv.n_done %}Все разборы{% else %}{{ gv.n_old_scale }} из {{ gv.n_done }} {{ fmt.plural(gv.n_done, 'разбора', 'разборов', 'разборов') }}{% endif %} — по прежней шкале ({% if gv.stage != 1 %}без балла «Продажа», {% endif %}оценки мягче). С новыми разборами сравнивать после «Пересоздать отчёт».</div>{% endif %}
+    {% if gv.n_interim %}<div class="rp-muted" style="margin-top: 10px; font-size: 13px">{{ fmt.interim_tag() }} {{ gv.n_interim }} {{ fmt.plural(gv.n_interim, 'переписка', 'переписки', 'переписок') }} ещё {{ 'идёт' if gv.n_interim == 1 else 'идут' }}: в средние {{ 'входит' if gv.n_interim == 1 else 'входят' }}, за отсутствие финала оценка не снижается</div>{% endif %}
+    </div>
+</div>
+{# Переписки, о которых пункт (services/point_refs): имена ведут к разборам ниже на странице #}
+{% macro refs(x) %}{% set rs = (gv.refs or {}).get(x) %}{% if rs %}<div class="rp-refs"><span>{{ 'Переписка' if rs | length == 1 else 'Переписки' }}:</span> {% for r in rs %}<span class="rp-ref"><button type="button" class="rp-chat-link" data-open-chat="{{ r.name }}" data-open-aid="{{ r.id }}" title="Открыть разбор переписки">{{ r.name }}</button>{% if not loop.last %},{% endif %}</span> {% endfor %}</div>{% endif %}{% endmacro %}
+{% if g.intro and g.verdict and not structured %}
+<div class="rp-intro rp-intro-wide">
+    <div class="rp-eyebrow">Общее впечатление</div>
+    <p>{{ g.intro | md_inline }}</p>
+</div>
+{% endif %}
+{% if g.pros or g.cons or g.reasons %}
+<div class="rp-vparts">
+    {% if g.pros %}<div class="rp-ph-note ok"><div class="rp-ph-note-h"><i data-lucide="check" class="w-4 h-4"></i>Сильные стороны</div><ul>{% for x in g.pros %}{% set fi = fb_info('group', analysis_id, 'g_strength', x) %}<li class="{{ fi.cls }}">{{ x | md_inline }}{{ fbm.ctl(fi) }}{{ refs(x) }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if g.cons %}<div class="rp-ph-note bad"><div class="rp-ph-note-h"><i data-lucide="alert-triangle" class="w-4 h-4"></i>Что мешает результату</div><ul>{% for x in g.cons %}{% set fi = fb_info('group', analysis_id, 'g_weak', x) %}<li class="{{ fi.cls }}">{{ x | md_inline }}{{ fbm.ctl(fi) }}{{ refs(x) }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if g.reasons %}<div class="rp-ph-note"><div class="rp-ph-note-h">Почему</div><ul>{% for x in g.reasons %}<li>{{ x | md_inline }}{{ refs(x) }}</li>{% endfor %}</ul></div>{% endif %}
+</div>
+{% endif %}
+{% if g.reserve %}
+{% set fi = fb_info('group', analysis_id, 'g_main', g.reserve) %}
+<div class="rp-reserve{{ fi.cls }}">
+    <span class="rp-reserve-ico" aria-hidden="true"><i data-lucide="trending-up" class="w-5 h-5"></i></span>
+    <div><div class="rp-reserve-h">Главное, что улучшить</div><p>{{ g.reserve | md_inline }}{{ fbm.ctl(fi) }}</p></div>
+</div>
+{% endif %}
+
+{# Кавычки ставим сами, если ИИ их уже не поставил (иначе ««…») #}
+{% macro q(x) %}{% if x.startswith('«') %}{{ x }}{% else %}«{{ x }}»{% endif %}{% endmacro %}
+{% macro tip_card(t) %}
+{% set fi = fb_info('group', analysis_id, 'tip', t) %}
+<div class="rp-tip{{ fi.cls }}">
+    {% if t.title %}<div class="rp-tip-title">{{ t.title | md_inline }}{{ fbm.ctl(fi) }}</div>{% endif %}
+    {% if t.desc %}<div class="rp-tip-desc">{{ t.desc | md_inline }}{% if not t.title %}{{ fbm.ctl(fi) }}{% endif %}</div>{% endif %}
+    {% if t.example %}
+    {% set opf = t.example.op_first and t.example.client and t.example.was %}
+    <div class="rp-tip-ex{% if opf %} op-first{% endif %}">
+        {% if t.example.client and not opf %}<div class="rp-tip-client"><button type="button" class="rp-chat-link" data-open-chat="{{ t.example.who }}" title="Открыть разбор переписки">{{ t.example.who }}</button>: {{ q(t.example.client) }}</div>{% endif %}
+        {% if t.example.was %}<div class="rp-tip-was"><b>Оператор написал{% if not t.example.client and t.example.who %} (<button type="button" class="rp-chat-link" data-open-chat="{{ t.example.who }}" title="Открыть разбор переписки">{{ t.example.who }}</button>){% endif %}:</b> {{ q(t.example.was) }}</div>{% endif %}
+        {# Реакция собеседника на ответ оператора — под ним, а не над: иначе читается как повод #}
+        {% if opf %}<div class="rp-tip-client reply"><b><button type="button" class="rp-chat-link" data-open-chat="{{ t.example.who }}" title="Открыть разбор переписки">{{ t.example.who }}</button> в ответ:</b> {{ q(t.example.client) }}</div>{% endif %}
+        {% if t.example.better or t.example.how %}{% set bt = t.example.better %}{% if bt.startswith('«') and bt.endswith('»') %}{% set bt = bt[1:-1] %}{% endif %}<div class="rp-tip-better"><b>{{ 'Лучше написать:' if bt else 'Как лучше:' }}</b>{% if t.example.how %}<span class="rp-tip-how{% if not bt %} solo{% endif %}">{{ t.example.how | md_inline }}</span>{% endif %}{% if bt %} «{{ bt | better_diff(t.example.was) }}»{% endif %}</div>{% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endmacro %}
+{% set show_funnel = gv.stage == 2 and gv.funnel and gv.n_ai %}
+{% if show_funnel %}
+<div class="rp-block">
+    <div class="rp-block-head">
+        <h2 class="rp-h2">Как оператор проходит фазы продажи · {{ gv.n_ai }} {{ fmt.plural(gv.n_ai, 'переписка', 'переписки', 'переписок') }}</h2>
+        <div class="rp-legend">
+            <span><i class="st-achieved"></i>пройдена</span>
+            <span><i class="st-partial"></i>частично</span>
+            <span><i class="st-failed"></i>провал</span>
+        </div>
+    </div>
+    {% set ns_ph = namespace(active=g.main_phase) %}
+    {% if not ns_ph.active %}
+        {% for f in gv.funnel %}{% if not ns_ph.active and (g.tips | selectattr('phase', 'equalto', f.key) | list) %}{% set ns_ph.active = f.key %}{% endif %}{% endfor %}
+    {% endif %}
+    {% if not ns_ph.active %}{% set ns_ph.active = 'f2' %}{% endif %}
+    <div class="rp-funnel rp-ph-tabs" role="tablist" aria-label="Фазы продажника">
+        {% for f in gv.funnel %}
+        {% set ptips = g.tips | selectattr('phase', 'equalto', f.key) | list %}
+        <button type="button" role="tab" class="rp-ph-tab{% if f.key == ns_ph.active %} on{% endif %}" data-ph-tab="{{ f.key }}" aria-selected="{{ 'true' if f.key == ns_ph.active else 'false' }}" aria-controls="ph-panel-{{ f.key }}">
+            <span class="rp-funnel-head">
+                <span>{{ ph_titles[f.key] }}{% if g.main_phase == f.key %} <span class="rp-main-chip">главная проблема</span>{% endif %}</span>
+                <span class="rp-funnel-num{% if f.reached and f.failed * 2 > f.reached %} warn{% endif %}">{{ f.achieved }}<span> из {{ f.reached }}</span></span>
+            </span>
+            <span class="rp-bar" role="img" aria-label="пройдена {{ f.achieved }}, частично {{ f.partial }}, провал {{ f.failed }}, не дошли {{ gv.n_ai - f.reached }}">
+                <span class="st-achieved" style="width: {{ (f.achieved / gv.n_ai * 100) | round(1) }}%"></span><span class="st-partial" style="width: {{ (f.partial / gv.n_ai * 100) | round(1) }}%"></span><span class="st-failed" style="width: {{ (f.failed / gv.n_ai * 100) | round(1) }}%"></span>
+            </span>
+            <span class="rp-ph-hint">{% if ptips %}{{ ptips | length }} {{ fmt.plural(ptips | length, 'совет', 'совета', 'советов') }}{% elif f.key in (g.fb_tip_phases or []) %}—{% elif f.reached %}ошибок не видно{% else %}никто не дошёл{% endif %}</span>
+        </button>
+        {% endfor %}
+    </div>
+    {% for f in gv.funnel %}
+    {% set note = g.phase_notes.get(f.key, {}) %}
+    {% set ptips = g.tips | selectattr('phase', 'equalto', f.key) | list %}
+    <div class="rp-ph-panel{% if f.key != ns_ph.active %} hidden{% endif %}" id="ph-panel-{{ f.key }}" role="tabpanel" data-ph-panel="{{ f.key }}">
+        <div class="rp-print-title">{{ ph_titles[f.key] }}</div>
+        {% if note.ok or note.bad %}
+        <div class="rp-ph-notes">
+            {% if note.ok %}<div class="rp-ph-note ok"><div class="rp-ph-note-h">Что срабатывает</div><p>{{ note.ok | md_inline }}</p>{{ refs(note.ok) }}</div>{% endif %}
+            {% if note.bad %}<div class="rp-ph-note bad"><div class="rp-ph-note-h">Где теряем собеседника</div><p>{{ note.bad | md_inline }}</p>{{ refs(note.bad) }}</div>{% endif %}
+        </div>
+        {% endif %}
+        {% if ptips %}
+        <div class="rp-eyebrow" style="margin: 20px 0 10px">Советы оператору</div>
+        <div class="rp-tips">{% for t in ptips %}{{ tip_card(t) }}{% endfor %}</div>
+        {% elif f.key in (g.fb_tip_phases or []) %}
+        <p class="rp-muted" style="margin: 16px 0 0">—</p>
+        {% elif f.reached %}
+        <p class="rp-muted" style="margin: 16px 0 0">Советов по этой фазе нет: явных ошибок оператора здесь не видно.</p>
+        {% else %}
+        <p class="rp-muted" style="margin: 16px 0 0">До этой фазы не дошёл ни один диалог.</p>
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+{# Приёмы без фазы (старые сводки, этап 1) — отдельным блоком; без воронки — все #}
+{% set rest_tips = g.tips | selectattr('phase', 'none') | list if show_funnel else g.tips %}
+{% if rest_tips %}
+<div class="rp-block">
+    <h2 class="rp-h2">Советы оператору</h2>
+    <div class="rp-tips">
+        {% for t in rest_tips %}{{ tip_card(t) }}{% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% if gv.stage == 1 and structured %}
+{% set crit_labels = {'emotion': 'Эмоциональность', 'human': 'Человечность', 'reactions': 'Реакции', 'balance': 'Баланс', 'finale': 'Финал'} %}
+{% if g.criteria %}
+<div class="rp-block">
+    <h2 class="rp-h2">По критериям общения <span class="rp-muted" style="font-weight: 400">· средний балл группы</span></h2>
+    <div class="rp-crit-group">
+        {% for c in g.criteria %}
+        {% set a = gv.crit_avg.get(c.key) %}
+        <div class="rp-crit-card">
+            <div class="rp-crit-card-h"><span>{{ crit_labels.get(c.key, c.label) }}</span><b class="n">{{ '%.1f' | format(a) if a is not none else '—' }}</b></div>
+            <div class="rp-crit-text">{{ c.text | md_block }}</div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+{% if gv.top or gv.types %}
+<div class="rp-block rp-two">
+    {% if gv.top %}
+    <div>
+        <h2 class="rp-h2">Лучшие диалоги — как образец</h2>
+        <ol class="rp-top">
+            {% for t in gv.top %}
+            <li><div><button type="button" class="rp-chat-link" data-open-chat="{{ t.name }}" title="Открыть разбор переписки">{{ t.name }}</button> <span class="rp-top-score">{{ t.overall }}</span></div>{% if t.why %}<p>{{ t.why | md_inline }}</p>{% endif %}</li>
+            {% endfor %}
+        </ol>
+    </div>
+    {% endif %}
+    {% if gv.types %}
+    <div>
+        <h2 class="rp-h2">Типы собеседников</h2>
+        <table class="rp-hist-table rp-types">
+            <thead><tr><th>Тип собеседника</th><th>Переписок</th><th>Средняя оценка ИИ</th><th>{{ 'Средняя готовность клиента купить' if gv.stage == 2 else 'Средний шанс продолжения' }}</th></tr></thead>
+            <tbody>
+                {% for t in gv.types %}
+                <tr><td>{{ t.type }}</td><td>{{ t.n }}</td><td>{{ '%.1f' | format(t.overall) if t.overall is not none else '—' }}</td><td>{{ '%.1f' | format(t.chance) if t.chance is not none else '—' }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <p class="rp-muted" style="margin: 8px 0 0">Средние по разборам переписок: с кем оператор справляется хуже.</p>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+{% endif %}
+
+{% if (g.strengths or g.weaknesses) and not structured %}
+<div class="rp-block rp-two">
+    <div>
+        <h2 class="rp-h2">Сильные стороны группы</h2>
+        <ul class="rp-list">{% for x in g.strengths %}{% set fi = fb_info('group', analysis_id, 'g_strength', x) %}<li class="{{ fi.cls }}">{{ x | md_inline }}{{ fbm.ctl(fi) }}{{ refs(x) }}</li>{% endfor %}</ul>
+    </div>
+    <div>
+        <h2 class="rp-h2">Слабые стороны и точки роста</h2>
+        <ul class="rp-list">{% for x in g.weaknesses %}{% set fi = fb_info('group', analysis_id, 'g_weak', x) %}<li class="{{ fi.cls }}">{{ x | md_inline }}{{ fbm.ctl(fi) }}{{ refs(x) }}</li>{% endfor %}</ul>
+    </div>
+</div>
+{% endif %}
+
+{% if gv.history %}
+<details class="rp-block rp-full">
+    <summary>
+        <span class="rp-h2">История сводок</span>
+        <span class="rp-full-btn"><span class="when-closed">Показать</span><span class="when-open">Скрыть</span><span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span></span>
+        <span class="rp-muted rp-full-sub">как менялись уровень и главная проблема от сводки к сводке</span>
+    </summary>
+    <table class="rp-hist-table">
+        <thead><tr><th>Сводка</th><th>Диалогов</th><th>Уровень</th><th>Главное, что улучшить</th></tr></thead>
+        <tbody>
+            <tr class="cur"><td>{{ fmt.dt(group_summary_meta.created_at) if group_summary_meta else '—' }} · сейчас</td><td>{{ group_summary_meta.n if group_summary_meta else '—' }}</td><td>{{ '%.1f' | format(g.level) if g.level is not none else '—' }}</td><td>{{ g.reserve | md_inline if g.reserve else '—' }}</td></tr>
+            {% for h in gv.history %}
+            <tr><td>{{ fmt.dt(h.created_at) }}</td><td>{{ h.n or '—' }}</td><td>{{ '%.1f' | format(h.level) if h.level is not none else '—' }}</td><td>{{ h.reserve | md_inline if h.reserve else '—' }}</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</details>
+{% endif %}
+{% if show_full %}
+<details id="rp-fulltext" class="rp-block rp-full">
+    <summary>
+        <span class="rp-h2">Полный текст сводки</span>
+        <span class="rp-full-btn"><span class="when-closed">Показать</span><span class="when-open">Скрыть</span><span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span></span>
+        <span class="rp-muted rp-full-sub">таблица оценок по каждой переписке (с кратким итогом диалога) и сводка целиком, как её написал ИИ</span>
+    </summary>
+    <div class="ai-report">{{ group_summary_html | safe }}</div>
+</details>
+{% endif %}
+<div class="rp-meta">
+    {% if group_summary_meta %}<span>Сводка от {{ fmt.dt(group_summary_meta.created_at) }} · {{ group_summary_meta.n }} {{ fmt.plural(group_summary_meta.n or 0, 'переписка', 'переписки', 'переписок') }}</span>{% endif %}
+    <form method="post" action="/analysis/{{ analysis_id }}/summary" class="inline ai-form" data-ai-kind="group"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="rp-link">Пересоздать сводку</button></form>
+    {# Сноска: прошлая загрузка того же оператора — открыть её отчёт и сравнить там (report_view._prev_upload) #}
+    {% if gv.prev_upload %}{% set pu = gv.prev_upload %}<span class="rp-prev">Прошлая загрузка: {% if pu.title %}«{{ pu.title }}», {% endif %}{{ fmt.dt(pu.at) }}, {{ pu.n }} {{ fmt.plural(pu.n or 0, 'переписка', 'переписки', 'переписок') }} · <a href="/analysis/{{ pu.id }}">открыть</a></span>{% endif %}
+</div>
+{% elif group_state == 'error' %}
+<div class="rp-error">Сводка не собралась. {{ ((group_summary_meta.error if group_summary_meta else '') or 'Причина не записана — попробуйте ещё раз') | sentence }}</div>
+<form method="post" action="/analysis/{{ analysis_id }}/summary" class="ai-form" data-ai-kind="group" data-ai-first="1"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn-primary"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Повторить</span></button></form>
+{% else %}
+<p class="rp-muted" style="margin: 0 0 12px">Сводка соберётся из разборов отдельных переписок.</p>
+<form method="post" action="/analysis/{{ analysis_id }}/summary" class="ai-form" data-ai-kind="group" data-ai-first="1"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn-primary"><i data-lucide="clipboard-list" class="w-4 h-4"></i><span>Собрать сводку</span></button></form>
+{% endif %}

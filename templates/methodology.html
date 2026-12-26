@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto py-8">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
+        <div>
+            <h1 class="page-title">Методичка анализа</h1>
+            <p class="page-lede">Правила, по которым считаются все цифры в отчёте. Подсказки ⓘ в блоках ведут прямо в нужный раздел.</p>
+        </div>
+        <a href="javascript:history.back()" class="btn-secondary">← Назад</a>
+    </div>
+
+    <!-- Переключатель этапов -->
+    <div class="inline-flex items-center gap-1 bg-slate-100 rounded-2xl p-1 mb-5">
+        <button type="button" class="mth-tab active" data-mth="1">Набивщик</button>
+        <button type="button" class="mth-tab" data-mth="2">Продажник</button>
+    </div>
+
+    <article class="methodology-doc bg-white border border-slate-200 rounded-2xl p-8" data-mth-panel="1">
+        {{ content_stage1 | safe }}
+    </article>
+    <article class="methodology-doc bg-white border border-slate-200 rounded-2xl p-8 hidden" data-mth-panel="2">
+        {{ content_stage2 | safe }}
+    </article>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const tabs = Array.prototype.slice.call(document.querySelectorAll('.mth-tab'));
+        const panels = Array.prototype.slice.call(document.querySelectorAll('[data-mth-panel]'));
+        tabs.forEach(function(tab) {
+            tab.addEventListener('click', function() {
+                const k = tab.dataset.mth;
+                tabs.forEach(function(t) { t.classList.toggle('active', t.dataset.mth === k); });
+                panels.forEach(function(p) { p.classList.toggle('hidden', p.dataset.mthPanel !== k); });
+            });
+        });
+    });
+</script>
+
+<style>
+    /* Tailwind CDN не содержит typography-плагина — стилизуем markdown вручную */
+    .methodology-doc { color: #33373F; font-size: 0.95rem; line-height: 1.65; }
+    .methodology-doc h1 { font-size: 1.6rem; font-weight: 600; color: var(--ink); margin: 0 0 0.8rem; letter-spacing: -0.02em; }
+    .methodology-doc h2 { font-size: 1.2rem; font-weight: 600; color: var(--ink); margin: 1.8rem 0 0.6rem; padding-top: 0.4rem; scroll-margin-top: 80px; border-top: 1px solid #EFEDE7; }
+    .methodology-doc h2:first-of-type { border-top: none; }
+    .methodology-doc h3 { font-size: 1.02rem; font-weight: 600; color: var(--ink); margin: 1.2rem 0 0.4rem; }
+    .methodology-doc p { margin: 0.6rem 0; }
+    .methodology-doc ul, .methodology-doc ol { margin: 0.5rem 0 0.8rem; padding-left: 1.4rem; }
+    .methodology-doc ul { list-style: disc; } .methodology-doc ol { list-style: decimal; }
+    .methodology-doc li { margin: 0.25rem 0; }
+    .methodology-doc strong { color: var(--ink); font-weight: 600; }
+    .methodology-doc code { background: #EFEDE7; padding: 0.1rem 0.35rem; border-radius: 0.35rem; font-size: 0.85em; }
+    .methodology-doc pre { background: var(--ink); color: #EFEDE7; padding: 0.9rem 1.1rem; border-radius: 0.9rem; overflow-x: auto; font-size: 0.82rem; }
+    .methodology-doc pre code { background: none; padding: 0; color: inherit; }
+    .methodology-doc hr { border: none; border-top: 1px solid var(--line); margin: 1.5rem 0; }
+    .methodology-doc table { width: 100%; border-collapse: collapse; margin: 0.8rem 0; font-size: 0.88rem; display: block; overflow-x: auto; }
+    .methodology-doc th, .methodology-doc td { border: 1px solid var(--line); padding: 0.5rem 0.7rem; text-align: left; }
+    .methodology-doc th { background: #FAF9F6; font-weight: 600; color: var(--ink); }
+    /* Подсветка раздела, на который перешли по якорю */
+    .methodology-doc h2:target { background: #FBEFD9; border-radius: 0.5rem; padding-left: 0.5rem; margin-left: -0.5rem; }
+    /* Вкладки этапов */
+    .mth-tab { padding: .5rem 1.1rem; border-radius: 0.75rem; font-size: .9rem; font-weight: 500; color: var(--muted); cursor: pointer; transition: color .12s ease, background-color .12s ease, box-shadow .12s ease; }
+    .mth-tab:hover { color: var(--ink); }
+    .mth-tab.active { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(23,25,30,.06), 0 4px 12px -6px rgba(23,25,30,.12); }
+</style>
+{% endblock %}

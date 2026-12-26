@@ -1,0 +1,56 @@
+{# Ячейка исхода переписки продажника: что определено, кем, цитата; «Определить заново» и «Поправить».
+   OUTCOMES, REASONS_FAIL, REASONS_BUY (и budget_note, если есть) берутся из контекста страницы, поэтому подключать
+   только так: {% from "_outcome_cell.html" import outcome_cell with context %}
+   Стили и скрипты ячейки (причины под исход, опрос «ИИ определяет…») — в _outcome_styles.html, один раз на страницу. #}
+{% macro outcome_cell(r, back, csrf_token) -%}
+{% set e = r.e %}
+<div class="oc">
+    {% if e.state == 'ok' %}
+        <div class="oc-line">
+            <span class="oc-pill {{ 'win' if e.outcome == 'bought' else 'lose' if e.outcome in ('refused', 'ghosted') else 'wait' }}">{{ e.label }}</span>
+            {% if e.reason_label %}<span class="oc-code">{{ e.reason_label }}</span>{% endif %}
+            <span class="oc-src">{{ 'отмечено вручную' if e.source == 'user' else 'определил ИИ' }}</span>
+        </div>
+        {% if e.reason %}<div class="oc-why">{{ e.reason }}</div>{% endif %}
+        {% if e.quote %}<div class="oc-quote" title="{{ e.quote }}">«{{ e.quote }}»</div>{% endif %}
+    {% elif e.state == 'running' %}
+        <span class="oc-wait" data-outcome-running="{{ r.id }}"><span class="spin" aria-hidden="true"></span>ИИ определяет исход…</span>
+    {% elif e.state == 'no_text' %}
+        <span class="oc-muted">Нет текста — исход не определить</span>
+    {% else %}
+        <div class="oc-line">
+            <span class="oc-muted">{% if e.state == 'error' %}Не удалось определить{% if e.error %}: {{ e.error }}{% endif %}{% elif e.state == 'stale' %}{% if e.stale_interim %}Отметка «ещё идёт» изменилась{% else %}Текст обновился{% endif %} — исход нужно определить заново{% else %}Исход ещё не определён{% endif %}</span>
+            <form method="post" action="/outcome/{{ r.id }}/redo" class="inline" data-confirm="ИИ прочитает переписку и определит исход. Это платный запрос (несколько центов).{% if budget_note | default('') %}&#10;&#10;{{ budget_note }}{% endif %}" data-confirm-title="Определить исход?" data-confirm-ok="Определить">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+                <button type="submit" class="cmp-link">{{ 'Определить' if e.state == 'none' else 'Определить заново' }}</button>
+            </form>
+        </div>
+    {% endif %}
+    {% if e.state != 'running' %}
+    <details class="oc-edit">
+        <summary>Поправить</summary>
+        <form method="post" action="/outcome/{{ r.id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+            <select name="outcome" class="field field-sm" aria-label="Исход" required data-oc-outcome>
+                {% if not e.outcome %}<option value="" selected disabled>— исход —</option>{% endif %}
+                {% for k, v in OUTCOMES.items() %}<option value="{{ k }}" {% if e.outcome == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
+                {% if e.source == 'user' %}<option value="ai">Как определил ИИ{% if e.ai %} ({{ OUTCOMES[e.ai.outcome] }}){% endif %}</option>{% endif %}
+            </select>
+            <select name="reason_code" class="field field-sm" aria-label="Причина" data-oc-reason>
+                <option value="">— причина —</option>
+                <optgroup label="Почему отказали" data-oc-group="fail">{% for k, v in REASONS_FAIL.items() %}<option value="{{ k }}" {% if e.reason_code == k and e.outcome != 'bought' %}selected{% endif %}>{{ v }}</option>{% endfor %}</optgroup>
+                <optgroup label="Почему купили" data-oc-group="buy">{% for k, v in REASONS_BUY.items() %}<option value="{{ k }}" {% if e.reason_code == k and e.outcome == 'bought' %}selected{% endif %}>{{ v }}</option>{% endfor %}</optgroup>
+            </select>
+            <input type="text" name="reason" maxlength="200" class="field field-sm" aria-label="Что произошло" placeholder="Одной фразой, что произошло" value="{{ e.reason if e.source == 'user' else '' }}">
+            <button type="submit" class="btn-secondary">Сохранить</button>
+        </form>
+    </details>
+    {% endif %}
+</div>
+{%- endmacro %}
+
+{# Число со словом: plural(5, 'переписка', 'переписки', 'переписок') → «5 переписок» #}
+{% macro plural(n, one, few, many) -%}
+{%- set n = n | int -%}{%- set m10, m100 = n % 10, n % 100 -%}
+{{ n }} {{ one if m10 == 1 and m100 != 11 else few if m10 in (2, 3, 4) and m100 not in (12, 13, 14) else many }}
+{%- endmacro %}

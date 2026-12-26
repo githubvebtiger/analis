@@ -1,0 +1,228 @@
+{# Структурированный разбор ИИ. Все поля экранируются шаблоном. #}
+{% import "_fb.html" as fbm %}
+{% set d = r.ai_data %}
+{% set scores = d.scores or {} %}
+{% set notes = d.score_notes or {} %}
+{% set ph_titles = {'f2': 'Ф2 · доверие и цели', 'f3': 'Ф3 · возражения', 'f4': 'Ф4 · желание купить'} %}
+{% set ph_label = {'achieved': 'Пройдена', 'partial': 'Частично', 'failed': 'Провал', 'not_reached': 'Не дошли'} %}
+<div class="ai-structured rp-detail">
+    {% set headline = d.overall_note or d.verdict %}
+    <div class="rp-itog-top">
+        <div class="rp-itog-main">
+            <div class="rp-eyebrow">Итог диалога</div>
+            {% if headline %}<p class="rp-verdict rp-verdict-sm">{{ headline | ai_text }}</p>{% endif %}
+            {% if d.overall_note and d.verdict %}<p class="rp-lede">{{ d.verdict | ai_text }}</p>{% endif %}
+            {% if d.phases and d.phases.reached %}
+            <div class="rp-tags">
+                {% set P = d.phases %}
+                {% set n = P.reached | int %}
+                {% set rst = (P['f' ~ n] or {}).status %}
+                {% if P.stuck %}
+                    {% set ptxt = 'Застряли на Ф' ~ n ~ (': провал' if rst == 'failed' else ': пройдена частично') %}
+                {% elif P.in_progress %}
+                    {% set ptxt = 'Ф' ~ n ~ ' в процессе — ' ~ ('нормальный ход' if n == 4 else 'переписка ещё идёт') %}
+                {% elif n == 4 %}
+                    {% set ptxt = 'Дошли до желания купить' %}
+                {% else %}
+                    {% set ptxt = 'Ф' ~ n ~ ' пройдена, Ф' ~ (n + 1) ~ ' впереди' %}
+                {% endif %}
+                {% set pglyph = {'achieved': '✓', 'partial': '◐', 'failed': '✕', 'not_reached': '–'} %}
+                <span class="rp-ptrack{% if P.stuck %} warn{% endif %}">
+                    <span class="rp-ptrack-steps" aria-hidden="true">
+                    {% for k in ['f2', 'f3', 'f4'] %}{% set st = (P[k] or {}).status or 'not_reached' %}
+                        {% if not loop.first %}<i class="rp-ptrack-sep">›</i>{% endif %}
+                        <span class="rp-pstep s-{{ st }}" title="{{ ph_titles[k] }}: {{ ph_label[st] | lower }}">Ф{{ loop.index + 1 }}<b>{{ pglyph[st] }}</b></span>
+                    {% endfor %}
+                    </span>
+                    <span class="sr-only">{% for k in ['f2', 'f3', 'f4'] %}{{ ph_titles[k] }}: {{ ph_label[(P[k] or {}).status or 'not_reached'] | lower }}. {% endfor %}</span>
+                    <span class="rp-ptrack-txt">{{ ptxt }}</span>
+                </span>
+            </div>
+            {% endif %}
+        </div>
+        <div class="rp-itog-side">
+            <div class="rp-kpis rp-kpis-2">
+                <div class="rp-kpi">
+                    <div class="rp-kpi-num">{{ d.continuation_chance if d.continuation_chance is not none else '—' }}<span> / 10</span></div>
+                    <div class="rp-kpi-label">{{ 'готовность клиента купить' if d.phases else 'шанс продолжения' }}</div>
+                </div>
+                <div class="rp-kpi">
+                    <div class="rp-kpi-num">{{ d.overall if d.overall is not none else '—' }}<span> / 10</span></div>
+                    <div class="rp-kpi-label">оценка ИИ</div>
+                </div>
+            </div>
+            {% if d.client_type or d.client_type_note %}
+            {# Кто собеседник — рядом с оценками: тип и портрет одной карточкой #}
+            <div class="rp-person">
+                <div class="rp-person-h">
+                    <span class="rp-eyebrow">Портрет собеседника</span>
+                    {% if d.client_type %}<span class="rp-tag"><i data-lucide="user" class="w-4 h-4"></i>{{ d.client_type }}</span>{% endif %}
+                </div>
+                {% if d.client_type_note %}<p>{{ d.client_type_note | ai_text }}</p>{% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div>
+        <h3 class="rp-h3">Что оператор пропустил{% if (d.missed_signals or []) | selectattr('suggested') | list %} <span class="rp-diff-hint"><mark class="dif">выделено</mark> — что ИИ добавил к ответу оператора</span>{% endif %}</h3>
+        {% if d.missed_signals %}
+        <div class="rp-signals">
+            {% for s in d.missed_signals %}
+            {% set ns = namespace(sug=s.suggested) %}
+            {% if not ns.sug %}
+                {% for rec in d.recommendations or [] %}
+                    {% if rec.kind == "missing" and rec.trigger == s.quote %}{% set ns.sug = rec.suggested %}{% endif %}
+                {% endfor %}
+            {% endif %}
+            {% set fi = fb_info('analysis', r.analysis_id, 'signal', s) %}
+            <div class="rp-signal{{ fi.cls }}">
+                {% if s.quote %}<div class="rp-signal-client"><b>Собеседник:</b> «{{ s.quote | clean_quote }}»{% if not s.note and not ns.sug %}{{ fbm.ctl(fi) }}{% endif %}</div>{% endif %}
+                {% if s.operator_reply %}
+                <div class="rp-signal-op"><b>Оператор ответил:</b> «{{ s.operator_reply | clean_quote | replace('\n', ' · ') }}»</div>
+                {% endif %}
+                {% if s.note %}<div class="rp-signal-ai"><span class="rp-ai-label">Почему это промах</span>{{ s.note | ai_text }}{{ fbm.ctl(fi) }}</div>{% endif %}
+                {% if ns.sug %}<div class="rp-signal-better"><b>Можно было ответить:</b> «{{ ns.sug | clean_quote | better_diff(s.operator_reply | clean_quote) }}»{% if not s.note %}{{ fbm.ctl(fi) }}{% endif %}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% elif 'missed_signals' in (d.fb_stripped or []) %}
+        {# Всё скрыто после спора — не утверждаем от имени ИИ, что промахов нет #}
+        <p class="rp-muted" style="margin: 0">—</p>
+        {% else %}
+        <p class="rp-muted" style="margin: 0">Важных реплик собеседника оператор не пропустил.</p>
+        {% endif %}
+    </div>
+
+    {% if d.phases %}
+    {% set ph = d.phases %}
+    <div>
+        <h3 class="rp-h3">Фазы продажи</h3>
+        <div class="rp-phases">
+            {% for k in ['f2', 'f3', 'f4'] %}
+            {% set f = ph[k] %}
+            <div class="rp-phase{% if f.status == 'not_reached' %} dim{% endif %}">
+                <div class="rp-phase-head">
+                    <span>{{ ph_titles[k] }}</span>
+                    <span class="rp-chip chip-{{ f.status }}">{{ ph_label[f.status] }}</span>
+                </div>
+                {% if f.summary %}<p>{{ f.summary | ai_text }}</p>{% endif %}
+                {% for w in f.wins or [] %}{% set fi = fb_info('analysis', r.analysis_id, 'phase_win', w) %}<div class="rp-win{{ fi.cls }}"><b aria-hidden="true">✓</b><span>{{ w | ai_text }}{{ fbm.ctl(fi) }}</span></div>{% endfor %}
+                {% for x in f.fails or [] %}{% set fi = fb_info('analysis', r.analysis_id, 'phase_fail', x) %}<div class="rp-fail{{ fi.cls }}"><b aria-hidden="true">✕</b><span>{{ x | ai_text }}{{ fbm.ctl(fi) }}</span></div>{% endfor %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% set ns_rw = namespace(n=0) %}
+    {% for rec in d.recommendations or [] %}
+        {% if (rec.kind or "rewrite") == "rewrite" %}{% set ns_rw.n = ns_rw.n + 1 %}{% endif %}
+    {% endfor %}
+    {% if ns_rw.n %}
+    <div>
+        <h3 class="rp-h3">Фразы, которые стоит переписать</h3>
+        <div class="rp-signals">
+            {% for rec in d.recommendations %}
+            {% if (rec.kind or "rewrite") == "rewrite" %}
+            {% set fi = fb_info('analysis', r.analysis_id, 'rewrite', rec) %}
+            <div class="rp-signal{{ fi.cls }}">
+                <div class="rp-signal-op"><b>Оператор написал:</b> «{{ rec.original }}»</div>
+                <div class="rp-signal-better"><b>Лучше написать:</b> «{{ (rec.suggested or rec.improved) | better_diff(rec.original) }}»{% if not rec.why %}{{ fbm.ctl(fi) }}{% endif %}</div>
+                {% if rec.why %}<div class="rp-signal-ai"><span class="rp-ai-label">Почему так лучше</span>{{ rec.why | ai_text }}{{ fbm.ctl(fi) }}</div>{% endif %}
+            </div>
+            {% endif %}
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% set ns_sig = namespace(quotes=[]) %}
+    {% for s in d.missed_signals or [] %}
+        {% if s.quote %}{% set ns_sig.quotes = ns_sig.quotes + [s.quote] %}{% endif %}
+    {% endfor %}
+    {% set ns_keep = namespace(items=[]) %}
+    {% for s in d.keep_phrases or [] %}
+        {% if (s.quote or s.original) not in ns_sig.quotes %}
+            {% set ns_keep.items = ns_keep.items + [s] %}
+        {% endif %}
+    {% endfor %}
+    {% if not ns_keep.items %}
+        {% for rec in d.recommendations or [] %}
+            {% if rec.kind == "leave" and rec.original not in ns_sig.quotes %}
+                {% set ns_keep.items = ns_keep.items + [rec] %}
+            {% endif %}
+        {% endfor %}
+    {% endif %}
+    {% if ns_keep.items %}
+    <div>
+        <h3 class="rp-h3">Удачные фразы — так и продолжать</h3>
+        <div class="rp-stack">
+            {% for s in ns_keep.items %}
+            <div class="rp-keep"><div class="rp-keep-q"><b>Оператор:</b> «{{ (s.quote or s.original) | clean_quote }}»</div>{% if s.why %}<div class="rp-signal-ai"><span class="rp-ai-label">Чем хороша</span>{{ s.why | ai_text }}</div>{% endif %}</div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if d.legend_slips %}
+    <div>
+        <h3 class="rp-h3">Ошибки в легенде оператора</h3>
+        <div class="rp-stack">
+            {% for s in d.legend_slips %}
+            {% set fi = fb_info('analysis', r.analysis_id, 'slip', s) %}
+            <div class="rp-slip{{ fi.cls }}">
+                {% if s.quote or s.op_text %}<b>Оператор:</b> «{{ (s.quote or s.op_text) | clean_quote }}»{% if not s.note %}{{ fbm.ctl(fi) }}{% endif %}{% endif %}
+                {% if s.note %}<div class="rp-slip-ai"><span class="rp-ai-label">В чём ошибка</span>{{ s.note | ai_text }}{{ fbm.ctl(fi) }}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {# Продажник по шкале с 24.11.2026 — шесть баллов (с «Продажей»); набивщик и прежние разборы — пять #}
+    {% set has_sale = scores.sale is number %}
+    {% set crit_list = [('emotion', 'Эмоциональность'), ('human', 'Человечность'), ('reactions', 'Реакции'), ('balance', 'Баланс'), ('finale', 'Финал')] + ([('sale', 'Продажа')] if has_sale else []) %}
+    <details class="rp-full rp-crit-details">
+        <summary>
+            <span class="rp-h3" style="margin: 0">{{ 'Критерии оценки' if has_sale else 'Критерии общения' }}</span>
+            <span class="rp-crit-chips">{% for key, label in crit_list %}<span>{{ label }} <b>{{ scores[key] if scores[key] is number else "—" }}</b></span>{% endfor %}</span>
+            <span class="rp-full-btn"><span class="when-closed">За что баллы</span><span class="when-open">Скрыть</span><span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span></span>
+        </summary>
+        {% if has_sale %}<p class="rp-muted" style="margin: 10px 0 0; font-size: 13px">Оценка ИИ — среднее шести баллов. «Продажа» — работа оператора по фазам Ф2–Ф4.</p>
+        {% elif (r.stage | default(2) | int) != 1 and not d.scale %}<p class="rp-muted" style="margin: 10px 0 0; font-size: 13px">Разбор сделан по прежней шкале: без балла «Продажа», оценки мягче. Чтобы сравнивать с новыми разборами, нажмите «Пересоздать разбор».</p>{% endif %}
+        <div class="rp-criteria" style="margin-top: 12px">
+            {% for key, label in crit_list %}
+            <div class="rp-crit">
+                <span class="rp-crit-label">{{ label }}</span>
+                <span class="rp-crit-score">{{ scores[key] if scores[key] is number else "—" }}</span>
+                <span class="rp-crit-note">{{ notes[key] | ai_text if notes[key] else "—" }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </details>
+
+    {% set has_s = d.strengths is sequence and d.strengths is not string and d.strengths %}
+    {% set has_w = d.weaknesses is sequence and d.weaknesses is not string and d.weaknesses %}
+    {% if has_s or has_w %}
+    <div>
+        {% if d.phases %}
+        {# Продажник: успехи и провалы — в карточках фаз; здесь то, что в фазы не попало (стиль, объём, легенда) #}
+        <h3 class="rp-h3">Манера общения <span class="rp-muted" style="font-weight: 400">· стиль, тон, объём — то, что не про фазы</span></h3>
+        {% else %}
+        <h3 class="rp-h3">Сильные и слабые стороны</h3>
+        {% endif %}
+        <div class="rp-manner">
+            <div class="rp-manner-col ok">
+                <div class="rp-manner-h">Что хорошо</div>
+                {% for s in (d.strengths if has_s else []) %}{% set fi = fb_info('analysis', r.analysis_id, 'strength', s) %}<div class="rp-win{{ fi.cls }}"><b aria-hidden="true">✓</b><span>{{ s | ai_text }}{{ fbm.ctl(fi) }}</span></div>{% else %}<p class="rp-muted" style="margin: 0">—</p>{% endfor %}
+            </div>
+            <div class="rp-manner-col bad">
+                <div class="rp-manner-h">Что мешает</div>
+                {% for s in (d.weaknesses if has_w else []) %}{% set fi = fb_info('analysis', r.analysis_id, 'weakness', s) %}<div class="rp-fail{{ fi.cls }}"><b aria-hidden="true">✕</b><span>{{ s | ai_text }}{{ fbm.ctl(fi) }}</span></div>{% else %}<p class="rp-muted" style="margin: 0">{{ '—' if 'weaknesses' in (d.fb_stripped or []) else 'Ничего не мешает.' }}</p>{% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+</div>

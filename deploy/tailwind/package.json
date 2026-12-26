@@ -1,0 +1,6 @@
+{
+  "name": "analis-css",
+  "private": true,
+  "description": "Сборка static/app.css из шаблонов (вместо Tailwind Play CDN в браузере)",
+  "devDependencies": { "tailwindcss": "3.4.17" }
+}

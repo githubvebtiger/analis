@@ -1,0 +1,14 @@
+# Рантайм-зависимости (то, что импортирует app/ и src/). Версии — как в рабочем venv.
+fastapi==0.138.0
+starlette==1.3.1
+uvicorn[standard]==0.49.0
+gunicorn==26.0.0
+Jinja2==3.1.6
+MarkupSafe==3.0.3
+python-multipart==0.0.32
+itsdangerous==2.2.0
+python-dotenv==1.2.2
+httpx==0.28.1
+Markdown==3.10.3
+pdfplumber==0.11.10
+PyMuPDF==1.27.2.3

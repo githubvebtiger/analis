@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="login-wrap relative min-h-screen py-10 flex items-center justify-center px-4 overflow-hidden">
+    <div class="relative w-full max-w-md">
+        <div class="flex items-center gap-2.5 justify-center mb-6">
+            <img src="/static/logo.svg" width="44" height="44" alt="" class="w-11 h-11">
+            <span class="font-display text-3xl tracking-tight">Analis</span>
+        </div>
+
+        <div class="bg-white border rounded-2xl p-8" style="border-color: var(--line)">
+            <div class="mb-6 text-center">
+                <h1 class="font-display text-3xl tracking-tight text-slate-900">С возвращением</h1>
+                <p class="text-sm text-slate-600 mt-1">Войдите, чтобы открыть отчёты по перепискам</p>
+            </div>
+
+            {% if demo_mode and demo_password %}
+            <div class="alert alert-info mb-5 flex-col gap-0">
+                <div class="font-semibold mb-0.5">Демо-доступ</div>
+                <div>Логин <span class="font-mono">{{ demo_user }}</span> · пароль <span class="font-mono">{{ demo_password }}</span></div>
+            </div>
+            {% endif %}
+
+            {% if error %}
+            <div class="alert alert-error mb-5">
+                <i data-lucide="alert-circle" class="w-4 h-4 mt-0.5 flex-shrink-0"></i>
+                <span>{{ error }}</span>
+            </div>
+            {% endif %}
+
+            <form action="/login" method="post" class="space-y-4">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div>
+                    <label for="f-username" class="field-label">Логин</label>
+                    <div class="relative">
+                        <i data-lucide="user" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" name="username" id="f-username" required autofocus
+                               class="field has-icon"
+                               placeholder="имя пользователя"
+                               value="{{ demo_user if demo_mode else '' }}">
+                    </div>
+                </div>
+                <div>
+                    <label for="f-password" class="field-label">Пароль</label>
+                    <div class="relative">
+                        <i data-lucide="lock" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="password" name="password" id="f-password" required
+                               class="field has-icon"
+                               placeholder="••••••••">
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-primary w-full justify-center py-3.5 mt-2">
+                    <span>Войти</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </button>
+            </form>
+        </div>
+
+        <p class="text-center text-xs text-slate-500 mt-5">Analis · инструмент анализа переписок операторов</p>
+    </div>
+</div>
+{% endblock %}

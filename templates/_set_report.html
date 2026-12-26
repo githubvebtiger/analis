@@ -1,0 +1,302 @@
+{# Блок разбора набора ИИ на странице набора: запуск, состояние, результат, история.
+   Контекст (S.fill_report_ctx): report, latest_report, attempt, history, run_problem, stale, viewing_old,
+   PHASE_LABEL, BLAME_RU; со страницы — s, counts, budget_note, csrf_token.
+   Подключается в outcome_set.html только при report_ready (новый код роутера). #}
+{% set R = report.result if report and report.result is mapping else none %}
+{% set running = attempt and attempt.status == 'running' %}
+{% set failed = attempt and attempt.status == 'error' %}
+{% set n_in = (counts.ok if counts is defined else 0) + (counts.fail if counts is defined else 0) %}
+
+{% macro chat_link(aid) -%}
+{%- set c = (R.chats or {}).get(aid | string) if R else none -%}
+<a href="/analysis/{{ aid }}" class="sr-chat">{{ (c.client if c else '') or 'Собеседник' }}</a>
+{%- endmacro %}
+{% macro run_form(label, cls='btn-primary') -%}
+<form method="post" action="/compare/sets/{{ s.id }}/run" class="inline" data-confirm="ИИ прочитает {{ n_in }} {{ 'переписку' if n_in % 10 == 1 and n_in % 100 != 11 else 'переписки' if n_in % 10 in (2, 3, 4) and n_in % 100 not in (12, 13, 14) else 'переписок' }} набора целиком и найдёт общее. Это платный запрос к самой сильной модели ИИ — примерно 1–2 доллара за набор (чем больше и длиннее переписки, тем дороже).{% if budget_note | default('') %}&#10;&#10;{{ budget_note }}{% endif %}" data-confirm-title="{{ label }}?" data-confirm-ok="{{ label }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="{{ cls }}"><i data-lucide="layers" class="w-4 h-4"></i><span>{{ label }}</span></button>
+</form>
+{%- endmacro %}
+
+<style>
+    .sr-run { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+    .sr-run-text { max-width: 760px; }
+    .sr-run-text .cmp-h2 { margin: 0 0 4px; }
+    .sr-run-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; max-width: 420px; text-align: right; }
+    .sr-why { font-size: 14px; color: var(--muted); }
+    .sr-off { opacity: .45; cursor: not-allowed; pointer-events: none; }
+    .sr-busy { display: flex; align-items: center; gap: 12px; color: var(--primary); background: #EEF1FC; border-radius: 12px; padding: 14px 18px; font-size: 15px; font-weight: 500; }
+    .sr-busy .spin { width: 16px; height: 16px; }
+    .sr-small { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    .sr-verdict { margin: 10px 0 0; font-size: 20px; line-height: 1.5; font-weight: 500; letter-spacing: -0.005em; text-wrap: pretty; max-width: 78ch; }
+    .sr-counts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .sr-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 9999px; font-size: 14px; font-weight: 600; background: #F1EFEA; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .sr-chip.win { background: var(--win-bg); color: var(--win-ink); } .sr-chip.lose { background: var(--lose-bg); color: var(--lose-ink); }
+
+    .sr-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 0; overflow: hidden; }
+    .sr-two > .sr-col + .sr-col { border-left: 1px solid var(--line); }
+    .sr-col { padding: 22px 28px 26px; min-width: 0; }
+    .sr-col-h { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; font-size: 18px; font-weight: 700; }
+    .sr-col-h.plus { color: var(--win-ink); } .sr-col-h.minus { color: var(--lose-ink); }
+    .sr-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+    .sr-points li { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+    .sr-point-text { font-weight: 600; }
+    .sr-seen { margin-top: 4px; font-size: 14px; color: var(--muted); }
+    .sr-seen .sr-chat { font-size: 14px; }
+    .sr-chat { color: var(--primary); text-decoration: none; }
+    .sr-chat:hover { text-decoration: underline; }
+    .sr-quote { display: block; margin-top: 8px; padding: 10px 14px; border-left: 3px solid #D9D5CC; background: #FAF9F6; border-radius: 0 10px 10px 0; font-size: 16px; line-height: 1.5; color: #33373F; overflow-wrap: anywhere; }
+    .sr-quote b { font-weight: 600; color: var(--muted); }
+
+    .sr-phases { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) 28px minmax(0, 1fr); align-items: stretch; }
+    .sr-phase { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; min-width: 0; }
+    .sr-phase.hot { border-color: #EBC2BC; background: #FDF6F5; }
+    .sr-phase-t { font-size: 14px; font-weight: 600; color: var(--muted); }
+    .sr-phase-n { margin-top: 6px; font-size: 30px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .sr-phase-n small { font-size: 14px; font-weight: 500; color: var(--muted); }
+    .sr-phase-c { margin-top: 4px; font-size: 14px; color: var(--muted); }
+    .sr-phase-r { margin-top: 10px; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+    .sr-arrow { display: flex; align-items: center; justify-content: center; color: #B9B5AC; }
+
+    .sr-notop { list-style: none; margin: 0; padding: 0; }
+    .sr-notop li { padding: 14px 0; border-top: 1px solid #F0EEE9; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+    .sr-notop li:first-child { border-top: 0; padding-top: 0; }
+
+    /* «По каждой переписке» — таблица как на «Внимание»: заголовок колонок во всю ширину карточки */
+    .sr-tbl-h { padding: 22px 28px 14px; }
+    .sr-tbl-h .cmp-h2 { margin: 0; }
+    .sr-table th { white-space: nowrap; }
+    .sr-table td { font-size: 15px; overflow-wrap: anywhere; }
+    .sr-blame { white-space: nowrap; }
+    .sr-blame.client { color: #6B3F00; } .sr-blame.operator { color: var(--lose-ink); }
+
+    .sr-advice { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+    .sr-advice li { display: flex; gap: 10px; align-items: flex-start; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+    .sr-advice i { flex: none; margin-top: 3px; }
+    .sr-advice.do i { color: var(--win); } .sr-advice.dont i { color: var(--lose); }
+
+    .sr-hist > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; list-style: none; }
+    .sr-hist > summary::-webkit-details-marker { display: none; }
+    .sr-hist > summary .cmp-h2 { margin: 0; }
+    .sr-hist .sr-chev { color: var(--muted); transition: transform .15s; }
+    .sr-hist[open] .sr-chev { transform: rotate(180deg); }
+    .sr-hist-list { margin-top: 14px; }
+    .sr-hist-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px 12px; border-top: 1px solid #F0EEE9; font-size: 14px; }
+    .sr-hist-row.cur { background: #F7F6F2; border-radius: 10px; }
+    @media print { .sr-noprint { display: none !important; } }
+</style>
+
+<section class="cmp-stack" id="set-report" aria-label="Разбор набора">
+    {# ── Запуск и состояние ── #}
+    <div class="cmp-card sr-noprint">
+        {% if running %}
+        <div class="sr-busy" data-set-running="{{ s.id }}"><span class="spin" aria-hidden="true"></span><span>ИИ разбирает набор… Обычно это 1–3 минуты; страницу можно закрыть — разбор сохранится.{% if report %} Пока показан прошлый разбор.{% endif %}</span></div>
+        {% else %}
+        <div class="sr-run">
+            <div class="sr-run-text">
+                <h2 class="cmp-h2">Разбор набора</h2>
+                {% if latest_report %}
+                <div class="sr-small">Последний разбор — {{ latest_report.created_at | dt }}{% if latest_report.by_name %} · запускал {{ latest_report.by_name }}{% endif %}</div>
+                {% else %}
+                <div class="cmp-muted">ИИ прочитает переписки набора с известным исходом и найдёт общее: что помогает продать, что мешает, на какой фазе теряем и какие неудачи не по вине оператора.</div>
+                {% endif %}
+            </div>
+            <div class="sr-run-side">
+                {% set label = 'Пересоздать' if latest_report else 'Разобрать набор' %}
+                {% if run_problem %}
+                <button type="button" class="{{ 'btn-secondary' if latest_report else 'btn-primary' }} sr-off" disabled aria-disabled="true"><i data-lucide="layers" class="w-4 h-4"></i><span>{{ label }}</span></button>
+                <span class="sr-why">{{ run_problem }}</span>
+                {% else %}
+                {{ run_form(label, 'btn-secondary' if latest_report and not stale else 'btn-primary') }}
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+        {% if failed %}
+        <div class="cmp-error" style="margin-top: 16px">{{ attempt.error or 'Разобрать набор не получилось — попробуйте ещё раз.' }}{% if latest_report %} Показан прошлый разбор.{% endif %}</div>
+        {% endif %}
+        {% if stale and not running %}
+        <div class="cmp-note" style="margin-top: 16px">Набор изменился после разбора — состав или исходы уже другие, выводы могут с ним не совпадать. Нажмите «Пересоздать», чтобы разобрать заново.</div>
+        {% endif %}
+    </div>
+
+    {% if viewing_old and report %}
+    <div class="cmp-note row sr-noprint"><span>Вы смотрите прошлый разбор от {{ report.created_at | dt }}.</span>{% if latest_report %}<a href="/compare/sets/{{ s.id }}#set-report" class="cmp-link">Открыть последний</a>{% endif %}</div>
+    {% endif %}
+
+    {% if R %}
+    {# ── 1. Вывод ── #}
+    <div class="cmp-card">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+            <span class="cmp-eyebrow">Вывод ИИ</span>
+            <span class="sr-small">Разбор от {{ report.created_at | dt }}{% if report.by_name %} · запускал {{ report.by_name }}{% endif %}{% if report.model %} · модель {{ report.model }}{% endif %}</span>
+        </div>
+        {% if R.summary %}<p class="sr-verdict">{{ R.summary }}</p>{% endif %}
+        {% set rc = R.counts or {} %}
+        <div class="sr-counts">
+            <span class="sr-chip win">Успешных {{ rc.success or 0 }}</span>
+            <span class="sr-chip lose">Неуспешных {{ rc.fail or 0 }}</span>
+            <span class="sr-chip">из них не по вине оператора {{ rc.client or 0 }}</span>
+        </div>
+    </div>
+
+    {# ── 2. Что помогает / что мешает ── #}
+    <div class="cmp-card sr-two">
+        {% for key, cls, icon, title, empty in [
+            ('helps', 'plus', 'check', 'Что помогает продать', 'Общих приёмов, которые повторяются в успешных переписках, не нашлось.'),
+            ('hurts', 'minus', 'x', 'Что мешает', 'Повторяющихся ошибок оператора не нашлось.')] %}
+        <div class="sr-col">
+            <h3 class="sr-col-h {{ cls }}"><i data-lucide="{{ icon }}" class="w-4 h-4"></i>{{ title }}</h3>
+            {% set items = R[key] or [] %}
+            {% if items %}
+            <ul class="sr-points">
+                {% for p in items %}
+                <li>
+                    <div class="sr-point-text">{{ p.text }}</div>
+                    <div class="sr-seen">встречается в {{ (p.chats or []) | length }} из {{ p.of }}: {% for aid in p.chats or [] %}{{ chat_link(aid) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+                    {% if p.quote %}<span class="sr-quote">{% if p.quote_chat and p.quote_who %}{% set ch = (R.chats or {}).get(p.quote_chat | string) or {} %}<b>{% if p.quote_who == 'operator' %}Оператор{% if ch.operator and ch.operator != '—' %} ({{ ch.operator }}){% endif %}{% else %}{{ ch.client or 'Собеседник' }}{% endif %}:</b> {% endif %}«{{ p.quote }}»</span>{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}<p class="cmp-none" style="margin: 0">{{ empty }}</p>{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+
+    {# ── 3. На какой фазе теряем ── #}
+    {% if R.phases %}
+    <div class="cmp-card">
+        <h3 class="cmp-h2">На какой фазе теряем</h3>
+        <div class="sr-phases">
+            {% for p in R.phases %}
+            <div class="sr-phase{% if p.lost and p.lost == (R.phases | map(attribute='lost') | max) %} hot{% endif %}">
+                <div class="sr-phase-t">{{ p.title or PHASE_LABEL.get(p.key, p.key) }}</div>
+                <div class="sr-phase-n">{{ p.lost or 0 }} <small>из {{ (R.counts or {}).fail or 0 }} неуспешных</small></div>
+                {% if p.client %}<div class="sr-phase-c">из них по вине собеседника: {{ p.client }}</div>{% endif %}
+                {% if p.reason %}<div class="sr-phase-r">{{ p.reason }}</div>{% endif %}
+            </div>
+            {% if not loop.last %}<div class="sr-arrow" aria-hidden="true"><i data-lucide="arrow-right" class="w-4 h-4"></i></div>{% endif %}
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {# ── 4. Неудачи не по вине оператора ── #}
+    {% if R.not_operator %}
+    <div class="cmp-card">
+        <h3 class="cmp-h2">Неудачи не по вине оператора</h3>
+        <p class="cmp-muted" style="margin: -6px 0 14px">Эти переписки не учтены в «Что мешает».</p>
+        <ul class="sr-notop">
+            {% for x in R.not_operator %}
+            <li>
+                <div>{{ chat_link(x.chat) }}{% set c = (R.chats or {}).get(x.chat | string) %}{% if c and c.operator %} <span class="sr-small">· оператор {{ c.operator }}</span>{% endif %}</div>
+                {% if x.why %}<div style="margin-top: 4px">{{ x.why }}</div>{% endif %}
+                {% for q in x.quotes or [] %}<span class="sr-quote"><b>Собеседник:</b> «{{ q }}»</span>{% endfor %}
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {# ── 5. По каждой переписке ── #}
+    {% if R.per_chat %}
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <div class="sr-tbl-h"><h3 class="cmp-h2">По каждой переписке</h3></div>
+        <div class="overflow-x-auto">
+        <table class="w-full text-sm data-table sr-table">
+            <colgroup><col style="width: 17%"><col style="width: 11%"><col style="width: 11%"><col style="width: 16%"><col><col style="width: 13%"></colgroup>
+            <thead><tr class="border-t border-b bg-slate-50"><th class="px-5 py-3 text-left">Собеседник</th><th class="px-5 py-3 text-left">Оператор</th><th class="px-5 py-3 text-left">Исход</th><th class="px-5 py-3 text-left">Где сорвалось</th><th class="px-5 py-3 text-left">Главная причина</th><th class="px-5 py-3 text-left">Чья ответственность</th></tr></thead>
+            <tbody class="divide-y">
+                {% for x in R.per_chat %}
+                {% set c = (R.chats or {}).get(x.chat | string) or {} %}
+                <tr class="align-top">
+                    <td class="px-5 py-4 font-semibold">{{ chat_link(x.chat) }}</td>
+                    <td class="px-5 py-4">{{ c.operator or '—' }}</td>
+                    <td class="px-5 py-4"><span class="oc-pill {{ 'win' if x.success else 'lose' }}">{{ x.outcome or c.outcome or '—' }}</span></td>
+                    <td class="px-5 py-4">{{ PHASE_LABEL.get(x.phase, '—') if x.phase else '—' }}</td>
+                    <td class="px-5 py-4">{{ x.reason or '—' }}</td>
+                    <td class="px-5 py-4 sr-blame {{ x.blame }}">{{ BLAME_RU.get(x.blame or '', '—') }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {# ── 6. Советы операторам ── #}
+    {% set adv = R.advice or {} %}
+    {% if adv.do or adv.dont %}
+    <div class="cmp-card sr-two">
+        <div class="sr-col" style="grid-column: 1 / -1; padding-bottom: 0"><h3 class="cmp-h2" style="margin: 0">Советы операторам</h3></div>
+        {% for key, cls, icon, title in [('do', 'plus', 'check', 'Делать'), ('dont', 'minus', 'x', 'Не делать')] %}
+        <div class="sr-col" style="border-left-color: {{ 'var(--line)' if key == 'dont' else 'transparent' }}">
+            <h4 class="sr-col-h {{ cls }}" style="font-size: 15px">{{ title }}</h4>
+            {% if adv[key] %}
+            <ul class="sr-advice {{ key }}">{% for t in adv[key] %}<li><i data-lucide="{{ icon }}" class="w-4 h-4"></i><span>{{ t }}</span></li>{% endfor %}</ul>
+            {% else %}<p class="cmp-none" style="margin: 0">—</p>{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% endif %}
+
+    {# ── История разборов ── #}
+    {% if history %}
+    <details class="cmp-card sr-hist sr-noprint"{% if viewing_old %} open{% endif %}>
+        <summary>
+            <span><span class="cmp-h2">История разборов ({{ history | length }})</span><span class="cmp-muted" style="display: block; margin-top: 4px">Прошлые разборы этого набора — можно открыть любой.</span></span>
+            <i data-lucide="chevron-down" class="w-4 h-4 sr-chev"></i>
+        </summary>
+        <div class="sr-hist-list">
+            {% if latest_report %}
+            <div class="sr-hist-row{% if not viewing_old %} cur{% endif %}"><span>{{ latest_report.created_at | dt }}</span><span class="sr-small">{{ latest_report.by_name or '—' }} · последний</span>{% if viewing_old %}<a href="/compare/sets/{{ s.id }}#set-report" class="cmp-link">Открыть</a>{% else %}<span class="sr-small">открыт</span>{% endif %}</div>
+            {% endif %}
+            {% for h in history %}
+            {% set cur = viewing_old and report and report.id == h.id %}
+            <div class="sr-hist-row{% if cur %} cur{% endif %}"><span>{{ h.created_at | dt }}</span><span class="sr-small">{{ h.by_name or '—' }}</span>{% if cur %}<span class="sr-small">открыт</span>{% else %}<a href="/compare/sets/{{ s.id }}?report={{ h.id }}#set-report" class="cmp-link">Открыть</a>{% endif %}</div>
+            {% endfor %}
+        </div>
+    </details>
+    {% endif %}
+</section>
+
+{% if running %}
+<script>
+(function () {
+    // Идёт разбор — спрашиваем статус (первые 3 мин раз в 5 с, дальше раз в 15 с); закончился — обновляем,
+    // но не посреди правки исхода и не во скрытой вкладке; вышли из системы или нет сети — перестаём
+    var url = '/compare/sets/{{ s.id }}/status';
+    var t0 = Date.now(), done = false, stopped = false, waitingVisible = false, fails = 0;
+    function editing() {
+        if (document.querySelector('details.oc-edit[open], details.st-rename[open]')) return true;
+        var a = document.activeElement;
+        return !!(a && a.matches && a.matches('input, select, textarea'));
+    }
+    function later(ms) { if (!stopped) setTimeout(step, ms); }
+    function step() {
+        if (stopped) return;
+        if (document.hidden) { waitingVisible = true; return; }
+        if (done) { if (editing()) later(2000); else location.reload(); return; }
+        fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (r) {
+                if (r.status === 401 || r.status === 404) { stopped = true; return null; }
+                return r.ok ? r.json() : null;
+            })
+            .then(function (d) {
+                if (stopped) return;
+                fails = 0;
+                if (d && d.status && d.status !== 'running') { done = true; step(); return; }
+                later(Date.now() - t0 < 180000 ? 5000 : 15000);
+            })
+            // Нет сети — ещё пара попыток реже, потом замолкаем
+            .catch(function () { if (++fails >= 3) stopped = true; else later(15000); });
+    }
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && waitingVisible) { waitingVisible = false; step(); }
+    });
+    later(5000);
+})();
+</script>
+{% endif %}

@@ -1,0 +1,379 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="py-8">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
+        <div>
+            <h1 class="page-title">Перегенерация</h1>
+            <p class="page-lede">Обновить только то, что устарело, или пересоздать разборы и сводки выборочно. Перед запуском сайт сохраняет копию базы.</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <a href="/admin/usage" class="btn-secondary"><i data-lucide="wallet" class="w-4 h-4"></i><span>Расходы ИИ</span></a>
+            <a href="/admin" class="btn-secondary"><i data-lucide="arrow-left" class="w-4 h-4"></i><span>Админка</span></a>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-8 items-start">
+        {# Скрытые поля — в конце формы: первым ребёнком они дают лишний отступ сверху от space-y #}
+        <div class="min-w-0">
+        <section class="bg-white border border-slate-200 rounded-2xl p-7 mb-8" aria-labelledby="stale-h">
+            <div class="rs-head">
+                <h2 id="stale-h" class="rs-h2">Обновить устаревшее</h2>
+                <button type="button" id="stale-check" class="btn-secondary text-sm">Проверить ещё раз</button>
+            </div>
+            <p class="rs-lede">Обновит по порядку только отмеченное ниже: сначала разборы, потом сводки и разметку, в конце выводы. Само ничего не запускается.</p>
+            <div id="stale-body" aria-live="polite"><p class="rs-empty">Проверяю, что устарело…</p></div>
+            <div id="stale-foot" class="rs-foot" hidden>
+                <div id="stale-sum" class="rs-sum" aria-live="polite"></div>
+                <button type="button" id="stale-start" class="btn-primary text-sm">Обновить</button>
+            </div>
+            <div id="stale-msg" class="rs-msg" role="status"></div>
+            <p class="rs-note">Сравнения переписок и разборы наборов сюда не входят: они обновляются на своих страницах.</p>
+        </section>
+        <form id="regen-form" class="bg-white border border-slate-200 rounded-2xl p-7 space-y-6" onsubmit="return false">
+            <h2 class="rs-h2">Пересоздать выборочно</h2>
+            <fieldset>
+                <legend class="field-label">Этап</legend>
+                <div class="flex gap-6 text-sm">
+                    <label class="flex items-center gap-2"><input type="radio" name="stage" value="1"{% if est.stage == 1 %} checked{% endif %}> 1 · набивщик</label>
+                    <label class="flex items-center gap-2"><input type="radio" name="stage" value="2"{% if est.stage == 2 %} checked{% endif %}> 2 · продажник</label>
+                </div>
+            </fieldset>
+
+            <fieldset>
+                <legend class="field-label">Операторы</legend>
+                <label class="flex items-center gap-2 text-sm font-medium mb-2"><input type="checkbox" id="ops-all" checked> все</label>
+                <div id="ops-list" class="grid grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-1.5 text-sm">
+                    {% for o in est.operators %}
+                    <label class="flex items-center gap-2"><input type="checkbox" name="ops" value="{{ o.id }}" checked> {{ o.name }} <span class="text-slate-500">{{ o.n }}</span></label>
+                    {% endfor %}
+                </div>
+                <p class="field-hint">Только операторы, у которых есть переписки на этом этапе. Число — сколько переписок.</p>
+            </fieldset>
+
+            <fieldset>
+                <legend class="field-label">Что пересоздать</legend>
+                <div class="flex flex-col gap-1.5 text-sm">
+                    {% for key, label in what_options.items() %}
+                    <label class="flex items-center gap-2"><input type="radio" name="what" value="{{ key }}"{% if key == est.what %} checked{% endif %}> {{ label }}</label>
+                    {% endfor %}
+                </div>
+                <p class="field-hint">Сводка группы берёт готовые разборы и пересоздаёт только устаревшие. «Разборы, затем сводки» — сначала все разборы, потом сводки по свежим.</p>
+            </fieldset>
+
+            <div class="border-t border-slate-100 pt-5">
+                <div id="estimate" class="text-sm text-slate-700 mb-4" aria-live="polite">—</div>
+                <button type="button" id="regen-start" class="btn-primary text-sm">Запустить перегенерацию</button>
+                <div id="regen-msg" class="text-sm mt-3" role="status"></div>
+            </div>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="confirm" value="1">
+        </form>
+        </div>
+
+        <aside class="bg-white border border-slate-200 rounded-2xl p-6 lg:sticky lg:top-6" id="regen-status">
+            <h2 class="font-semibold mb-3">Ход работы</h2>
+            <div id="st-body" class="text-sm text-slate-700">Перегенерация не запускалась.</div>
+            <button type="button" id="regen-stop" class="btn-danger mt-4 hidden">Остановить</button>
+        </aside>
+    </div>
+</div>
+
+<script>
+// Строка о превышении месячного бюджета ИИ (services/budget.py), пусто — бюджет не превышен
+var BUDGET_NOTE = {{ (budget_note or '') | tojson }};
+(function () {
+    var CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+    var form = document.getElementById('regen-form');
+    var opsAll = document.getElementById('ops-all');
+    var opsList = document.getElementById('ops-list');
+    var estBox = document.getElementById('estimate');
+    var startBtn = document.getElementById('regen-start');
+    var stopBtn = document.getElementById('regen-stop');
+    var msg = document.getElementById('regen-msg');
+    var stBody = document.getElementById('st-body');
+    var lastEst = null, pollTimer = null, estSeq = 0;
+
+    function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+    function val(name) { var el = form.querySelector('input[name="' + name + '"]:checked'); return el ? el.value : ''; }
+    function chosenOps() {
+        if (opsAll.checked) return 'all';
+        return Array.prototype.map.call(opsList.querySelectorAll('input[name="ops"]:checked'), function (c) { return c.value; }).join(',');
+    }
+    function usd(v) { return v == null ? '—' : '$' + Number(v).toFixed(2); }
+
+    function renderOps(ops) {
+        opsList.innerHTML = ops.map(function (o) {
+            return '<label class="flex items-center gap-2"><input type="checkbox" name="ops" value="' + o.id + '" checked> ' +
+                esc(o.name) + ' <span class="text-slate-500">' + o.n + '</span></label>';
+        }).join('') || '<span class="text-slate-500">На этом этапе переписок нет.</span>';
+        opsAll.checked = true;
+    }
+
+    function estimate(stageChanged) {
+        var seq = ++estSeq;
+        var ops = stageChanged ? 'all' : chosenOps();
+        estBox.textContent = 'Считаю…';
+        fetch('/admin/regen/estimate?stage=' + val('stage') + '&what=' + val('what') + '&ops=' + encodeURIComponent(ops || '0'),
+              { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (e) {
+                if (seq !== estSeq) return;   // пришёл ответ на старый выбор
+                if (stageChanged) renderOps(e.operators || []);
+                lastEst = e;
+                var parts = [];
+                if (e.chats) parts.push(e.chats + ' разбор(ов)');
+                if (e.groups) parts.push(e.groups + ' сводк(и)');
+                if (!e.items) { estBox.textContent = 'Нечего перегенерировать — проверьте выбор.'; startBtn.disabled = true; return; }
+                startBtn.disabled = false;
+                estBox.innerHTML = 'Будет пересоздано: <b>' + esc(parts.join(' + ')) + '</b>. Оценка стоимости: <b>' +
+                    (e.approx && e.cost != null ? 'примерно ' : '') + usd(e.cost) + '</b>' +
+                    (e.approx ? ' <span class="text-slate-500">(на этой модели запусков ещё мало — прикидка)</span>'
+                              : ' <span class="text-slate-500">(по средним из учёта расходов)</span>');
+            })
+            .catch(function () { if (seq === estSeq) estBox.textContent = 'Не удалось посчитать оценку.'; });
+    }
+
+    function renderStatus(s) {
+        if (!s || (!s.running && !s.started_at)) { stBody.textContent = 'Перегенерация не запускалась.'; stopBtn.classList.add('hidden'); return false; }
+        var pct = s.total ? Math.round(s.done / s.total * 100) : 0;
+        var state = s.running ? (s.stopping ? 'Останавливается…' : 'Идёт')
+            : s.interrupted ? 'Прервана (перезапуск сервиса)'
+            : s.result === 'failed' ? 'Не запустилась'
+            : s.stopped ? 'Остановлена' : 'Завершена';
+        var html = '<div class="mb-2"><b>' + state + '</b>' +
+            (s.what ? ' · ' + esc(s.what) + (s.stage ? ', этап ' + esc(s.stage) : '') : '') + '</div>' +
+            '<div class="regen-track mb-2"><div class="regen-fill" style="transform:scaleX(' + (pct / 100) + ')"></div></div>' +
+            '<div class="mb-2">Готово ' + s.done + ' из ' + s.total + (s.error_count ? ' · <span class="text-red-700">ошибок ' + s.error_count + '</span>' : '') + '</div>' +
+            '<div class="text-xs text-slate-500">Начало: ' + esc((s.started_at || '').replace('T', ' ')) +
+            (s.finished_at ? '<br>Конец: ' + esc(s.finished_at.replace('T', ' ')) : '') +
+            (s.backup ? '<br>Копия базы перед запуском сохранена' : '') + '</div>';
+        if (s.current && s.current.length) {
+            html += '<div class="mt-3"><div class="text-xs text-slate-500 mb-1">Сейчас:</div><ul class="text-xs space-y-0.5">' +
+                s.current.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></div>';
+        }
+        if (s.errors && s.errors.length) {
+            html += '<div class="mt-3"><div class="text-xs text-slate-500 mb-1">Ошибки:</div><ul class="text-xs space-y-1 max-h-64 overflow-y-auto">' +
+                s.errors.map(function (e) { return '<li><b>' + esc(e.item) + '</b>: ' + esc(e.error) + '</li>'; }).join('') + '</ul></div>';
+        }
+        stBody.innerHTML = html;
+        stopBtn.classList.toggle('hidden', !s.running || !!s.stopping);
+        startBtn.disabled = !!s.running;
+        // Работа закончилась, пока страница открыта, — список устаревшего уже другой
+        if (staleRunning && !s.running) loadStale();
+        staleRunning = !!s.running;
+        paintStale();
+        return !!s.running;
+    }
+
+    // ── «Обновить устаревшее» ──
+    var stBox = document.getElementById('stale-body'), stFoot = document.getElementById('stale-foot');
+    var stSum = document.getElementById('stale-sum'), stStart = document.getElementById('stale-start');
+    var stMsg = document.getElementById('stale-msg');
+    var stalePlan = null, staleSeq = 0, staleRunning = false, staleLoading = false;
+
+    function plural(n, a, b, c) {
+        var d = n % 10, h = n % 100;
+        return d === 1 && h !== 11 ? a : d >= 2 && d <= 4 && (h < 12 || h > 14) ? b : c;
+    }
+    function money(v, approx) { return v == null ? 'цена неизвестна' : (v > 0 && v < 0.01 ? 'меньше 0,01 $' : (approx ? 'примерно ' : '') + Number(v).toFixed(2).replace('.', ',') + ' $'); }
+    function staleMsg(text, bad) { stMsg.textContent = text || ''; stMsg.className = 'rs-msg' + (bad ? ' bad' : ''); }
+    function staleKinds() {
+        return Array.prototype.map.call(stBox.querySelectorAll('input[name="stale"]:checked'), function (c) { return c.value; });
+    }
+
+    // Есть те, что только могут устареть следом: число — верхняя граница, лишнее пропустится бесплатно
+    function hasFollow(p) { return p.rows.some(function (r) { return r.on && r.follow; }); }
+
+    function drawStale(p) {
+        if (!p.rows.length) {
+            stBox.innerHTML = '<p class="rs-empty">Всё актуально — обновлять нечего.</p>';
+            stFoot.hidden = true;
+            return;
+        }
+        var focus = document.activeElement && document.activeElement.name === 'stale' ? document.activeElement.value : '';
+        stBox.innerHTML = '<ul class="rs-list">' + p.rows.map(function (r) {
+            var why = r.why.map(function (w) { return esc(w.text) + (r.why.length > 1 ? ' — ' + w.n : ''); });
+            if (r.follow) why.push(r.stale ? 'ещё ' + r.follow + ' ' + plural(r.follow, 'устареет', 'устареют', 'устареют') + ' следом' : 'устареет следом за отмеченным выше');
+            if (r.key === 'chats_old') why.push('отчёты верны, но баллы не сравнить с новыми — обновлять необязательно');
+            return '<li><label class="rs-row"><input type="checkbox" name="stale" value="' + r.key + '"' + (r.on ? ' checked' : '') + '>' +
+                '<span class="rs-t"><b>' + esc(r.title) + '</b><small>' + why.join(' · ') + '</small></span>' +
+                '<span class="rs-n">' + r.n + '</span><span class="rs-c">' + money(r.cost, false) + '</span></label></li>';
+        }).join('') + '</ul>';
+        if (focus) { var el = stBox.querySelector('input[value="' + focus + '"]'); if (el) el.focus(); }
+        stFoot.hidden = false;
+        stSum.innerHTML = p.items ? 'Обновить: <b>' + (hasFollow(p) ? 'до ' : '') + p.items + '</b> · <b>' + money(p.cost, true) + '</b>' : 'Ничего не отмечено';
+    }
+
+    function paintStale() { stStart.disabled = staleRunning || staleLoading || !stalePlan || !stalePlan.items; }
+
+    function loadStale(kinds) {
+        var seq = ++staleSeq;
+        staleLoading = true;
+        paintStale();
+        return fetch('/admin/regen/stale' + (kinds ? '?kinds=' + encodeURIComponent(kinds.join(',')) : ''), { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+            .then(function (p) {
+                if (seq !== staleSeq) return;   // пришёл ответ на старый выбор
+                stalePlan = p;
+                staleLoading = false;
+                drawStale(p);
+                paintStale();
+            })
+            .catch(function () {
+                if (seq !== staleSeq) return;
+                stalePlan = null;
+                staleLoading = false;
+                paintStale();
+                stFoot.hidden = true;
+                stBox.innerHTML = '<p class="rs-empty">Не удалось проверить. Нажмите «Проверить ещё раз».</p>';
+            });
+    }
+
+    stBox.addEventListener('change', function () { staleMsg(''); loadStale(staleKinds()); });
+    document.getElementById('stale-check').addEventListener('click', function () { staleMsg(''); loadStale(stalePlan ? staleKinds() : null); });
+
+    stStart.addEventListener('click', function () {
+        if (!stalePlan || !stalePlan.items) return;
+        var p = stalePlan, kinds = staleKinds();
+        var list = p.rows.filter(function (r) { return r.on; }).map(function (r) { return r.title + ': ' + r.n; }).join('\n');
+        appConfirm(list + '\n\nСтоимость: ' + money(p.cost, true) + '.' + (hasFollow(p) ? ' Что не понадобится, пропустим бесплатно.' : '') + ' Перед запуском сайт сохранит копию базы.',
+            { title: 'Обновить устаревшее?', ok: 'Обновить', note: BUDGET_NOTE || '' }).then(function (yes) {
+            if (!yes) return;
+            var fd = new FormData();
+            fd.append('csrf_token', CSRF);
+            fd.append('confirm', '1');
+            fd.append('kinds', kinds.join(','));
+            var shown = { rows: {}, cost: p.cost };
+            p.rows.forEach(function (r) { if (r.on) shown.rows[r.key] = r.n; });
+            fd.append('shown', JSON.stringify(shown));
+            staleLoading = true;
+            paintStale();
+            staleMsg('Сохраняю копию базы и запускаю…');
+            post('/admin/regen/stale/start', fd).then(function (res) {
+                staleLoading = false;
+                if (!res.ok) {
+                    staleMsg(res.j.error || 'Не удалось запустить', true);
+                    if (res.j.changed) loadStale(kinds); else paintStale();
+                    return;
+                }
+                staleMsg('Запущено. Ход работы — в блоке «Ход работы».');
+                graceUntil = Date.now() + 15000;
+                renderStatus(res.j.status);
+                poll();
+            }).catch(function () { staleLoading = false; paintStale(); staleMsg('Сбой связи — обновите страницу', true); });
+        });
+    });
+
+    // Сразу после запуска не бросаем опрос на ответе «не идёт»: старт мог ещё не записаться
+    var graceUntil = 0;
+    function poll() {
+        clearTimeout(pollTimer);
+        fetch('/admin/regen/status', { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (s) {
+                if (renderStatus(s) || Date.now() < graceUntil) pollTimer = setTimeout(poll, 2500);
+            })
+            .catch(function () { pollTimer = setTimeout(poll, 5000); });
+    }
+
+    function post(url, body) {
+        return fetch(url, { method: 'POST', headers: { 'X-CSRF-Token': CSRF, 'Accept': 'application/json' }, body: body })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); });
+    }
+
+    form.addEventListener('change', function (ev) {
+        var t = ev.target;
+        if (t.name === 'stage') return estimate(true);
+        if (t === opsAll) {
+            opsList.querySelectorAll('input[name="ops"]').forEach(function (c) { c.checked = opsAll.checked; });
+        } else if (t.name === 'ops') {
+            opsAll.checked = opsList.querySelectorAll('input[name="ops"]:not(:checked)').length === 0;
+        }
+        estimate(false);
+    });
+
+    startBtn.addEventListener('click', function () {
+        if (!lastEst || !lastEst.items) return;
+        var text = 'Будет пересоздано ' + lastEst.items + ' шт. (этап ' + lastEst.stage + ').\nОценка: ' +
+            (lastEst.approx ? 'примерно ' : '') + usd(lastEst.cost) + '. Перед запуском будет сделан бэкап базы.';
+        // бюджет ИИ превышен — только предупреждение
+        appConfirm(text, { title: 'Запустить перегенерацию?', ok: 'Запустить', note: BUDGET_NOTE || '' }).then(function (yes) {
+            if (yes) startRegen();
+        });
+    });
+
+    function startRegen() {
+        var fd = new FormData();
+        fd.append('csrf_token', CSRF);
+        fd.append('confirm', '1');
+        fd.append('stage', val('stage'));
+        fd.append('what', val('what'));
+        fd.append('ops', chosenOps() || '0');
+        startBtn.disabled = true;
+        msg.textContent = 'Делаю бэкап и запускаю…';
+        msg.className = 'text-sm mt-3 text-slate-600';
+        post('/admin/regen/start', fd).then(function (res) {
+            if (!res.ok) {
+                msg.textContent = res.j.error || 'Не удалось запустить';
+                msg.className = 'text-sm mt-3 text-red-700';
+                startBtn.disabled = false;
+                return;
+            }
+            msg.textContent = 'Запущено. Копия базы перед запуском сохранена.';
+            msg.className = 'text-sm mt-3 text-green-800';
+            renderStatus(res.j.status);
+            graceUntil = Date.now() + 15000;
+            poll();
+        }).catch(function () { msg.textContent = 'Сбой связи — обновите страницу'; startBtn.disabled = false; });
+    }
+
+    stopBtn.addEventListener('click', function () {
+        appConfirm('Начатые элементы доработают, новые не начнутся.', { title: 'Остановить перегенерацию?', ok: 'Остановить' })
+            .then(function (yes) { if (yes) stopRegen(); });
+    });
+
+    function stopRegen() {
+        var fd = new FormData();
+        fd.append('csrf_token', CSRF);
+        post('/admin/regen/stop', fd).then(function (res) {
+            if (!res.ok) {
+                msg.textContent = res.j.error || 'Не удалось остановить';
+                msg.className = 'text-sm mt-3 text-red-700';
+            }
+            poll();
+        }).catch(function () {
+            msg.textContent = 'Сбой связи при остановке — обновите страницу';
+            msg.className = 'text-sm mt-3 text-red-700';
+        });
+    }
+
+    renderStatus({{ status | tojson }});
+    loadStale();
+    estimate(false);
+    poll();
+})();
+</script>
+<style>
+    .rs-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .rs-h2 { font-size: 20px; font-weight: 700; color: var(--ink); margin: 0; }
+    .rs-lede, .rs-empty { font-size: 15px; line-height: 1.5; color: var(--muted); margin: 8px 0 0; }
+    .rs-empty { margin-top: 18px; color: var(--ink); }
+    .rs-list { list-style: none; margin: 18px 0 0; padding: 0; border-top: 1px solid var(--line); }
+    .rs-list li { border-bottom: 1px solid var(--line); }
+    .rs-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) 48px 116px; align-items: start; gap: 14px; padding: 14px 0; cursor: pointer; }
+    .rs-row input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); cursor: pointer; }
+    .rs-t b { display: block; font-size: 16px; font-weight: 600; color: var(--ink); }
+    .rs-t small { display: block; font-size: 14px; line-height: 1.45; color: var(--muted); margin-top: 2px; }
+    .rs-n, .rs-c { font-size: 16px; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .rs-n { font-weight: 600; }
+    .rs-row:has(input:not(:checked)) .rs-n, .rs-row:has(input:not(:checked)) .rs-c { color: var(--muted); font-weight: 400; }
+    .rs-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; }
+    .rs-foot[hidden] { display: none; }
+    .rs-sum { font-size: 16px; color: var(--ink); }
+    .rs-msg { font-size: 15px; color: var(--ink); margin-top: 10px; } .rs-msg:empty { display: none; } .rs-msg.bad { color: var(--lose-ink); }
+    .rs-note { font-size: 14px; color: var(--muted); margin: 16px 0 0; }
+    .regen-track { height: 8px; background: #EFEDE7; border-radius: 4px; overflow: hidden; }
+    .regen-fill { height: 100%; background: var(--primary); transform-origin: left; transition: transform .3s ease-out; }
+</style>
+{% endblock %}

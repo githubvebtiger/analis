@@ -1,0 +1,151 @@
+{# Общие стили и скрипты страниц исходов (база причин, наборы) — подключать один раз на страницу. Правила .cmp-* скопированы из встроенного <style> compare.html —
+   там они объявлены только для страницы сравнения. Цвета и переменные --line/--muted/--ink/--primary — из base.html. #}
+<style>
+    .cmp-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px 28px; }
+    .cmp-eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+    .cmp-h2 { margin: 0 0 14px; font-size: 18px; font-weight: 700; }
+    .cmp-muted { font-size: 14px; color: var(--muted); }
+    .cmp-link { font: inherit; font-size: 14px; color: var(--primary); background: none; border: 0; padding: 0; cursor: pointer; }
+    .cmp-link:hover { text-decoration: underline; }
+    .cmp-quote { display: block; margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--line); background: #FAF9F6; border-radius: 0 8px 8px 0; font-size: 14px; color: #33373F; overflow-wrap: anywhere; }
+    .cmp-none { font-size: 14px; color: var(--muted); }
+    .cmp-error { font-size: 14px; color: #8A1F17; background: #FCE7E5; border-radius: 12px; padding: 12px 16px; }
+    .cmp-note { font-size: 14px; color: #6B3F00; background: #FBEFD9; border-radius: 12px; padding: 10px 16px; }
+    .cmp-note.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .cmp-stack { display: flex; flex-direction: column; gap: 20px; }
+    @media print { .cmp-noprint { display: none !important; } }
+
+    /* Цветная точка исхода у подписи итога (страница причин, страница набора) */
+    .oc-dot { width: 9px; height: 9px; border-radius: 9999px; flex: none; background: #B9B5AC; }
+    .oc-dot.win { background: var(--win); } .oc-dot.lose { background: var(--lose); }
+    .oc-dot.none { background: none; border: 1.5px dashed var(--line-strong); }
+
+    /* Ячейка исхода */
+    .oc { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .oc-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+    .oc-pill { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 9999px; font-size: 15px; font-weight: 700; white-space: nowrap; }
+    .oc-pill.win { color: var(--win-ink); background: var(--win-bg); }
+    .oc-pill.lose { color: var(--lose-ink); background: var(--lose-bg); }
+    .oc-pill.wait { color: #3F434B; background: #F1EFEA; }
+    .oc-code { font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--ink); }
+    .oc-src { font-size: 14px; color: var(--muted); white-space: nowrap; }
+    .oc-muted { font-size: 16px; line-height: 1.5; color: #5B606A; overflow-wrap: anywhere; }
+    .oc-why { font-size: 16px; line-height: 1.55; color: #33373F; overflow-wrap: anywhere; }
+    .oc .cmp-link { font-size: 16px; }
+    .oc-quote { display: block; padding: 10px 14px; border-left: 3px solid #D9D5CC; background: #FAF9F6; border-radius: 0 10px 10px 0; font-size: 17px; line-height: 1.5; color: #33373F; overflow-wrap: anywhere; }
+    .oc-wait { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 500; color: var(--primary); }
+    .spin { width: 14px; height: 14px; border-radius: 9999px; flex: none; border: 2px solid #C9D3F5; border-top-color: var(--primary); animation: oc-spin .8s linear infinite; }
+    @keyframes oc-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+    .oc-edit { margin-top: 0; }
+    .oc-edit > summary { display: inline-flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 500; color: var(--primary); cursor: pointer; list-style: none; }
+    .oc-edit > summary::-webkit-details-marker { display: none; }
+    .oc-edit > summary::after { content: ""; width: 6px; height: 6px; margin-left: 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+    .oc-edit[open] > summary::after { transform: translateY(1px) rotate(-135deg); }
+    .oc-edit > summary:hover { text-decoration: underline; }
+    /* Узкое место (колонка) — 2×2; на всю ширину страница ставит 4 в ряд своим правилом */
+    .oc-edit form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 8px; max-width: 640px; }
+    .oc-edit form .btn-secondary { justify-self: start; align-self: stretch; }
+    .oc-edit .field { font-size: 15px; }
+    .oc-edit [hidden] { display: none !important; }
+    @media print { .oc-edit { display: none; } }
+</style>
+<script>
+(function () {
+    if (window.__ocInit) return;
+    window.__ocInit = true;
+
+    // «Поправить»: в списке причин — только группа под выбранный исход; «Пока не ясно» — без причины
+    var GROUP = { bought: 'buy', refused: 'fail', ghosted: 'fail' };
+    function syncReasons(outSel) {
+        var form = outSel.form, rs = form && form.querySelector('select[data-oc-reason]');
+        if (!rs) return;
+        var v = outSel.value, want = GROUP[v] || '';
+        var noReason = v === 'unclear' || v === 'ai';
+        rs.hidden = rs.disabled = noReason;
+        rs.querySelectorAll('optgroup[data-oc-group]').forEach(function (g) {
+            var off = !!want && g.getAttribute('data-oc-group') !== want;
+            g.hidden = g.disabled = off;
+        });
+        var opt = rs.options[rs.selectedIndex];
+        if (noReason || (opt && opt.parentNode.disabled)) rs.value = '';
+        // Вернули исход обратно — возвращаем и причину, которая была выбрана под него
+        var keep = rs.getAttribute('data-oc-keep');
+        if (!rs.value && keep && !noReason) {
+            var k = rs.querySelector('option[value="' + keep + '"]');
+            if (k && !k.parentNode.disabled) rs.value = keep;
+        }
+    }
+    function rememberReason(rs) { if (rs.value) rs.setAttribute('data-oc-keep', rs.value); }
+    document.addEventListener('change', function (e) {
+        if (!e.target.matches) return;
+        if (e.target.matches('select[data-oc-outcome]')) syncReasons(e.target);
+        else if (e.target.matches('select[data-oc-reason]')) rememberReason(e.target);
+    });
+
+    // Раскрытые списки переживают автообновление страницы (иначе при определении по очереди всё сворачивается)
+    var OPEN_KEY = 'oc-open:' + location.pathname + location.search;
+    function blocks() { return document.querySelectorAll('details:not(.oc-edit)'); }
+    function saveOpen() {
+        var open = [];
+        blocks().forEach(function (d, i) { if (d.open) open.push(i); });
+        try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(open)); } catch (e) {}
+    }
+    function restoreOpen() {
+        var raw = null;
+        try { raw = sessionStorage.getItem(OPEN_KEY); sessionStorage.removeItem(OPEN_KEY); } catch (e) {}
+        if (!raw) return;
+        var all = blocks();
+        try { JSON.parse(raw).forEach(function (i) { if (all[i]) all[i].open = true; }); } catch (e) {}
+    }
+
+    // Пока у кого-то исход определяется — спрашиваем статус (первые 2 мин раз в 4 с, дальше раз в 15 с);
+    // когда ни один из них уже не определяется — обновляем страницу, но не посреди правки и не во скрытой вкладке
+    function startPolling() {
+        var ids = [];
+        document.querySelectorAll('[data-outcome-running]').forEach(function (el) {
+            var id = el.getAttribute('data-outcome-running');
+            if (id && ids.indexOf(id) < 0) ids.push(id);
+        });
+        if (!ids.length || document.querySelector("[data-bf-live]")) return;    // идёт «для всех» — у неё своё окно хода
+        var url = '/outcome/status?ids=' + ids.slice(0, 40).join(',');
+        var t0 = Date.now(), done = false, stopped = false, waitingVisible = false, fails = 0;
+        function editing() {
+            if (document.querySelector('details.oc-edit[open], dialog[open]')) return true;
+            var a = document.activeElement;
+            return !!(a && a.matches && a.matches('input, select, textarea'));
+        }
+        function later(ms) { if (!stopped) setTimeout(step, ms); }
+        function step() {
+            if (stopped) return;
+            if (document.hidden) { waitingVisible = true; return; }    // продолжим, когда вкладку откроют
+            if (done) { if (editing()) later(2000); else { saveOpen(); location.reload(); } return; }
+            fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+                .then(function (r) {
+                    if (r.status === 401) { stopped = true; return null; }    // вышли из системы — молчим
+                    return r.ok ? r.json() : null;
+                })
+                .then(function (d) {
+                    if (stopped) return;
+                    fails = 0;
+                    if (d && Array.isArray(d.running) && !d.running.length) { done = true; step(); return; }
+                    later(Date.now() - t0 < 120000 ? 4000 : 15000);
+                })
+                // Нет сети — пробуем ещё пару раз реже, потом замолкаем
+                .catch(function () { if (++fails >= 3) stopped = true; else later(15000); });
+        }
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden && waitingVisible) { waitingVisible = false; step(); }
+        });
+        later(4000);
+    }
+
+    function init() {
+        restoreOpen();
+        document.querySelectorAll('select[data-oc-reason]').forEach(rememberReason);
+        document.querySelectorAll('select[data-oc-outcome]').forEach(syncReasons);
+        startPolling();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>

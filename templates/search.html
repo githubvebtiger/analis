@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}Поиск по перепискам — Analis{% endblock %}
+
+{% block content %}
+{% import "_macros.html" as fmt %}
+<style>
+    .sr-mark mark { background: #FBEFD9; color: var(--ink); padding: 0 1px; border-radius: 2px; }
+    .sr-ctx { color: var(--muted); }
+    .sr-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; background: #EFEDE7; color: #4A4F59; }
+    .sr-badge-2 { background: #EEF1FC; color: var(--primary-700); }
+</style>
+<div class="py-8">
+    <div class="mb-6">
+        <h1 class="page-title">Поиск по перепискам</h1>
+        <p class="page-lede">{% if is_admin %}Ищет по текстам сообщений во всех доступных вам перепискам.{% else %}Ищет по текстам сообщений в переписках, которые вы загрузили.{% endif %} Регистр и ё/е не важны.</p>
+    </div>
+
+    <form method="get" action="/search" class="bg-white border border-slate-200 rounded-2xl p-4 mb-6">
+        <div class="grid gap-4 items-end {% if is_admin %}grid-cols-1 md:grid-cols-[1fr_170px_220px_130px_auto]{% else %}grid-cols-1 md:grid-cols-[1fr_170px_130px_auto]{% endif %}">
+            <div>
+                <label for="sr-q" class="field-label">Что ищем</label>
+                <input type="search" id="sr-q" name="q" value="{{ q }}" required minlength="2" maxlength="200"
+                       placeholder="Слово или фраза" class="field" autofocus>
+            </div>
+            <div>
+                <label for="sr-who" class="field-label">Кто написал</label>
+                <select id="sr-who" name="who" class="field">
+                    {% for val, title in who_options %}<option value="{{ val }}"{% if who == val %} selected{% endif %}>{{ title }}</option>{% endfor %}
+                </select>
+            </div>
+            {% if is_admin %}
+            <div>
+                <label for="sr-op" class="field-label">Оператор</label>
+                <select id="sr-op" name="op" class="field">
+                    <option value="">все операторы</option>
+                    {% for o in ops %}<option value="{{ o.id }}"{% if op == o.id %} selected{% endif %}>{{ o.name }}</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div>
+                <label for="sr-stage" class="field-label">Этап</label>
+                <select id="sr-stage" name="stage" class="field">
+                    <option value="">все этапы</option>
+                    <option value="1"{% if stage == 1 %} selected{% endif %}>Набивщик</option>
+                    <option value="2"{% if stage == 2 %} selected{% endif %}>Продажник</option>
+                </select>
+            </div>
+            <button type="submit" class="btn-primary justify-center" style="padding-top:.8rem;padding-bottom:.8rem"><i data-lucide="search" class="w-4 h-4"></i><span>Найти</span></button>
+        </div>
+    </form>
+
+    {% if error %}
+    <div class="alert alert-warn mb-6"><i data-lucide="alert-circle" class="w-4 h-4 mt-0.5"></i><span>{{ error }}</span></div>
+    {% endif %}
+
+    {% if res is not none %}
+        {% if res.total %}
+        {% macro pager(cls) %}
+        {% if res.pages > 1 %}
+        <nav class="flex flex-wrap items-center justify-between gap-3 {{ cls }}" aria-label="Страницы результатов">
+            <span class="text-sm text-slate-600">Показаны {{ res.start }}–{{ res.end }} из {{ res.total }}</span>
+            <span class="flex items-center gap-2">
+                {% if res.prev_url %}<a href="{{ res.prev_url }}" class="btn-secondary text-sm"><i data-lucide="chevron-left" class="w-4 h-4"></i><span>Назад</span></a>{% endif %}
+                <span class="text-sm text-slate-500">стр. {{ res.page }} из {{ res.pages }}</span>
+                {% if res.next_url %}<a href="{{ res.next_url }}" class="btn-secondary text-sm"><span>Далее</span><i data-lucide="chevron-right" class="w-4 h-4"></i></a>{% endif %}
+            </span>
+        </nav>
+        {% endif %}
+        {% endmacro %}
+        <p class="text-sm text-slate-700 mb-4">
+            Найдено {{ res.total }} {{ fmt.plural(res.total, 'совпадение', 'совпадения', 'совпадений') }} в {{ res.chats }} {{ fmt.plural(res.chats, 'переписке', 'переписках', 'переписках') }}{% if res.pages > 1 %}<span class="text-slate-500"> · по 50 на странице</span>{% endif %}
+        </p>
+        {{ pager('mb-4') }}
+        <div class="space-y-4">
+            {% for g in res.groups %}
+            <section class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-slate-200 bg-slate-50">
+                    <div class="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span class="font-semibold text-slate-900">{{ g.client_name or 'Собеседник' }}</span>
+                        <span class="sr-badge{% if g.stage == 2 %} sr-badge-2{% endif %}">{{ 'Набивщик' if g.stage == 1 else 'Продажник' }}</span>
+                        <span class="text-sm text-slate-600">{{ g.operator_name }}</span>
+                        <span class="text-sm text-slate-500">{{ fmt.dt(g.created_at) }}</span>
+                        <span class="text-sm text-slate-500">· {{ g.matches | length }} {{ fmt.plural(g.matches | length, 'совпадение', 'совпадения', 'совпадений') }}</span>
+                    </div>
+                    <a href="/analysis/{{ g.analysis_id }}#a{{ g.analysis_id }}" class="btn-secondary text-sm shrink-0"
+                       {% if g.group_n > 1 %}title="Откроется групповой отчёт ({{ g.group_n }} {{ fmt.plural(g.group_n, 'переписка', 'переписки', 'переписок') }}) с этой перепиской"{% endif %}>
+                        <span>{% if g.group_n > 1 %}Открыть переписку в отчёте{% else %}Открыть отчёт{% endif %}</span><i data-lucide="arrow-right" class="w-4 h-4"></i>
+                    </a>
+                </div>
+                <ul class="divide-y divide-slate-100">
+                    {% for m in g.matches %}
+                    <li class="px-5 py-3 text-sm leading-relaxed">
+                        {% if m.before %}<div class="sr-ctx truncate"><span class="font-medium">{{ m.before.speaker }}:</span> {{ m.before.text }}</div>{% endif %}
+                        <div class="sr-mark my-0.5">{% if m.ts %}<span class="text-xs text-slate-500 mr-1">{{ m.ts }}</span>{% endif %}<span class="font-semibold {% if m.role == 'operator' %}text-blue-700{% else %}text-slate-900{% endif %}">{{ m.speaker }}:</span> <span class="whitespace-pre-line">{{ m.html }}</span></div>
+                        {% if m.after %}<div class="sr-ctx truncate"><span class="font-medium">{{ m.after.speaker }}:</span> {{ m.after.text }}</div>{% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+            </section>
+            {% endfor %}
+        </div>
+        {{ pager('mt-6') }}
+        {% else %}
+        <div class="empty-state">
+            <span class="empty-ic"><i data-lucide="search-x" class="w-6 h-6"></i></span>
+            <div class="font-medium text-slate-700">Ничего не нашлось</div>
+            <div class="text-sm text-slate-600">Попробуйте другое слово или уберите фильтры.</div>
+        </div>
+        {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

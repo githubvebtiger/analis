@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+
+{% block content %}
+<style>
+    /* Список выбранных файлов с отметкой «ещё идёт» */
+    .up-files-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .up-files-all { font: inherit; font-size: 13px; color: var(--primary); background: none; border: 0; padding: 0; cursor: pointer; }
+    .up-files-all:hover { text-decoration: underline; }
+    .up-files { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .up-files li + li { border-top: 1px solid var(--line); }
+    .up-file { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; font-size: 14px; cursor: pointer; }
+    .up-file:hover { background: #FAF9F6; }
+    .up-file:has(input:checked) { background: #FEF3E2; }
+    .up-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+    .up-file-mark { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .up-file:has(input:checked) .up-file-mark { color: #8A4B00; font-weight: 500; }
+    .up-file-mark input { width: 16px; height: 16px; accent-color: var(--primary); }
+    .up-files-empty { margin-top: 10px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 12px; font-size: 13px; color: var(--muted); }
+</style>
+<div class="max-w-4xl mx-auto py-12">
+    
+    <!-- Hero -->
+    <div class="text-center mb-8">
+        <h1 class="page-title mb-3">Анализ переписок операторов</h1>
+        <p class="max-w-lg mx-auto text-lg text-slate-700">Загрузите переписки — PDF из VK или Telegram. В отчёте: время ответа, объём текста и разбор каждой переписки ИИ.</p>
+    </div>
+
+    <div class="max-w-2xl mx-auto">
+        <div class="bg-white border border-slate-200 rounded-2xl p-8">
+            
+            <div class="flex items-center gap-x-3 mb-1">
+                <h2 class="font-semibold text-2xl">Загрузка переписок</h2>
+            </div>
+
+            {% if add %}
+            <div class="alert alert-info mt-3 mb-5">
+                <span>Добавляете переписки в анализ <b>{{ add.operator_name }}</b> · {{ 'Продажник' if add.stage == 2 else 'Набивщик' }}{% if add.title %} · «{{ add.title }}»{% endif %} от {{ add.at | dt }} ({{ add.n }} шт.). Новые переписки попадут в этот же анализ, его итог пересоберётся. Уже загруженные файлы будут пропущены. Чтобы завести отдельный анализ, откройте <a href="/upload" class="underline">обычную загрузку</a>.</span>
+            </div>
+            {% endif %}
+
+            {% if to_set %}
+            <div class="alert alert-info mt-3 mb-5">
+                <span>Переписки попадут в набор <b>«{{ to_set.title }}»</b>. В наборе только продажники, поэтому этап выбран за вас. Уже загруженные ваши файлы просто добавятся в набор. {% if to_set_free is defined %}{% if to_set_free %}Свободно мест: {{ to_set_free }}.{% else %}В наборе уже 20 переписок — сначала уберите лишние.{% endif %}{% endif %} <a href="/compare/sets/{{ to_set.id }}" class="underline">Вернуться к набору</a>.</span>
+            </div>
+            {% endif %}
+
+            {% if error %}
+            <div id="server-err" class="alert alert-error mb-6">
+                <i data-lucide="alert-circle" class="w-4 h-4 mt-px flex-shrink-0"></i>
+                <span>{{ error }}</span>
+            </div>
+            {% endif %}
+            <div id="file-err" class="alert alert-error mb-6 hidden" role="alert">
+                <i data-lucide="alert-circle" class="w-4 h-4 mt-px flex-shrink-0"></i>
+                <span></span>
+            </div>
+
+            <form action="/analyze" method="post" enctype="multipart/form-data" class="space-y-5">
+                {% if add %}
+                {# Дозагрузка: оператор и роль — как у анализа, менять их здесь нельзя #}
+                <input type="hidden" name="add_to" value="{{ add.id }}">
+                <input type="hidden" name="operator_name" value="{{ add.operator_name }}">
+                <input type="hidden" name="stage" value="{{ add.stage }}">
+                {% endif %}
+
+                {% if to_set %}
+                <input type="hidden" name="to_set" value="{{ to_set.id }}">
+                <input type="hidden" name="stage" value="2">
+                {% endif %}
+
+                {% if current_user and not add %}
+                <div>
+                    <label {% if operators %}for="f-operator" {% endif %}class="field-label">Оператор</label>
+                    {% if operators %}
+                    <select name="operator_name" id="f-operator" required
+                            class="field">
+                        <option value="" disabled {% if not pre_operator %}selected{% endif %}>Выберите оператора</option>
+                        {% for o in operators %}
+                        <option value="{{ o.name }}" {% if o.name == pre_operator %}selected{% endif %}>{{ o.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="field-hint">Нового оператора создаёт только администратор — так переписки не смешиваются.</div>
+                    {% else %}
+                    <div class="alert alert-warn">
+                        Операторов пока нет. Попросите администратора создать бакет в разделе «Операторы».
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
+                <div>
+                    <div id="dropzone"
+                         class="group border-2 border-dashed border-slate-300 hover:border-blue-400 hover:bg-blue-50/30 active:border-blue-500 rounded-xl p-9 text-center transition-colors cursor-pointer relative">
+                        <input type="file" name="files" multiple accept=".pdf,.json,application/pdf,application/json"
+                               class="absolute inset-0 opacity-0 cursor-pointer z-10" id="file-input">
+                        <div class="pointer-events-none">
+                            <i data-lucide="upload-cloud" class="w-9 h-9 mx-auto mb-3 text-slate-500 group-hover:text-blue-500 transition-colors"></i>
+                            <div class="font-semibold text-base">Перетащите PDF сюда или кликните</div>
+                            <div class="text-xs text-slate-500 mt-1">PDF из VK или Telegram · до 10 файлов · каждый до 25 МБ, вместе до 28 МБ</div>
+                        </div>
+                    </div>
+                </div>
+
+                {% if not add and not to_set %}
+                <div>
+                    <div class="text-sm font-medium text-slate-700 mb-2" id="stage-label">Этап <span class="text-slate-500 font-normal">— выберите обязательно</span></div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <label class="stage-opt flex items-center gap-2.5 border border-slate-200 rounded-xl cursor-pointer hover:border-blue-300 transition-colors" style="padding: 9px 14px">
+                            <input type="radio" name="stage" value="1" required {% if pre_stage == 1 %}checked{% endif %} class="accent-blue-600">
+                            <span class="font-medium text-sm">Набивщик</span>
+                        </label>
+                        <label class="stage-opt flex items-center gap-2.5 border border-slate-200 rounded-xl cursor-pointer hover:border-blue-300 transition-colors" style="padding: 9px 14px">
+                            <input type="radio" name="stage" value="2" required {% if pre_stage == 2 %}checked{% endif %} class="accent-blue-600">
+                            <span class="font-medium text-sm">Продажник</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div id="stage-err" class="field-hint hidden" style="color: var(--danger)" role="alert">Выберите роль в переписке: набивщик или продажник.</div>
+                {% endif %}
+
+                {% if not add %}
+                <div>
+                    <label for="f-title" class="field-label">Название анализа <span class="text-slate-500 font-normal">— необязательно</span></label>
+                    <input type="text" name="title" id="f-title" value="{{ pre_title }}" maxlength="{{ title_max }}" class="field"
+                           placeholder="Например: неделя 17–23 ноября" autocomplete="off"{% if recent_titles %} list="f-title-recent"{% endif %}>
+                    {% if recent_titles %}<datalist id="f-title-recent">{% for t in recent_titles %}<option value="{{ t }}">{% endfor %}</datalist>{% endif %}
+                    <div class="field-hint">По названию и дате загрузки анализ легко найти в списке. Изменить можно позже.</div>
+                </div>
+                {% endif %}
+
+                {# Отметка «ещё идёт» — по каждому файлу: на сервер идут номера отмеченных файлов (interim_idx) #}
+                <div>
+                    <div class="up-files-head">
+                        <div class="field-label" id="file-list-label" style="margin: 0">Какие переписки ещё идут</div>
+                        <button type="button" id="interim-all" class="up-files-all" hidden>Отметить все</button>
+                    </div>
+                    <div class="field-hint" style="margin-top: 2px">Отметьте переписки, которые ещё не доведены до конца. Им ИИ не снизит оценку за то, что финала пока не было, а остальное оценит как обычно. Отметку можно поменять в отчёте.</div>
+                    <ul id="file-list" class="up-files" aria-labelledby="file-list-label" hidden></ul>
+                    <div id="file-list-empty" class="up-files-empty">Список появится, когда выберете файлы.</div>
+                </div>
+
+                <button type="submit" id="analyze-btn" class="btn-primary w-full justify-center py-3.5 mt-2 text-[15px]">
+                    <span id="btn-text">Запустить анализ</span>
+                    <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </button>
+            </form>
+        </div>
+
+        <script>
+            (function() {
+                const filesWord = n => { const n10 = n % 10, n100 = n % 100; return (n10 === 1 && n100 !== 11) ? 'файл выбран' : (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) ? 'файла выбрано' : 'файлов выбрано'; };
+                const dz = document.getElementById('dropzone');
+                const input = document.getElementById('file-input');
+                if (!dz || !input) return;
+                ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('border-blue-500','bg-blue-50/50'); }));
+                ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('border-blue-500','bg-blue-50/50'); }));
+                // Список выбранных файлов: у каждого отметка «ещё идёт» (номер файла = его место в выборе)
+                const list = document.getElementById('file-list');
+                const empty = document.getElementById('file-list-empty');
+                const allBtn = document.getElementById('interim-all');
+                const boxes = () => list ? Array.from(list.querySelectorAll('input[name="interim_idx"]')) : [];
+                const syncAll = () => {
+                    const bs = boxes();
+                    if (!allBtn) return;
+                    allBtn.hidden = bs.length < 2;
+                    allBtn.textContent = bs.length && bs.every(b => b.checked) ? 'Снять все' : 'Отметить все';
+                };
+                const renderFiles = () => {
+                    if (!list) return;
+                    list.textContent = '';
+                    Array.from(input.files).forEach((f, i) => {
+                        const li = document.createElement('li');
+                        const row = document.createElement('label');
+                        row.className = 'up-file';
+                        const name = document.createElement('span');
+                        name.className = 'up-file-name';
+                        name.textContent = f.name;
+                        name.title = f.name;
+                        const mark = document.createElement('span');
+                        mark.className = 'up-file-mark';
+                        const box = document.createElement('input');
+                        box.type = 'checkbox';
+                        box.name = 'interim_idx';
+                        box.value = String(i);
+                        box.addEventListener('change', syncAll);
+                        mark.append(box, ' ещё идёт');
+                        row.append(name, mark);
+                        li.append(row);
+                        list.append(li);
+                    });
+                    list.hidden = !input.files.length;
+                    if (empty) empty.hidden = !!input.files.length;
+                    syncAll();
+                };
+                if (allBtn) allBtn.addEventListener('click', () => {
+                    const bs = boxes();
+                    const on = !bs.every(b => b.checked);
+                    bs.forEach(b => { b.checked = on; });
+                    syncAll();
+                });
+                dz.addEventListener('drop', e => {
+                    const dt = e.dataTransfer;
+                    if (dt.files.length) {
+                        input.files = dt.files;
+                        const label = dz.querySelector('.pointer-events-none');
+                        if (label) label.innerHTML = `<div class="text-blue-600 font-semibold">${dt.files.length} ${filesWord(dt.files.length)}</div><div class="text-xs text-slate-500">Готово к анализу</div>`;
+                        renderFiles();
+                    }
+                });
+                input.addEventListener('change', () => {
+                    if (input.files.length) {
+                        const label = dz.querySelector('.pointer-events-none');
+                        if (label) label.innerHTML = `<div class="text-emerald-600 font-semibold">${input.files.length} ${filesWord(input.files.length)}</div>`;
+                    }
+                    renderFiles();
+                });
+                renderFiles();   // вернулись назад в браузере — файлы могли остаться выбранными
+            })();
+
+            // Loading state on submit
+            (function() {
+                const form = document.querySelector('form[action="/analyze"]');
+                const btn = document.getElementById('analyze-btn');
+                if (!form || !btn) return;
+
+                // Этап не выбран — понятная подсказка вместо системного «выберите вариант»
+                const stageErr = document.getElementById('stage-err');
+                form.querySelectorAll('input[name="stage"]').forEach(function (r) {
+                    r.addEventListener('invalid', function () { if (stageErr) stageErr.classList.remove('hidden'); });
+                    r.addEventListener('change', function () { if (stageErr) stageErr.classList.add('hidden'); });
+                    r.setCustomValidity('');
+                    r.addEventListener('invalid', function () { r.setCustomValidity('Выберите этап: набивщик или продажник.'); });
+                    r.addEventListener('change', function () { form.querySelectorAll('input[name="stage"]').forEach(function (x) { x.setCustomValidity(''); }); });
+                });
+
+                const fileErr = document.getElementById('file-err');
+                const fileInput = form.querySelector('input[type="file"]');
+                const MB = 1024 * 1024;
+                function fileProblem() {
+                    const fs = Array.from((fileInput && fileInput.files) || []);
+                    if (!fs.length) return 'Файлы не выбраны — добавьте хотя бы одну переписку.';
+                    if (fs.length > 10) return 'Выбрано ' + fs.length + ' файлов, а за раз можно загрузить не больше 10. Разбейте на несколько загрузок.';
+                    const bad = fs.find(function (f) { return !/\.(pdf|json)$/i.test(f.name); });
+                    if (bad) return 'Файл «' + bad.name + '» не подходит: нужен PDF — выгрузка переписки из VK или Telegram.';
+                    const big = fs.find(function (f) { return f.size > 25 * MB; });
+                    if (big) return 'Файл «' + big.name + '» больше 25 МБ — такой не загрузится.';
+                    const total = fs.reduce(function (s, f) { return s + f.size; }, 0);
+                    if (total > 28 * MB) return 'Файлы вместе весят ' + Math.ceil(total / MB * 10) / 10 + ' МБ, а за одну загрузку проходит до 28 МБ. Загрузите их несколькими частями.';
+                    return '';
+                }
+                function hideFileErr() { if (fileErr) fileErr.classList.add('hidden'); }
+                if (fileInput) fileInput.addEventListener('change', hideFileErr);
+                const dzone = document.getElementById('dropzone');
+                if (dzone) dzone.addEventListener('drop', hideFileErr);   // после перетаскивания change не приходит
+                // Оператор не выбран — подсказка по-русски вместо системной на языке браузера
+                const opSel = document.getElementById('f-operator');
+                if (opSel) {
+                    opSel.addEventListener('invalid', function () { opSel.setCustomValidity('Выберите оператора из списка.'); });
+                    opSel.addEventListener('change', function () { opSel.setCustomValidity(''); });
+                }
+                // Прошлая попытка не удалась — метку «покажи окно хода разбора» снимаем
+                const srvErr = document.getElementById('server-err');
+                if (srvErr) { try { sessionStorage.removeItem('aiProgUpload'); } catch (e) {} }
+
+                form.addEventListener('submit', function(ev) {
+                    const problem = fileProblem();
+                    if (problem) {
+                        ev.preventDefault();
+                        if (srvErr) srvErr.classList.add('hidden');   // одна плашка, а не две
+                        if (fileErr) { fileErr.querySelector('span').textContent = problem; fileErr.classList.remove('hidden'); fileErr.scrollIntoView({ block: 'center' }); }
+                        return;
+                    }
+                    // Отчёт после загрузки покажет окно хода разбора (только в этой вкладке)
+                    try { sessionStorage.setItem('aiProgUpload', String(Date.now())); } catch (e) {}
+                    const text = document.getElementById('btn-text');
+                    if (text) text.textContent = 'Анализируем переписки...';
+                    btn.disabled = true;
+                    btn.style.opacity = '0.7';
+                });
+            })();
+        </script>
+
+        <!-- Recent analyses -->
+        {% if recent %}
+        <div class="mt-8">
+            <div class="flex items-center justify-between mb-3 px-1">
+                <div class="font-medium text-sm">Последние анализы</div>
+                <a href="/analyses" class="text-xs flex items-center text-blue-600 hover:text-blue-700">
+                    {% if current_user and current_user.role == 'operator' %}Мои анализы{% else %}Все анализы{% endif %}
+                    <i data-lucide="chevron-right" class="w-3 h-3 ml-0.5"></i>
+                </a>
+            </div>
+            
+            <div class="space-y-1">
+                {% for a in recent %}
+                <a href="/analysis/{{ a.id }}" class="flex items-center justify-between px-4 py-3 bg-white hover:bg-slate-50 border border-slate-200 rounded-2xl text-sm transition-colors">
+                    <div class="flex items-center gap-3">
+                        <div class="font-medium">{{ a.client_name }}</div>
+                        <div class="text-slate-600 text-xs">• {{ a.original_filename }}</div>
+                    </div>
+                    <div class="text-xs text-slate-600">{{ a.created_at | dt }}</div>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

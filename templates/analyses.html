@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+
+{% block content %}
+{% import "_macros.html" as fmt %}
+<div class="py-8">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
+        <div class="min-w-0">
+            <h1 class="page-title">{% if current_user and current_user.role == 'operator' %}Мои анализы{% else %}Все анализы{% endif %}</h1>
+            <p class="page-lede">Каждая строка — одна загрузка переписок оператора. Откройте отчёт, чтобы увидеть разбор каждой переписки и общий вывод.</p>
+        </div>
+        {% if current_user %}
+        <a href="/upload" class="btn-primary">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Новый анализ</span>
+        </a>
+        {% endif %}
+    </div>
+
+    {% if request.query_params.get('deleted') %}
+    <div class="alert alert-ok mb-4">
+        <i data-lucide="check-circle" class="w-4 h-4 mt-0.5"></i>
+        <span>Загрузка удалена.</span>
+    </div>
+    {% elif request.query_params.get('error') == 'delete_failed' %}
+    <div class="alert alert-error mb-4">
+        <i data-lucide="alert-circle" class="w-4 h-4 mt-0.5"></i>
+        <span>Не удалось удалить загрузку: на сервере произошёл сбой. Обновите страницу и попробуйте ещё раз.</span>
+    </div>
+    {% endif %}
+
+    <!-- Общая статистика по всем перепискам списка -->
+    {% if overall and overall.reports %}
+    {% set stats_scope = '(по всем операторам)' if current_user and current_user.role != 'operator' else '' %}
+    {% include "_overall_stats.html" %}
+    {% endif %}
+
+    <style>
+        .an-month + .an-month { margin-top: 28px; }
+        .an-month-head { display: flex; align-items: baseline; gap: 12px; margin: 0 4px 10px; }
+        .an-month-head h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+        .an-month-head span { font-size: 13px; color: var(--muted); }
+        .an-table { table-layout: fixed; }
+        .an-table td { vertical-align: middle; }
+        .an-table th { white-space: nowrap; }
+        .an-table th:first-child, .an-table td:first-child { padding-left: 24px; }
+        .an-table th:last-child, .an-table td:last-child { padding-right: 20px; }
+        .an-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+        .an-name[hidden], #an-nothing[hidden] { display: none; }
+        .an-name a { font-weight: 600; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .an-name a:hover { text-decoration: underline; }
+        .an-name a.untitled { font-weight: 500; color: var(--muted); }
+        .an-edit { all: unset; cursor: pointer; display: inline-flex; padding: 5px; border-radius: 6px; color: var(--muted); flex: none; }
+        .an-edit:hover { color: var(--ink); background: #EFEDE7; }
+        .an-edit:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+        .an-edit:active, .an-cancel:active { transform: scale(.96); }
+        .an-search { flex: 0 1 240px; min-width: 180px; } .an-search .field { width: 100%; }
+        .an-filters input[type="date"] { width: 148px; }
+        .an-sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* Форма встаёт на место «название + строка собеседников» (46px) — строка таблицы не прыгает */
+        .an-title-form { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 46px; }
+        .an-title-form[hidden] { display: none; }
+        .an-title-form input[type=text] { flex: 1 1 auto; min-width: 160px; }
+        /* Узкое окно: колонка названия меньше формы — кнопки уходят под поле, чтобы форма не залезала на соседнюю колонку */
+        @media (max-width: 1200px) { .an-title-form { flex-wrap: wrap; } .an-title-form input[type=text] { flex-basis: 100%; } }
+        .an-cancel { all: unset; cursor: pointer; font-size: 12px; color: var(--muted); }
+        .an-cancel:hover { color: var(--ink); text-decoration: underline; }
+        .an-sub-k { color: var(--muted); }
+        .an-of { font-size: 12px; color: var(--muted); font-weight: 400; }
+        /* Удаление — тихая иконка, красная только при наведении: не бросается в глаза в каждой строке */
+        .an-del { all: unset; cursor: pointer; display: inline-flex; padding: 7px; border-radius: 8px; color: var(--muted); }
+        .an-del:hover { color: #B42318; background: #FDECEA; }
+        .an-del:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+    </style>
+
+    {# Строка списка — одна загрузка. Фильтры применяются к загрузкам, сортировка — внутри месяца #}
+    <form method="get" action="/analyses" class="an-filters flex flex-wrap items-end gap-3 mb-5">
+        {% if months %}
+        <div class="an-search">
+            <label for="client-search" class="field-label">Поиск</label>
+            {#- без name: ищет на странице сразу, в адрес не уходит; Enter не перезагружает страницу -#}
+            <input type="text" id="client-search" placeholder="Клиент, оператор, название" class="field field-sm"
+                   onkeydown="if (event.key === 'Enter') event.preventDefault()">
+        </div>
+        {% endif %}
+        <div>
+            <label for="an-op" class="field-label">Оператор</label>
+            <select id="an-op" name="op" class="field field-sm">
+                <option value="">все операторы</option>
+                {% for o in ops %}<option value="{{ o.id }}"{% if flt.op == o.id %} selected{% endif %}>{{ o.name }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="an-stage" class="field-label">Этап</label>
+            <select id="an-stage" name="stage" class="field field-sm">
+                <option value="">все этапы</option>
+                <option value="1"{% if flt.stage == 1 %} selected{% endif %}>Набивщик</option>
+                <option value="2"{% if flt.stage == 2 %} selected{% endif %}>Продажник</option>
+            </select>
+        </div>
+        <div>
+            <label for="an-from" class="field-label">Загружено с</label>
+            <input type="date" id="an-from" name="from" value="{{ flt.date_from }}" class="field field-sm">
+        </div>
+        <div>
+            <label for="an-to" class="field-label">по</label>
+            <input type="date" id="an-to" name="to" value="{{ flt.date_to }}" class="field field-sm">
+        </div>
+        <div>
+            <label for="an-sort" class="field-label">Сортировка</label>
+            <select id="an-sort" name="sort" class="field field-sm">
+                {% for k, label in sorts.items() %}<option value="{{ k }}"{% if flt.sort == k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn-secondary"><i data-lucide="filter" class="w-4 h-4"></i><span>Показать</span></button>
+        {% if flt.active or flt.sort != 'date' %}<a href="/analyses" class="text-sm text-blue-700 hover:underline mb-2.5">Сбросить</a>{% endif %}
+    </form>
+
+    {% if months %}
+    {% set is_admin = current_user and current_user.role == 'admin' %}
+    {% for mth in months %}
+    <section class="an-month" data-month>
+        <div class="an-month-head">
+            <h2>{{ mth.label }}</h2>
+            <span data-month-count>{{ mth['items'] | length }} {{ fmt.plural(mth['items'] | length, 'загрузка', 'загрузки', 'загрузок') }} · {{ mth.chats }} {{ fmt.plural(mth.chats, 'переписка', 'переписки', 'переписок') }}</span>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div class="overflow-x-auto">
+            <table class="w-full text-sm data-table an-table" style="min-width: 1000px">
+                <colgroup><col style="width: 170px"><col><col style="width: 116px"><col style="width: 156px"><col style="width: 96px"><col style="width: {{ '214px' if is_admin else '176px' }}"></colgroup>
+                <thead>
+                    <tr class="border-b bg-slate-50">
+                        <th class="px-4 py-3.5 text-left">Оператор</th>
+                        <th class="px-4 py-3.5 text-left">Загрузка</th>
+                        <th class="px-4 py-3.5 text-right">Переписок</th>
+                        <th class="px-4 py-3.5 text-left">Загружено</th>
+                        <th class="px-4 py-3.5 text-right" title="Средняя оценка ИИ по перепискам этой загрузки, из 10">Средняя оценка ИИ</th>
+                        <th class="px-4 py-3.5"></th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y">
+                    {% for a in mth['items'] %}
+                    {% set who = a.clients[:3] | join(', ') ~ (' и ещё ' ~ (a.clients | length - 3) if a.clients | length > 3 else '') %}
+                    <tr data-search="{{ (a.title ~ ' ' ~ a.operator_name ~ ' ' ~ a.clients | join(' ') ~ ' ' ~ a.files | join(' ')) | lower }}">
+                        <td class="px-4 py-3.5">
+                            <div class="font-semibold">{% if is_admin and a.operator_id %}<a href="/admin/operator/{{ a.operator_id }}" class="text-blue-600 hover:underline inline-flex items-center gap-1">{{ a.operator_name }}<i data-lucide="arrow-up-right" class="w-3 h-3"></i></a>{% else %}{{ a.operator_name }}{% endif %}</div>
+                            <div class="an-sub">{{ 'Набивщик' if a.stage == 1 else 'Продажник' }}</div>
+                        </td>
+                        <td class="px-4 py-3.5">
+                            <div class="an-name" data-title-view>
+                                <a href="/analysis/{{ a.id }}"{% if not a.title %} class="untitled"{% endif %} title="{{ a.title or 'Название не задано' }}">{{ a.title or 'Без названия' }}</a>
+                                <button type="button" class="an-edit" data-title-edit title="{{ 'Переименовать' if a.title else 'Дать название' }}" aria-label="{{ 'Переименовать анализ' if a.title else 'Дать название анализу' }}"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                            </div>
+                            <form method="post" action="/analysis/{{ a.id }}/title" class="an-title-form" data-title-form hidden>
+                                <input type="hidden" name="next" value="{{ back_url }}">
+                                <input type="text" name="title" value="{{ a.title }}" maxlength="{{ title_max }}" class="field field-sm" placeholder="Например: неделя 17–23 ноября" aria-label="Название анализа" autocomplete="off">
+                                <button type="submit" class="btn-secondary text-xs py-1.5">Сохранить</button>
+                                <button type="button" class="an-cancel" data-title-cancel>Отмена</button>
+                            </form>
+                            <div class="an-sub" title="{{ a.clients | join(', ') }}">{% if who %}<span class="an-sub-k">Клиенты:</span> {{ who }}{% else %}—{% endif %}</div>
+                        </td>
+                        <td class="px-4 py-3.5 text-right num-col">{{ a.n }}</td>
+                        <td class="px-4 py-3.5 text-slate-600 whitespace-nowrap">{{ fmt.dt(a.created_at) }}{% if a.added_at %}<div class="an-sub" title="Переписки добавлены {{ fmt.dt(a.added_at) }}">дополнен {{ (a.added_at | dt)[:10] }}</div>{% endif %}</td>
+                        <td class="px-4 py-3.5 text-right num-col"{% if a.ai_n %} title="Средняя по {{ a.ai_n }} {{ fmt.plural(a.ai_n, 'разбору', 'разборам', 'разборам') }}"{% endif %}>{% if a.ai_avg is not none %}{{ '%.1f' | format(a.ai_avg) }}<span class="an-of"> из 10</span>{% else %}<span class="an-of" title="Разборов ИИ в этой загрузке нет">—</span>{% endif %}</td>
+                        <td class="px-4 py-3.5">
+                            <div class="flex items-center gap-2 justify-end">
+                                <a href="/analysis/{{ a.id }}" class="btn-secondary text-xs py-1.5 whitespace-nowrap">
+                                    <span>Открыть отчёт</span> <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                                </a>
+                                {% if is_admin %}
+                                {# Кнопка удаляет именно эту загрузку (все её переписки) — говорим об этом прямо #}
+                                {% set n_words = a.n ~ ' ' ~ fmt.plural(a.n, 'переписка', 'переписки', 'переписок') %}
+                                {% set del_msg = ('«' ~ a.title ~ '», загрузка' if a.title else 'Загрузка') ~ ' от ' ~ (a.created_at | dt) ~ ' — ' ~ n_words ~ '.' ~ (' Остальные загрузки оператора останутся.' if a.op_uploads_n > 1 else '') ~ ' Действие необратимо.' %}
+                                <form method="post" action="/analysis/{{ a.id }}/delete" data-confirm="{{ del_msg }}" data-confirm-title="Удалить загрузку · {{ a.operator_name }}?" data-confirm-danger="1" class="inline">
+                                    <button type="submit" class="an-del" title="Удалить: {{ del_msg }}" aria-label="Удалить загрузку"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </section>
+    {% endfor %}
+    <div id="an-nothing" class="empty-state" hidden>
+        <span class="empty-ic"><i data-lucide="search-x" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">Ничего не найдено</div>
+        <div class="text-sm text-slate-600">Проверьте запрос или сбросьте фильтры.</div>
+    </div>
+    {% elif flt.active %}
+    <div class="empty-state">
+        <span class="empty-ic"><i data-lucide="search-x" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">По этим фильтрам ничего нет</div>
+        <div class="text-sm text-slate-600">Измените оператора, этап или период.</div>
+        <a href="/analyses" class="btn-secondary mt-3"><span>Сбросить фильтры</span></a>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-ic"><i data-lucide="inbox" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">Нет сохранённых анализов</div>
+        <div class="text-sm text-slate-600">Загрузите переписки, чтобы они появились здесь.</div>
+        <a href="/upload" class="btn-primary mt-3"><i data-lucide="plus" class="w-4 h-4"></i><span>Новый анализ</span></a>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+    (function () {
+        // Поиск: по названию, оператору, собеседникам и именам файлов; пустые месяцы прячем
+        const searchInput = document.getElementById('client-search');
+        const nothing = document.getElementById('an-nothing');
+        if (searchInput) {
+            searchInput.addEventListener('input', function () {
+                const query = this.value.toLowerCase().trim();
+                let any = false;
+                document.querySelectorAll('[data-month]').forEach(function (sec) {
+                    let shown = 0;
+                    sec.querySelectorAll('tbody tr').forEach(function (row) {
+                        const ok = !query || (row.dataset.search || '').includes(query);
+                        row.hidden = !ok;
+                        if (ok) shown++;
+                    });
+                    sec.hidden = !shown;
+                    // Счётчик в шапке — по всем загрузкам месяца: при поиске он не про видимые строки
+                    const cnt = sec.querySelector('[data-month-count]');
+                    if (cnt) cnt.hidden = !!query;
+                    if (shown) any = true;
+                });
+                if (nothing) nothing.hidden = any;
+            });
+        }
+        // Название анализа: карандаш открывает поле на месте названия
+        document.querySelectorAll('[data-title-edit]').forEach(function (btn) {
+            const cell = btn.closest('td');
+            const view = cell.querySelector('[data-title-view]');
+            const form = cell.querySelector('[data-title-form]');
+            const input = form.querySelector('input[name="title"]');
+            const sub = cell.querySelector('.an-sub');
+            const close = function () { if (sub) sub.hidden = false; form.hidden = true; view.hidden = false; input.value = input.defaultValue; btn.focus(); };
+            btn.addEventListener('click', function () { if (sub) sub.hidden = true; view.hidden = true; form.hidden = false; input.focus(); input.select(); });
+            form.querySelector('[data-title-cancel]').addEventListener('click', close);
+            input.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+        });
+    })();
+</script>
+{% endblock %}

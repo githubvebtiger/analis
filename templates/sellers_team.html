@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block title %}Команда — Analis{% endblock %}
+{% block content %}
+{% import "_macros.html" as fmt %}
+{# Вкладка «Команда» (routers/sellers.team_page): пункт × продажник по «недавно» каждого (services/seller_base.team_matrix)
+   и вывод ИИ «что тренировать команде» (services/team_notes.py) — только по цифрам, без переписок. #}
+<style>
+    .tm-lede { font-size: 16px; color: #4A4F59; margin: 4px 0 0; max-width: 860px; }
+    .tm-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 26px; margin-bottom: 32px; }
+    .tm-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+    .tm-card h2 { font-size: 20px; font-weight: 700; color: var(--ink); margin: 0; }
+    .tm-sub { font-size: 14px; color: var(--muted); margin-top: 2px; }
+    .tm-sum { font-size: 17px; line-height: 1.6; color: var(--ink); margin: 16px 0 0; max-width: 980px; }
+    .tm-h3 { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 24px 0 10px; }
+    .tm-train { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 1100px) { .tm-train { grid-template-columns: minmax(0, 1fr); } }
+    .tm-tc { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; background: #FDFCFA; }
+    .tm-tc-head { display: flex; align-items: flex-start; gap: 10px; }
+    .tm-num { flex: none; width: 26px; height: 26px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700;
+              display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+    .tm-tc-head a { font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--ink); text-decoration: none; } .tm-tc-head a:hover { text-decoration: underline; }
+    .tm-tc-head .tm-crit { margin-left: 4px; vertical-align: 2px; }
+    .tm-facts { margin-top: 6px; font-size: 14px; color: #4A4F59; }
+    .tm-facts b { color: var(--ink); font-weight: 600; }
+    .tm-who { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+    .tm-who span { padding: 1px 8px; border-radius: 999px; background: #FBE3E0; color: #7A2E26; font-size: 13px; cursor: help; }
+    .tm-tc-part { margin-top: 14px; padding-top: 12px; border-top: 1px solid #EFEDE7; }
+    .tm-tc-part + .tm-tc-part { margin-top: 10px; padding-top: 0; border-top: 0; }
+    .tm-tc-part span { display: block; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+    .tm-tc-part p { margin: 3px 0 0; font-size: 15px; line-height: 1.55; color: #33373F; }
+    .tm-do span { color: var(--win-ink); }
+    .tm-keep { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 1100px) { .tm-keep { grid-template-columns: minmax(0, 1fr); } }
+    .tm-keep li { background: var(--win-bg); border-radius: 12px; padding: 12px 16px; }
+    .tm-keep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--win-ink); }
+    .tm-keep-head a { font-size: 15px; font-weight: 700; color: var(--win-ink); text-decoration: none; } .tm-keep-head a:hover { text-decoration: underline; }
+    .tm-keep-n { margin: 2px 0 0 24px; font-size: 13px; color: #3F6B57; }
+    .tm-keep p { margin: 6px 0 0 24px; font-size: 15px; line-height: 1.5; color: #24433A; }
+    .tm-flag { font-size: 14px; color: var(--muted); margin: 10px 0 0; } .tm-flag.err { color: var(--lose-ink); }
+    .tm-empty-note { font-size: 15px; color: var(--muted); margin: 12px 0 0; }
+    .tm-h2 { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 0 0 10px; }
+    .tm-h2 h2 { font-size: 22px; font-weight: 700; color: var(--ink); margin: 0; }
+    .tm-h2 p { font-size: 15px; color: #4A4F59; margin: 2px 0 0; }
+    .tm-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .tm-box { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-bottom: 32px; }
+    .tm-scroll { overflow-x: auto; }
+    .tm-t { width: 100%; border-collapse: collapse; font-size: 15px; table-layout: fixed; }
+    .tm-t col.c-item { width: 320px; } .tm-t col.c-op { width: 108px; } .tm-t col.c-team { width: 120px; } .tm-t col.c-n { width: 96px; }
+    .tm-t thead th { padding: 12px 6px; background: #FAF9F6; border-bottom: 1px solid var(--line); font-weight: 600; color: var(--ink);
+                     text-align: center; vertical-align: bottom; font-size: 14px; }
+    .tm-t thead th:first-child { text-align: left; padding-left: 20px; }
+    .tm-t thead th a { color: var(--ink); text-decoration: none; } .tm-t thead th a:hover { text-decoration: underline; }
+    .tm-t thead th span { display: block; font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+    .tm-t thead th.tm-team { border-left: 1px solid var(--line); }
+    .tm-t td { padding: 8px 6px; text-align: center; border-top: 1px solid #F0EEE9; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .tm-t td.tm-it { text-align: left; padding: 12px 12px 12px 20px; white-space: normal; }
+    .tm-t td.tm-team { border-left: 1px solid var(--line); font-weight: 600; color: var(--ink); }
+    .tm-t td.tm-team small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+    .tm-it b { display: block; font-weight: 500; color: var(--ink); }
+    .tm-sec { font-size: 13px; color: var(--muted); }
+    .tm-crit { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--lose-ink); background: #FDECEC; cursor: help; }
+    .tm-few { display: inline-block; margin-left: 6px; font-size: 12px; color: var(--muted); cursor: help; }
+    .tm-grp td { text-align: left; padding: 14px 20px 6px; font-size: 14px; font-weight: 600; color: #4A4F59; background: transparent; border-top: 1px solid var(--line); }
+    .tm-grp td span { font-weight: 400; color: var(--muted); }
+    .tm-t tbody tr:first-child.tm-grp td { border-top: 0; }
+    .tm-hc { display: inline-block; min-width: 70px; padding: 6px 8px; border-radius: 8px; font-size: 14px; color: #4A4F59; text-decoration: none; }
+    a.tm-hc:hover { box-shadow: inset 0 0 0 1px #9CA3AF; }
+    .tm-hc.na { color: var(--muted); } .tm-hc.l0 { color: var(--muted); background: #F1EFEA; }
+    .tm-hc.lose.l1 { background: #FBE3E0; color: #7A2E26; } .tm-hc.lose.l2 { background: #F5C2BC; color: #6B241D; font-weight: 600; } .tm-hc.lose.l3 { background: #EE9E95; color: #5A1A14; font-weight: 600; }
+    .tm-hc.win.l1 { background: #E1F1E6; color: #24573A; } .tm-hc.win.l2 { background: #BFE0CB; color: #1D4A31; font-weight: 600; } .tm-hc.win.l3 { background: #96CBA9; color: #163D27; font-weight: 600; }
+    .tm-key { display: inline-block; width: 14px; height: 14px; min-width: 0; padding: 0; border-radius: 4px; vertical-align: -2px; margin-right: 4px; }
+    .tm-quiet { border-top: 1px solid var(--line); padding: 14px 20px; }
+    .tm-quiet summary { cursor: pointer; font-size: 15px; color: #4A4F59; }
+    .tm-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .tm-chip { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; color: #4A4F59; }
+</style>
+<div class="py-8">
+    {% set tab = 'team' %}{% include "_sellers_tabs.html" %}
+    <div class="mb-6">
+        <h1 class="page-title">Команда</h1>
+        <p class="tm-lede">Какие ошибки общие для всей команды, а какие — у отдельных продажников. Общая ошибка — повод для общей тренировки
+            или правки сценария, а не для разговора с одним человеком. У каждого продажника — его последние загрузки (одна–две, а если они маленькие — до трёх),
+            номера подписаны под именем.</p>
+        {% if m.old %}<p class="tm-flag">Не считаются — давно не загружали переписки: {{ m.old | join(', ') }}.</p>{% endif %}
+        {% if m.untagged %}<p class="tm-flag">Не считаются — последние загрузки ещё не размечены: {{ m.untagged | join(', ') }}.</p>{% endif %}
+    </div>
+    {% if tn_note %}<div class="cmp-note mb-4">{{ tn_note }}</div>{% endif %}
+
+    {% if m.n_ops < min_ops %}
+    <div class="empty-state">
+        <span class="empty-ic"><i data-lucide="users" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">Сравнивать пока не с кем</div>
+        <div class="text-sm text-slate-600">Общее по команде появится, когда будут размечены переписки хотя бы двух продажников.</div>
+    </div>
+    {% else %}
+
+    {#- Вывод ИИ: только кнопкой — платно -#}
+    {% set R = note.result %}
+    <section class="tm-card" id="note">
+        <div class="tm-card-head">
+            <div class="min-w-0">
+                <h2>Что тренировать команде — вывод ИИ</h2>
+                <div class="tm-sub">По цифрам таблиц ниже: ИИ видит, у скольких продажников и как часто встречается каждый пункт; переписки не читает.{% if R and note.at %} Написан {{ fmt.dt(note.at) }}.{% endif %}</div>
+            </div>
+            {% if not note.running %}
+            <form method="post" action="/sellers/team/note" class="shrink-0"
+                  data-confirm-title="{{ 'Написать заново?' if R else 'Написать вывод?' }}" data-confirm-ok="Написать"
+                  data-confirm="{{ 'Написать вывод ИИ по команде заново?' if R else 'Написать вывод ИИ по команде?' }} Это платно{% if sees_all %}: около {{ cost | string | replace('.', ',') }} ${% endif %}.{% if budget_note %}&#10;&#10;{{ budget_note }}{% endif %}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn-secondary"><i data-lucide="{{ 'refresh-cw' if R else 'sparkles' }}" class="w-4 h-4"></i><span>{{ 'Написать заново' if R else 'Написать вывод' }}</span></button>
+            </form>
+            {% endif %}
+        </div>
+        {% if note.running %}<p class="tm-flag" data-tm-running>ИИ пишет вывод — страница обновится сама.</p>{% endif %}
+        {% if note.error %}<p class="tm-flag err">{{ note.error }}</p>{% endif %}
+        {% if R %}
+            {% if note.stale %}<p class="tm-flag">Цифры изменились после вывода — он может быть неточным. Напишите заново, когда закончится разметка.</p>{% endif %}
+            <p class="tm-sum">{{ R.summary }}</p>
+            {% set BY = {} %}{% for k in ('error', 'strength') %}{% for r in m.rows[k] %}{% set _ = BY.update({r.code: r}) %}{% endfor %}{% endfor %}
+            {#- цифры пункта — те же, что в таблице ниже, и у кого именно было -#}
+            {% macro facts(r) -%}{% if r %}
+                <div class="tm-facts"><b>у {{ r.n_with }} из {{ r.n_app }}</b> продажников{% if r.team.applicable %} · в {{ r.team.pct }}% переписок{% endif %}</div>
+                <div class="tm-who">{% for c in r.cells if c.yes %}{% set op = m.ops[r.cells.index(c)] %}<span title="{{ op.name }}: в {{ c.yes }} из {{ c.applicable }}">{{ op.name }}</span>{% endfor %}</div>
+            {%- endif %}{%- endmacro %}
+            {% if R.train %}
+            <h3 class="tm-h3">Тренировать всей командой</h3>
+            <ol class="tm-train">{% for t in R.train %}{% set r = BY.get(t.code) %}
+                <li class="tm-tc">
+                    <div class="tm-tc-head"><span class="tm-num">{{ loop.index }}</span><div class="min-w-0"><a href="#row-{{ t.code }}" title="Показать строку в таблице">{{ T.BY_CODE[t.code].title }}</a>
+                        {%- if r and r.critical %} <span class="tm-crit" title="Критичная ошибка: важен каждый случай">критично</span>{% endif %}
+                        {{ facts(r) }}</div></div>
+                    {% if t.problem %}<div class="tm-tc-part"><span>Что не так</span><p>{{ t.problem }}</p></div>{% endif %}
+                    {% if t.practice %}<div class="tm-tc-part tm-do"><span>Как отработать</span><p>{{ t.practice }}</p></div>
+                    {% elif t.text %}<div class="tm-tc-part"><p>{{ t.text }}</p></div>{% endif %}{#- вывод старого вида — одним текстом -#}
+                </li>{% endfor %}
+            </ol>
+            {% endif %}
+            {% if R.keep %}
+            <h3 class="tm-h3">Уже получается — закрепить</h3>
+            <ul class="tm-keep">{% for t in R.keep %}{% set r = BY.get(t.code) %}
+                <li><div class="tm-keep-head"><i data-lucide="check" class="w-4 h-4"></i><a href="#row-{{ t.code }}">{{ T.BY_CODE[t.code].title }}</a></div>
+                    {%- if r %}<div class="tm-keep-n">у {{ r.n_with }} из {{ r.n_app }} продажников · в {{ r.team.pct }}% переписок</div>{% endif %}
+                    <p>{{ t.text }}</p></li>{% endfor %}
+            </ul>
+            {% endif %}
+        {% elif not note.running and not note.error %}
+            <p class="tm-empty-note">Вывода пока нет. Нажмите «Написать вывод» — ИИ предложит 1–3 темы для общей тренировки.</p>
+        {% endif %}
+    </section>
+
+    {% macro heat(yes, app, kind) -%}{{ 'na' if not app else ('l0' if not yes else ('l1' if (100 * yes / app) < 34 else ('l2' if (100 * yes / app) < 67 else 'l3'))) }} {{ kind }}{%- endmacro %}
+    {% macro row(r, kind) %}
+    <tr id="row-{{ r.code }}">
+        <td class="tm-it"><b>{{ r.title }}</b>{% if kind == 'lose' %}<span class="tm-sec">{{ T.SECTION_LABELS[r.section] }}</span>{% endif %}
+            {%- if r.critical %}<span class="tm-crit" title="Критичная ошибка: важен каждый случай">критично</span>{% endif %}
+            {%- if r.few %}<span class="tm-few" title="Повод был меньше чем в 5 переписках команды — выводов не делаем">мало данных</span>{% endif %}</td>
+        {% for c in r.cells %}{% set op = m.ops[loop.index0] %}
+        <td>{% if c.applicable %}<a class="tm-hc {{ heat(c.yes, c.applicable, kind) }}" href="/sellers/{{ op.operator_id }}#row-{{ r.code }}"
+               title="{{ op.name }}, {{ op.span }}: в {{ c.yes }} из {{ c.applicable }}. Нажмите — откроется его база">{{ c.yes }} из {{ c.applicable }}</a>
+            {%- else %}<span class="tm-hc na" title="{{ op.name }}: повода не было">—</span>{% endif %}</td>
+        {% endfor %}
+        <td class="tm-team">{% if r.team.applicable %}{{ r.team.yes }} из {{ r.team.applicable }}<small>{{ r.team.pct }}%</small>{% else %}<span class="tm-hc na">—</span>{% endif %}</td>
+        <td title="У скольких продажников было хотя бы раз — из тех, у кого был повод">{{ r.n_with }} из {{ r.n_app }}</td>
+    </tr>
+    {% endmacro %}
+    {% macro matrix(title, lede, rows, kind, common_t, some_t, none_t) %}
+    {% set common = rows | selectattr('group', 'equalto', 'common') | list %}
+    {% set some = rows | selectattr('group', 'equalto', 'some') | list %}
+    {% set none_ = rows | selectattr('group', 'equalto', 'none') | list %}
+    <div class="tm-h2"><div><h2>{{ title }}</h2><p>{{ lede }}</p></div>
+        <div class="tm-legend"><span>Цвет:</span><span><i class="tm-hc tm-key {{ kind }} l3"></i>почти всегда</span><span><i class="tm-hc tm-key {{ kind }} l2"></i>часто</span><span><i class="tm-hc tm-key {{ kind }} l1"></i>иногда</span><span><i class="tm-hc tm-key l0"></i>ни разу</span><span>«—» — повода не было</span></div></div>
+    <div class="tm-box">
+        {% if common or some %}
+        <div class="tm-scroll"><table class="tm-t">
+            <colgroup><col class="c-item">{% for _ in m.ops %}<col class="c-op">{% endfor %}<col class="c-team"><col class="c-n"></colgroup>
+            <thead><tr><th>Пункт</th>
+                {% for op in m.ops %}<th><a href="/sellers/{{ op.operator_id }}">{{ op.name }}</a><span>{{ op.span }}</span></th>{% endfor %}
+                <th class="tm-team" title="Все продажники вместе: {{ m.n_chats }} {{ fmt.plural(m.n_chats, 'переписка', 'переписки', 'переписок') }}">Вся команда<span>{{ m.n_chats }} {{ fmt.plural(m.n_chats, 'переписка', 'переписки', 'переписок') }}</span></th>
+                <th title="У скольких продажников было хотя бы раз — из тех, у кого был повод">У скольких</th></tr></thead>
+            <tbody>
+            {% if common %}<tr class="tm-grp"><td colspan="{{ m.n_ops + 3 }}">{{ common_t }} <span>— {{ common | length }}{% if kind == 'lose' %} · некритичные — если встречаются хотя бы в {{ common_pct }}% переписок команды{% endif %}</span></td></tr>{% for r in common %}{{ row(r, kind) }}{% endfor %}{% endif %}
+            {% if some %}<tr class="tm-grp"><td colspan="{{ m.n_ops + 3 }}">{{ some_t }} <span>— {{ some | length }}</span></td></tr>{% for r in some %}{{ row(r, kind) }}{% endfor %}{% endif %}
+            </tbody>
+        </table></div>
+        {% endif %}
+        {% if none_ %}
+        <details class="tm-quiet"{% if not (common or some) %} open{% endif %}><summary>{{ none_t }} — {{ none_ | length }} {{ fmt.plural(none_ | length, 'пункт', 'пункта', 'пунктов') }}</summary>
+            <div class="tm-chips">{% for r in none_ %}<span class="tm-chip" id="row-{{ r.code }}">{{ r.title }}</span>{% endfor %}</div></details>
+        {% endif %}
+    </div>
+    {% endmacro %}
+    {{ matrix('Ошибки', 'В скольких переписках была ошибка — из тех, где она могла случиться. Нажмите на цифры — откроется база продажника.',
+              m.rows.error, 'lose', 'Общие — у половины команды и больше', 'У отдельных продажников', 'Ни у кого не было') }}
+    {{ matrix('Сильные стороны', 'В скольких переписках продажник это делал — из тех, где был повод.',
+              m.rows.strength, 'win', 'Есть у половины команды и больше', 'У отдельных продажников', 'Ни у кого не было') }}
+    {% endif %}
+</div>
+{% if note and note.running %}<script>setTimeout(function () { location.reload(); }, 15000);</script>{% endif %}
+{% endblock %}

@@ -1,0 +1,8 @@
+{% if ai_running %}
+<span class="rp-busy-inline"><span class="ai-spinner"></span>ИИ обрабатывает разбор…</span>
+{% else %}
+<form method="post" action="/analysis/{{ analysis_id }}/ai-report" class="ai-form" data-ai-kind="report" title="Заново разобрать все переписки и собрать сводку">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn-ghost"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Пересоздать отчёт</span></button>
+</form>
+{% endif %}

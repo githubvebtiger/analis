@@ -1,0 +1,499 @@
+{% extends "base.html" %}
+
+{% block title %}Сравнение переписок — Analis{% endblock %}
+
+{% block content %}
+{% import "_macros.html" as fmt %}
+{# Сравнение двух переписок одной роли: вывод ИИ (главное) и таблица уже посчитанных данных (по желанию).
+   У сторон свои цвета — А синий, Б охра — одни и те же во всех блоках страницы. #}
+<style>
+    .cmp { --a: #2747C9; --a-tint: #EEF1FC; --a-line: #C9D3F5; --b: #96560F; --b-tint: #FBF1E0; --b-line: #EBD3A8; }
+    .cmp-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px 28px; }
+    .cmp-eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+    .cmp-h2 { margin: 0 0 14px; font-size: 18px; font-weight: 700; }
+    .cmp-muted { font-size: 14px; color: var(--muted); }
+    .cmp-link { font: inherit; font-size: 14px; color: var(--primary); background: none; border: 0; padding: 0; cursor: pointer; }
+    .cmp-link:hover { text-decoration: underline; }
+    .cmp-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: 8px; font-size: 15px; font-weight: 700; color: #fff; }
+    .cmp-mark.a { background: var(--a); } .cmp-mark.b { background: var(--b); }
+    .cmp-mark.sm { width: 20px; height: 20px; border-radius: 6px; font-size: 12px; }
+
+    /* Выбор пары */
+    .cmp-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+    #cmp-picker:not([open]) { display: none; }
+    #cmp-picker > summary { display: none; }
+    .cmp-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .cmp-pick-side { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+    .cmp-pick-side.a { border-top: 3px solid var(--a); } .cmp-pick-side.b { border-top: 3px solid var(--b); }
+    .cmp-pick-head { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+    .cmp-roles { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: #FAF9F6; }
+    .cmp-roles button { font: inherit; font-size: 14px; font-weight: 500; padding: 6px 14px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+    .cmp-roles button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15,23,42,.08); }
+    .cmp-pick-foot { display: flex; align-items: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
+
+    /* Главная карточка: колонки А и Б. Шапки сторон → вывод ИИ на всю ширину → строки
+       «Достоинства», «Недостатки», «Что перенять»; в каждой строке А напротив Б, высота — по длинной стороне */
+    .cmp-main { display: grid; grid-template-columns: 1fr 1fr; padding: 0; overflow: hidden; }
+    .cmp-main > .b { border-left: 1px solid var(--line); }
+    .cmp-head { position: relative; padding: 22px 28px 20px; min-width: 0; }
+    .cmp-head.a { background: linear-gradient(180deg, var(--a-tint), #fff); } .cmp-head.b { background: linear-gradient(180deg, var(--b-tint), #fff); }
+    .cmp-head.win.a { box-shadow: inset 0 3px 0 var(--a); } .cmp-head.win.b { box-shadow: inset 0 3px 0 var(--b); }
+    .cmp-pair-name { display: flex; align-items: center; gap: 12px; }
+    .cmp-head.win .cmp-pair-name { padding-right: 112px; }   /* место под тег «Сильнее» */
+    .cmp-pair-name h2 { margin: 0; font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+    .cmp-pair-meta { margin-top: 8px; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+    .cmp-score { font-size: 14px; font-weight: 700; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; font-variant-numeric: tabular-nums; }
+    .cmp-win-tag { position: absolute; top: 22px; right: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 9999px; font-size: 13px; font-weight: 700; color: #fff; }
+    .cmp-win-tag.a { background: var(--a); } .cmp-win-tag.b { background: var(--b); }
+
+    .cmp-band { grid-column: 1 / -1; padding: 22px 28px 26px; border-top: 1px solid var(--line); min-width: 0; }
+    .cmp-band-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .cmp-band-meta { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+    .cmp-verdict { margin: 10px 0 0; font-size: 20px; line-height: 1.5; font-weight: 500; letter-spacing: -0.005em; text-wrap: pretty; max-width: 78ch; }
+    .cmp-equal { display: inline-flex; margin-top: 14px; padding: 5px 12px; border-radius: 9999px; background: #F1EFEA; font-size: 13px; font-weight: 700; }
+    .cmp-cta { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+
+    .cmp-row-h { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 11px 28px; font-size: 14px; font-weight: 700;
+                 background: #FAF9F6; border-top: 1px solid #F0EEE9; border-bottom: 1px solid #F0EEE9; }
+    .cmp-row-h.plus { color: #0F5C45; } .cmp-row-h.minus { color: #8A1F17; } .cmp-row-h.learn { color: var(--ink); }
+    .cmp-row-h .cmp-muted { font-weight: 400; font-size: 13px; }
+    .cmp-cell { padding: 16px 28px 24px; min-width: 0; overflow-wrap: anywhere; }
+    .cmp-cell-h { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+    .cmp-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+    .cmp-points li { font-size: 15px; line-height: 1.5; }
+    .cmp-quote { display: block; margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--line); background: #FAF9F6; border-radius: 0 8px 8px 0; font-size: 14px; color: #33373F; overflow-wrap: anywhere; }
+    .cmp-cell.a .cmp-quote { border-left-color: var(--a-line); } .cmp-cell.b .cmp-quote { border-left-color: var(--b-line); }
+    .cmp-learn-list { margin: 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 8px; font-size: 15px; line-height: 1.5; }
+    .cmp-none { font-size: 14px; color: var(--muted); }
+
+    /* Различия: та же сетка, что у главной карточки, — граница А|Б на одной линии; тема — строкой над парой */
+    .cmp-diff { display: grid; grid-template-columns: 1fr 1fr; padding: 0; overflow: hidden; }
+    .cmp-diff > .b { border-left: 1px solid var(--line); }
+    .cmp-diff-title { grid-column: 1 / -1; padding: 22px 28px 0; }
+    .cmp-diff-side { display: flex; align-items: center; gap: 8px; padding: 0 28px 12px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
+    .cmp-diff > .cmp-diff-side.b { border-left-color: transparent; }
+    .cmp-row-h.topic { color: var(--ink); }
+    .cmp-diff-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cmp-dcell { padding: 14px 28px 18px; font-size: 15px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+    .cmp-dcell.win.a { background: var(--a-tint); } .cmp-dcell.win.b { background: var(--b-tint); }
+    .cmp-better { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12px; font-weight: 700; }
+    .cmp-better.a { color: var(--a); } .cmp-better.b { color: var(--b); }
+
+    /* Все данные рядом */
+    .cmp-data > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; list-style: none; }
+    .cmp-data > summary::-webkit-details-marker { display: none; }
+    .cmp-data .chev { transition: transform .15s; } .cmp-data[open] .chev { transform: rotate(180deg); }
+    .cmp-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; margin-top: 16px; }
+    .cmp-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 8px 14px; background: #F7F6F2; }
+    .cmp-table th:first-child { border-radius: 10px 0 0 10px; } .cmp-table th:last-child { border-radius: 0 10px 10px 0; }
+    .cmp-table td { padding: 9px 14px; border-top: 1px solid #F0EEE9; }
+    .cmp-table tr.grp td { padding-top: 18px; border-top: 0; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .cmp-table td.best { font-weight: 700; } .cmp-table td.best.a { color: var(--a); } .cmp-table td.best.b { color: var(--b); }
+    .cmp-table td.best::after { content: " ●"; font-size: 9px; vertical-align: middle; }
+
+    /* История сравнений: строка — ссылка на сохранённый результат */
+    .cmp-hist > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; list-style: none; }
+    .cmp-hist > summary::-webkit-details-marker { display: none; }
+    .cmp-hist .chev { transition: transform .15s; } .cmp-hist[open] .chev { transform: rotate(180deg); }
+    .cmp-hist-list { margin-top: 16px; font-size: 14px; }
+    .cmp-hist-row { display: grid; grid-template-columns: 132px 96px minmax(0, 1fr) minmax(0, 1fr) 168px; gap: 14px; align-items: center; padding: 11px 12px; }
+    .cmp-hist-list.by .cmp-hist-row { grid-template-columns: 132px 96px minmax(0, 1fr) minmax(0, 1fr) 150px 136px; }
+    .cmp-hist-head { padding-top: 8px; padding-bottom: 8px; font-weight: 600; color: var(--muted); background: #F7F6F2; border-radius: 10px; }
+    a.cmp-hist-row { color: inherit; text-decoration: none; border-top: 1px solid #F0EEE9; border-radius: 10px; }
+    .cmp-hist-head + a.cmp-hist-row { border-top-color: transparent; }
+    a.cmp-hist-row:hover { background: #FAF9F6; }
+    a.cmp-hist-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    a.cmp-hist-row[aria-current="page"] { background: #F7F6F2; }
+    a.cmp-hist-row[hidden] { display: none; }
+    .cmp-hist-when { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .cmp-hist-who { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+    .cmp-hist-who .cmp-mark { margin-top: 1px; }
+    .cmp-hist-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cmp-hist-name.win { font-weight: 700; }
+    .cmp-hist-op { display: block; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cmp-res { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+    .cmp-res.a { background: var(--a-tint); color: var(--a); } .cmp-res.b { background: var(--b-tint); color: var(--b); }
+    .cmp-res.equal { background: #F1EFEA; color: var(--ink); }
+    .cmp-res.run { background: #EEF1FC; color: var(--primary); } .cmp-res.err { background: #FCE7E5; color: #8A1F17; }
+
+    .cmp-busy { display: flex; align-items: center; gap: 12px; color: var(--primary); background: #EEF1FC; border-radius: 12px; padding: 14px 18px; font-size: 15px; font-weight: 500; }
+    .cmp-spinner { width: 16px; height: 16px; border-radius: 9999px; flex: none; border: 2px solid #C9D3F5; border-top-color: var(--primary); animation: cmp-spin .8s linear infinite; }
+    @keyframes cmp-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .cmp-spinner { animation: none; } }
+    .cmp-error { font-size: 14px; color: #8A1F17; background: #FCE7E5; border-radius: 12px; padding: 12px 16px; }
+    .cmp-note { font-size: 14px; color: #6B3F00; background: #FBEFD9; border-radius: 12px; padding: 10px 16px; }
+    .cmp-note.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .cmp-stack { display: flex; flex-direction: column; gap: 20px; }
+    @media print { .cmp-noprint { display: none !important; } .cmp-data { display: block; } .cmp-row-h { break-after: avoid; } .cmp-main, .cmp-diff { overflow: visible; }
+                   /* Фоны при печати обычно выключены — тег победителя печатаем цветным текстом в рамке */
+                   .cmp-win-tag { background: none !important; border: 1.5px solid currentColor; } .cmp-win-tag.a { color: var(--a); } .cmp-win-tag.b { color: var(--b); } }
+</style>
+
+{% set has_pair = left and right and not problem %}
+{% set status = cmp.status if cmp else 'none' %}
+{% set sides = [('a', 'А', left), ('b', 'Б', right)] %}
+{# Платный перезапуск готового сравнения — в полосе вывода и в предупреждении об устаревании #}
+{% macro regen_form(label='Пересоздать сравнение', button_class='cmp-link') -%}
+<form method="post" action="/compare/run" class="inline cmp-run cmp-noprint" data-confirm-text="ИИ заново прочитает обе переписки и сравнит их. Это платный запрос; прошлое сравнение заменится новым." data-confirm-title="Пересоздать сравнение?" data-confirm-ok="Пересоздать">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="a" value="{{ left.id }}"><input type="hidden" name="b" value="{{ right.id }}"><input type="hidden" name="force" value="1">
+    <button type="submit" class="{{ button_class }}">{{ label }}</button>
+</form>
+{%- endmacro %}
+<div class="py-8 cmp">
+    <div class="cmp-top">
+        <div class="max-w-3xl">
+            <h1 class="page-title">Сравнение переписок</h1>
+            <p class="page-lede">ИИ читает две переписки одной роли — можно разных операторов — и показывает, какая сильнее, в чём достоинства и недостатки каждой и что стоит перенять.</p>
+        </div>
+        {% if has_pair and chats %}
+        <button type="button" class="btn-secondary cmp-noprint" id="cmp-other" aria-controls="cmp-picker" aria-expanded="false" style="flex: none"><i data-lucide="git-compare" class="w-4 h-4"></i><span>Выбрать другую пару</span></button>
+        {% endif %}
+    </div>
+
+    {% if problem %}
+    <div class="alert alert-error mb-6"><i data-lucide="alert-circle" class="w-4 h-4 mt-0.5 flex-shrink-0"></i><span>{{ problem }}</span></div>
+    {% endif %}
+    {% if notice == 'no_text' %}
+    <div class="alert alert-error mb-6"><i data-lucide="alert-circle" class="w-4 h-4 mt-0.5 flex-shrink-0"></i><span>Сравнение не запущено: у одной из переписок не сохранён текст. Загрузите её файл ещё раз — текст подтянется.</span></div>
+    {% elif notice == 'no_key' %}
+    <div class="alert alert-error mb-6"><i data-lucide="alert-circle" class="w-4 h-4 mt-0.5 flex-shrink-0"></i><span>Сравнение не запущено. ИИ не подключён: не задан ключ доступа. Сообщите администратору.</span></div>
+    {% endif %}
+
+    <div class="cmp-stack">
+    {# ── Выбор пары ── #}
+    <details class="cmp-card cmp-noprint" id="cmp-picker"{% if not has_pair %} open{% endif %}>
+        <summary>Выбор пары</summary>
+        {% if not chats %}
+        <p class="cmp-muted" style="margin: 0">Сравнивать пока нечего: загрузите хотя бы две переписки одной роли.</p>
+        {% else %}
+        <form method="post" action="/compare/run" id="cmp-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="a" id="cmp-a" value="{{ pick_a or '' }}">
+            <input type="hidden" name="b" id="cmp-b" value="{{ pick_b or '' }}">
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap">
+                <span class="field-label" style="margin: 0">Этап</span>
+                <div class="cmp-roles" role="group" aria-label="Этап">
+                    <button type="button" data-stage="1" aria-pressed="false">Набивщик</button>
+                    <button type="button" data-stage="2" aria-pressed="false">Продажник</button>
+                </div>
+            </div>
+            <div class="cmp-pick">
+                {% for side, letter in [('a', 'А'), ('b', 'Б')] %}
+                <div class="cmp-pick-side {{ side }}" data-side="{{ side }}">
+                    <div class="cmp-pick-head"><span class="cmp-mark {{ side }}">{{ letter }}</span><span>Переписка {{ letter }}</span></div>
+                    <div>
+                        <label class="field-label" for="cmp-{{ side }}-op">Оператор</label>
+                        <select class="field" id="cmp-{{ side }}-op" data-level="op"></select>
+                    </div>
+                    <div>
+                        <label class="field-label" for="cmp-{{ side }}-batch">Загрузка</label>
+                        <select class="field" id="cmp-{{ side }}-batch" data-level="batch"></select>
+                    </div>
+                    <div>
+                        <label class="field-label" for="cmp-{{ side }}-chat">Переписка</label>
+                        <select class="field" id="cmp-{{ side }}-chat" data-level="chat"></select>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            <div class="cmp-pick-foot">
+                <button type="submit" class="btn-primary" id="cmp-go"><i data-lucide="git-compare" class="w-4 h-4"></i><span>Сравнить</span></button>
+                <span class="cmp-muted" id="cmp-hint">Анализ ИИ платный. Если эту пару уже сравнивали, откроется готовый результат.</span>
+            </div>
+        </form>
+        {% endif %}
+    </details>
+
+    {% if has_pair %}
+    {% if status == 'running' and result %}
+    <div class="cmp-busy" id="cmp-running" data-a="{{ left.id }}" data-b="{{ right.id }}"><span class="cmp-spinner"></span><span>ИИ заново сравнивает обе переписки… обычно это занимает до минуты, страница обновится сама. Пока показано прошлое сравнение.</span></div>
+    {% elif status == 'error' and result %}
+    <div class="cmp-error">Обновить сравнение не получилось. {{ (cmp.error or 'Причина не записана — попробуйте ещё раз') | sentence }} Показано прошлое сравнение.</div>
+    {% endif %}
+    {% if stale %}
+    <div class="cmp-note row"><span>После этого сравнения текст или разбор одной из переписок поменялся — вывод ИИ может с ними не совпадать.</span>{{ regen_form('Пересоздать сравнение', 'cmp-link') }}</div>
+    {% endif %}
+
+    {# ── Главная карточка: кто с кем, вывод ИИ, достоинства, недостатки, что перенять ── #}
+    <div class="cmp-card cmp-main">
+        {% for side, letter, s in sides %}
+        <div class="cmp-head {{ side }}{% if result and result.stronger == side %} win{% endif %}">
+            {% if result and result.stronger == side %}<span class="cmp-win-tag {{ side }}"><i data-lucide="trophy" class="w-3.5 h-3.5"></i>Сильнее</span>{% endif %}
+            <div class="cmp-pair-name"><span class="cmp-mark {{ side }}">{{ letter }}</span><h2>{{ s.client }}</h2></div>
+            <div class="cmp-pair-meta">
+                <span>оператор <b style="color: var(--ink)">{{ s.operator }}</b></span>
+                <span>·</span>
+                <span>{% if s.title_show %}«{{ s.title_show }}», {% endif %}загрузка от {{ s.created_at | dt }}</span>
+                {% if s.data and s.data.overall is number %}<span class="cmp-score" title="Оценка ИИ из разбора этой переписки, из 10">{{ '%.1f' | format(s.data.overall) }}</span>{% endif %}
+                {% if s.interim %}{{ fmt.interim_tag() }}{% endif %}
+            </div>
+            <div style="margin-top: 10px"><a href="/analysis/{{ s.id }}" class="cmp-link">Открыть отчёт</a>{% if not s.data %}<span class="cmp-muted"> · разбора ИИ у этой переписки ещё нет</span>{% endif %}</div>
+        </div>
+        {% endfor %}
+
+        {% if result %}
+        <div class="cmp-band">
+            <div class="cmp-band-top">
+                <span class="cmp-eyebrow">Вывод ИИ</span>
+                {# Пересоздать — здесь, если об устаревании уже не предупреждают с той же кнопкой выше #}
+                {% set regen_here = status != 'running' and not stale %}
+                <div class="cmp-band-meta cmp-noprint">{% if cmp.created_at %}<span>Сравнение от {{ cmp.created_at | dt }}</span>{% if regen_here %}<span>·</span>{% endif %}{% endif %}{% if regen_here %}{{ regen_form('Пересоздать') }}{% endif %}</div>
+            </div>
+            {% if result.verdict %}<p class="cmp-verdict">{{ result.verdict | terms }}</p>{% endif %}
+            {% if result.stronger == 'equal' %}<div class="cmp-equal">Переписки примерно равны</div>{% endif %}
+        </div>
+
+        {% for kind, cls, icon, title, empty in [
+            ('strengths', 'plus', 'check', 'Достоинства', 'ИИ не выделил достоинств, которых нет во второй переписке.'),
+            ('weaknesses', 'minus', 'x', 'Недостатки', 'Заметных недостатков ИИ не нашёл.')] %}
+        <div class="cmp-row-h {{ cls }}"><i data-lucide="{{ icon }}" class="w-4 h-4"></i><span>{{ title }}</span></div>
+        {% for side, letter, s in sides %}
+        {% set items = (result[side] or {})[kind] %}
+        <div class="cmp-cell {{ side }}">
+            {% if items %}
+            <ul class="cmp-points">
+                {% for p in items %}<li>{{ p.text | terms }}{% if p.quote %}<span class="cmp-quote">{% if p.who == 'client' %}<b>Собеседник:</b> {% endif %}«{{ p.quote | clean_quote }}»</span>{% endif %}</li>{% endfor %}
+            </ul>
+            {% else %}<div class="cmp-none">{{ empty }}</div>{% endif %}
+        </div>
+        {% endfor %}
+        {% endfor %}
+
+        {% if result.learn_a or result.learn_b %}
+        <div class="cmp-row-h learn"><i data-lucide="lightbulb" class="w-4 h-4"></i><span>Что перенять из другой переписки</span></div>
+        {% for side, letter, s in sides %}
+        {% set items = result['learn_' ~ side] %}
+        <div class="cmp-cell {{ side }}">
+            <div class="cmp-cell-h">Оператору {{ s.operator }}{% if left.operator == right.operator %} в переписке с «{{ s.client }}»{% endif %}</div>
+            {% if items %}<ul class="cmp-learn-list">{% for t in items %}<li>{{ t }}</li>{% endfor %}</ul>
+            {% else %}<div class="cmp-none">Перенимать из второй переписки нечего.</div>{% endif %}
+        </div>
+        {% endfor %}
+        {% endif %}
+
+        {% elif status == 'running' %}
+        <div class="cmp-band"><div class="cmp-busy" id="cmp-running" data-a="{{ left.id }}" data-b="{{ right.id }}"><span class="cmp-spinner"></span><span>ИИ читает обе переписки и сравнивает их… обычно это занимает до минуты, страница обновится сама.</span></div></div>
+
+        {% else %}
+        {# Пары ещё не сравнивали (открыли по ссылке) или прошлая попытка не удалась #}
+        <div class="cmp-band cmp-noprint">
+            {% if status == 'error' %}<div class="cmp-error" style="margin-bottom: 18px">Сравнение не получилось. {{ (cmp.error or 'Причина не записана — попробуйте ещё раз') | sentence }}</div>{% endif %}
+            <div class="cmp-cta">
+                <div>
+                    <div class="cmp-h2" style="margin-bottom: 4px">{{ 'Попробовать ещё раз' if status == 'error' else 'ИИ ещё не сравнивал эту пару' }}</div>
+                    <div class="cmp-muted">ИИ прочитает обе переписки целиком. Это платный запрос, результат сохранится.</div>
+                </div>
+                <form method="post" action="/compare/run" class="cmp-run" data-confirm-text="ИИ прочитает обе переписки и сравнит их. Это платный запрос; результат сохранится, повторное открытие бесплатно." data-confirm-title="Сравнить с помощью ИИ?" data-confirm-ok="Сравнить">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="a" value="{{ left.id }}"><input type="hidden" name="b" value="{{ right.id }}">
+                    <button type="submit" class="btn-primary"><i data-lucide="git-compare" class="w-4 h-4"></i><span>Сравнить с помощью ИИ</span></button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if result and result.differences %}
+    <div class="cmp-card cmp-diff">
+        <h2 class="cmp-h2 cmp-diff-title">Ключевые различия</h2>
+        {% for side, letter, s in sides %}
+        <div class="cmp-diff-side {{ side }}"><span class="cmp-mark sm {{ side }}">{{ letter }}</span><span class="cmp-diff-name">{{ s.client }}</span></div>
+        {% endfor %}
+        {% for d in result.differences %}
+        <div class="cmp-row-h topic">{{ d.aspect }}</div>
+        {% for side, letter, s in sides %}
+        <div class="cmp-dcell {{ side }}{{ ' win' if d.better == side else '' }}">{{ (d.a if side == 'a' else d.b) or '—' }}{% if d.better == side %}<div class="cmp-better {{ side }}"><i data-lucide="arrow-up" class="w-3 h-3"></i>здесь сильнее</div>{% endif %}</div>
+        {% endfor %}
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {# ── Все данные рядом: то, что уже посчитано, без запроса к ИИ ── #}
+    {% if rows %}
+    <details class="cmp-card cmp-data"{% if not result %} open{% endif %}>
+        <summary>
+            <span><span class="cmp-h2" style="margin: 0">Все данные рядом</span><span class="cmp-muted" style="margin-left: 10px">оценки из готовых разборов и цифры переписок</span></span>
+            <span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span>
+        </summary>
+        {% if scale_note %}<div class="cmp-note" style="margin-top: 14px">{{ scale_note }}</div>{% endif %}
+        <table class="cmp-table">
+            <thead><tr><th>Показатель</th><th><span class="cmp-mark sm a">А</span> {{ left.client }}</th><th><span class="cmp-mark sm b">Б</span> {{ right.client }}</th></tr></thead>
+            <tbody>
+                {% set ns = namespace(group='') %}
+                {% for r in rows %}
+                {% if r.group != ns.group %}{% set ns.group = r.group %}<tr class="grp"><td colspan="3">{{ r.group }}</td></tr>{% endif %}
+                <tr>
+                    <td{% if r.title %} title="{{ r.title }}"{% endif %}>{{ r.label }}</td>
+                    <td class="{{ 'best a' if r.better == 'a' else '' }}">{{ r.a }}</td>
+                    <td class="{{ 'best b' if r.better == 'b' else '' }}">{{ r.b }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <p class="cmp-muted" style="margin: 12px 0 0; font-size: 13px">Точкой отмечено значение, которое лучше; там, где «лучше» неоднозначно (объём, число сообщений), отметки нет.</p>
+    </details>
+    {% endif %}
+    {% endif %}
+
+    {# ── История: сохранённые сравнения, открываются без запроса к ИИ ── #}
+    {% if history or not has_pair %}
+    {% set SHOWN = 15 %}
+    <details class="cmp-card cmp-hist cmp-noprint" id="cmp-history"{% if not has_pair %} open{% endif %}>
+        <summary>
+            <span><span class="cmp-h2" style="margin: 0">История сравнений</span>{% if history %}<span class="cmp-muted" style="margin-left: 10px">{% if history | length >= history_limit %}последние {{ history | length }}{% else %}{{ history | length }} {{ fmt.plural(history | length, 'сравнение', 'сравнения', 'сравнений') }}{% endif %} · готовые открываются бесплатно</span>{% endif %}</span>
+            <span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span>
+        </summary>
+        {% if not history %}
+        <p class="cmp-muted" style="margin: 12px 0 0">Сравнений пока нет. Каждое сравнение сохраняется и появится здесь — вернуться к нему можно в любой момент.</p>
+        {% else %}
+        <div class="cmp-hist-list{% if history_by %} by{% endif %}">
+            <div class="cmp-hist-row cmp-hist-head"><span>Когда</span><span>Этап</span><span>Переписка А</span><span>Переписка Б</span><span>Итог</span>{% if history_by %}<span title="Кто запускал ИИ по этой паре последним">Кто запускал</span>{% endif %}</div>
+            {% for h in history %}
+            {% set current = has_pair and ((h.a.id == left.id and h.b.id == right.id) or (h.a.id == right.id and h.b.id == left.id)) %}
+            <a class="cmp-hist-row" href="/compare?a={{ h.a.id }}&b={{ h.b.id }}"{% if current %} aria-current="page"{% endif %}{% if loop.index > SHOWN and not current %} hidden{% endif %}>
+                <span class="cmp-hist-when">{{ h.at | dt }}</span>
+                <span>{{ 'Набивщик' if h.stage == 1 else 'Продажник' }}</span>
+                {% for side, letter, s in [('a', 'А', h.a), ('b', 'Б', h.b)] %}
+                <span class="cmp-hist-who"><span class="cmp-mark sm {{ side }}">{{ letter }}</span><span style="min-width: 0"><span class="cmp-hist-name{% if h.stronger == side %} win{% endif %}" title="{{ s.client }}">{{ s.client }}</span><span class="cmp-hist-op">оператор {{ s.operator }}</span></span></span>
+                {% endfor %}
+                <span>
+                    {% if h.state == 'running' %}<span class="cmp-res run">Идёт сравнение…</span>
+                    {% elif h.state == 'error' %}<span class="cmp-res err">Не получилось</span>
+                    {% elif h.stronger == 'equal' %}<span class="cmp-res equal">Примерно равны</span>
+                    {% elif h.stronger %}<span class="cmp-res {{ h.stronger }}">Сильнее {{ 'А' if h.stronger == 'a' else 'Б' }}</span>
+                    {% else %}<span class="cmp-res equal">Готово</span>{% endif %}
+                    {% if current %}<span class="cmp-muted" style="display: block; margin-top: 3px; font-size: 12px">открыто сейчас</span>{% endif %}
+                </span>
+                {% if history_by %}<span class="cmp-hist-op" title="{{ h.by }}">{{ h.by or '—' }}</span>{% endif %}
+            </a>
+            {% endfor %}
+        </div>
+        {% if history | length > SHOWN %}
+        <div style="margin-top: 12px"><button type="button" class="cmp-link" id="cmp-hist-more">Показать все</button></div>
+        {% endif %}
+        {% endif %}
+    </details>
+    {% endif %}
+    </div>
+</div>
+
+<script>
+(function () {
+    var BUDGET = {{ (budget_note or '') | tojson }};
+    // Подтверждение платного запуска (кнопки под результатом)
+    document.querySelectorAll('form.cmp-run').forEach(function (f) {
+        f.addEventListener('submit', function (e) {
+            if (!window.appConfirm) return;
+            e.preventDefault();
+            // form.submit() событие submit не вызывает — флаг «уже подтверждено» не нужен (он переживал «Назад»)
+            appConfirm(f.dataset.confirmText, { title: f.dataset.confirmTitle, ok: f.dataset.confirmOk, note: BUDGET }).then(function (yes) {
+                if (yes) f.submit();
+            });
+        });
+    });
+
+    // История: остальные строки — по кнопке
+    var more = document.getElementById('cmp-hist-more');
+    if (more) more.addEventListener('click', function () {
+        document.querySelectorAll('#cmp-history a.cmp-hist-row[hidden]').forEach(function (r) { r.hidden = false; });
+        more.parentNode.remove();
+    });
+
+    // «Выбрать другую пару» — раскрыть выбор над результатом
+    var other = document.getElementById('cmp-other'), picker = document.getElementById('cmp-picker');
+    if (other && picker) other.addEventListener('click', function () {
+        picker.open = !picker.open;
+        other.setAttribute('aria-expanded', String(picker.open));
+        if (picker.open) { var f = picker.querySelector('select:not([disabled])'); if (f) f.focus({ preventScroll: true }); picker.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+    });
+
+    // При печати раскрываем свёрнутую таблицу данных
+    window.addEventListener('beforeprint', function () { document.querySelectorAll('details.cmp-data').forEach(function (d) { d.open = true; }); });
+
+    // Идёт сравнение — ждём и перезагружаем страницу, когда готово
+    var run = document.getElementById('cmp-running');
+    if (run) {
+        var fails = 0;
+        (function poll() {
+            fetch('/compare/status?a=' + run.dataset.a + '&b=' + run.dataset.b, { headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (d.status === 'running') { fails = 0; setTimeout(poll, 3000); return; }
+                    location.replace('/compare?a=' + run.dataset.a + '&b=' + run.dataset.b);
+                })
+                .catch(function () {
+                    if (fails++ < 5) setTimeout(poll, 8000);
+                    else run.lastElementChild.textContent = 'Связь с сервером пропала. Сравнение продолжается на сервере — обновите страницу через минуту.';
+                });
+        })();
+    }
+
+    // Выбор пары: роль → у каждой стороны оператор → загрузка → переписка
+    var CHATS = {{ chats | tojson }};
+    var form = document.getElementById('cmp-form');
+    if (!form || !CHATS.length) return;
+    var byId = {}; CHATS.forEach(function (c) { byId[c.id] = c; });
+    var pick = { a: parseInt(document.getElementById('cmp-a').value, 10) || null, b: parseInt(document.getElementById('cmp-b').value, 10) || null };
+    var stage = (byId[pick.a] || byId[pick.b] || {}).stage || (CHATS.some(function (c) { return c.stage === 2; }) ? 2 : 1);
+    var hint = document.getElementById('cmp-hint'), DEFAULT_HINT = hint.textContent;
+
+    function uniq(list, key) { var seen = {}, out = []; list.forEach(function (c) { if (!seen[c[key]]) { seen[c[key]] = 1; out.push(c); } }); return out; }
+    function fill(sel, items, value, placeholder) {
+        sel.innerHTML = '';
+        var ph = document.createElement('option'); ph.value = ''; ph.textContent = placeholder; sel.appendChild(ph);
+        items.forEach(function (it) { var o = document.createElement('option'); o.value = it.value; o.textContent = it.label; sel.appendChild(o); });
+        sel.value = items.some(function (it) { return String(it.value) === String(value); }) ? String(value) : '';
+        sel.disabled = !items.length;
+    }
+    function renderSide(side, keep) {
+        var box = form.querySelector('[data-side="' + side + '"]');
+        var op = box.querySelector('[data-level="op"]'), batch = box.querySelector('[data-level="batch"]'), chat = box.querySelector('[data-level="chat"]');
+        var cur = byId[pick[side]];
+        var pool = CHATS.filter(function (c) { return c.stage === stage; });
+        var opVal = keep && keep.op !== undefined ? keep.op : (cur ? cur.op : op.value);
+        var ops = uniq(pool, 'op').map(function (c) { return { value: c.op, label: c.op }; }).sort(function (x, y) { return x.label.localeCompare(y.label, 'ru'); });
+        fill(op, ops, opVal, ops.length ? 'Выберите оператора' : 'Нет переписок этой роли');
+        var inOp = pool.filter(function (c) { return c.op === op.value; });
+        var batches = uniq(inOp, 'batch').map(function (c) {
+            var n = inOp.filter(function (x) { return x.batch === c.batch; }).length;
+            return { value: c.batch, label: c.batch_label + ' · ' + n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? 'переписка' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'переписки' : 'переписок')) };
+        });
+        var batchVal = keep && keep.batch !== undefined ? keep.batch : (cur ? cur.batch : batch.value);
+        if (batches.length === 1) batchVal = batches[0].value;
+        fill(batch, batches, batchVal, op.value ? 'Выберите загрузку' : 'Сначала оператор');
+        var inBatch = inOp.filter(function (c) { return c.batch === batch.value; });
+        var chats = inBatch.map(function (c) { return { value: c.id, label: c.client + (c.overall !== null ? ' · ' + c.overall.toFixed(1) : ' · без разбора') }; });
+        fill(chat, chats, pick[side], batch.value ? 'Выберите переписку' : 'Сначала загрузка');
+        pick[side] = parseInt(chat.value, 10) || null;
+        document.getElementById('cmp-' + side).value = pick[side] || '';
+    }
+    function render() {
+        form.querySelectorAll('.cmp-roles button').forEach(function (b) { b.setAttribute('aria-pressed', String(parseInt(b.dataset.stage, 10) === stage)); });
+        renderSide('a'); renderSide('b');
+    }
+    form.querySelectorAll('.cmp-roles button').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var next = parseInt(b.dataset.stage, 10);
+            if (next === stage) return;   // та же роль — выбранное не сбрасываем
+            stage = next; pick = { a: null, b: null }; hint.textContent = DEFAULT_HINT; hint.style.color = ''; render();
+        });
+    });
+    ['a', 'b'].forEach(function (side) {
+        var box = form.querySelector('[data-side="' + side + '"]');
+        box.querySelector('[data-level="op"]').addEventListener('change', function (e) { pick[side] = null; renderSide(side, { op: e.target.value, batch: '' }); });
+        box.querySelector('[data-level="batch"]').addEventListener('change', function (e) { pick[side] = null; renderSide(side, { batch: e.target.value }); });
+        box.querySelector('[data-level="chat"]').addEventListener('change', function (e) { pick[side] = parseInt(e.target.value, 10) || null; document.getElementById('cmp-' + side).value = pick[side] || ''; hint.textContent = DEFAULT_HINT; hint.style.color = ''; });
+    });
+    render();
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var problem = !pick.a || !pick.b ? 'Выберите обе переписки — А и Б.' : (pick.a === pick.b ? 'Выбрана одна и та же переписка — для сравнения нужны две разные.' : '');
+        if (problem) { hint.textContent = problem; hint.style.color = '#8A1F17'; return; }
+        var go = function () { form.submit(); };
+        if (!window.appConfirm) { go(); return; }
+        appConfirm('ИИ прочитает обе переписки и сравнит их. Это платный запрос. Если эту пару уже сравнивали, откроется готовый результат — бесплатно.',
+                   { title: 'Сравнить переписки?', ok: 'Сравнить', note: BUDGET }).then(function (yes) { if (yes) go(); });
+    });
+})();
+</script>
+{% endblock %}

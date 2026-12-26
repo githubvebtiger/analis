@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% import "_macros.html" as fmt %}
+
+{% block content %}
+<div class="py-8">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
+        <div>
+            <h1 class="page-title">Скрипты</h1>
+            <p class="page-lede">Тексты хуков и заготовок продажника, можно целыми библиотеками (Ф2, Ф3, Ф4). Значок «скрипт N%» в отчёте — какая часть текста оператора взята из заготовок почти дословно. Если оператор переносит в переписку почти дословно больше {{ threshold }}% скрипта или текст оператора больше чем на {{ threshold }}% состоит из скрипта — в отчёте это отмечается как минус: шлёт заготовки, а не пишет от себя. Значок в отчёте обновляется сразу, а пометка в разборе ИИ — после «Пересоздать».</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <a href="/admin/operators" class="btn-secondary">Операторы</a>
+            <a href="/admin" class="btn-secondary"><i data-lucide="arrow-left" class="w-4 h-4"></i><span>Админка</span></a>
+        </div>
+    </div>
+
+    {% if request.query_params.get('added') %}
+    <div class="alert alert-ok mb-4">Скрипт добавлен.</div>
+    {% elif request.query_params.get('deleted') %}
+    <div class="alert alert-ok mb-4">Скрипт удалён.</div>
+    {% elif request.query_params.get('error') == 'short' %}
+    <div class="alert alert-error mb-4">Скрипт не сохранён: текст слишком короткий. Вставьте скрипт целиком.</div>
+    {% endif %}
+
+    <div class="mb-8 bg-white border border-slate-200 rounded-2xl p-7">
+        <h2 class="font-semibold mb-4">Добавить скрипт</h2>
+        <form action="/admin/scripts" method="post" class="space-y-4">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="text" name="title" maxlength="120" aria-label="Название скрипта" placeholder="Название, например «Маркет-мейкеры, основной»"
+                   class="field">
+            <textarea name="text" rows="8" required aria-label="Текст скрипта" placeholder="Вставьте текст скрипта целиком"
+                      class="field"></textarea>
+            <button type="submit" class="btn-primary text-sm">Добавить</button>
+        </form>
+    </div>
+
+    <div class="space-y-4">
+        {% for sc in scripts %}
+        <details class="script-item bg-white border border-slate-200 rounded-2xl p-6">
+            <summary class="list-none cursor-pointer flex items-center justify-between gap-3 font-semibold"><span>{{ sc.title }} <span class="text-xs text-slate-500 font-normal">· {{ (sc.text.split() | length) }} {{ fmt.plural(sc.text.split() | length, 'слово', 'слова', 'слов') }} · {{ sc.created_at | dt }}</span></span><span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span></summary>
+            <div class="mt-4 text-sm text-slate-700 whitespace-pre-line">{{ sc.text }}</div>
+            <form action="/admin/scripts/{{ sc.id }}/delete" method="post" class="mt-4" data-confirm-title="Удалить скрипт «{{ sc.title }}»?" data-confirm-danger="1" data-confirm="Он перестанет учитываться в метриках «Скрипт».">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn-danger">Удалить скрипт</button>
+            </form>
+        </details>
+        {% else %}
+        <p class="text-sm text-slate-600">Скриптов пока нет — проверка не работает.</p>
+        {% endfor %}
+    </div>
+</div>
+<style>
+    /* Шеврон вместо системного треугольника — как у раскрывашек отчёта */
+    .script-item > summary::-webkit-details-marker { display: none; }
+    .script-item .chev { display: inline-flex; flex: none; color: var(--muted); transition: transform .15s ease; }
+    .script-item[open] .chev { transform: rotate(180deg); }
+</style>
+{% endblock %}

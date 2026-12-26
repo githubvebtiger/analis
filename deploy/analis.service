@@ -1,0 +1,32 @@
+# Копия боевого юнита: /etc/systemd/system/analis.service (gunicorn 127.0.0.1:8012)
+[Unit]
+Description=Analis — анализ PDF-экспортов чатов VK (FastAPI)
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/analis
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/root/analis/.env
+# gunicorn + uvicorn workers. Only restart via systemctl.
+ExecStart=/root/analis/venv/bin/gunicorn \
+  -k uvicorn.workers.UvicornWorker \
+  -w 2 \
+  --bind 127.0.0.1:8012 \
+  --timeout 120 \
+  --graceful-timeout 15 \
+  --access-logfile /root/analis/logs/access.log \
+  --error-logfile /root/analis/logs/error.log \
+  --log-level info \
+  --capture-output \
+  app.main:app
+
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=analis
+
+[Install]
+WantedBy=multi-user.target

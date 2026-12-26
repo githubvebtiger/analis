@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Продажники — Analis{% endblock %}
+{% block content %}
+{% import "_macros.html" as fmt %}
+{% include "_outcome_styles.html" %}
+<style>
+    .sl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    @media (max-width: 1100px) { .sl-grid { grid-template-columns: minmax(0, 1fr); } }
+    .sl-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px 18px; display: flex; flex-direction: column; }
+    .sl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .sl-name { font-size: 20px; font-weight: 700; color: var(--ink); text-decoration: none; }
+    .sl-name:hover { color: var(--primary); text-decoration: underline; }
+    .sl-meta { font-size: 15px; color: var(--muted); margin-top: 2px; }
+    .sl-pill { display: inline-block; padding: 3px 10px; border-radius: 9999px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+    .sl-pill.win { background: var(--win-bg); color: var(--win-ink); } .sl-pill.lose { background: var(--lose-bg); color: var(--lose-ink); }
+    .sl-pill.muted { background: #EFEDE7; color: #3F434B; }
+    /* Цифры последней загрузки — строками: подпись · число · изменение к «до этого»; так всё в одну строку и столбцы ровные */
+    .sl-kpis { width: 100%; border-collapse: collapse; margin: 16px 0 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .sl-kpis tr + tr > * { border-top: 1px solid #EFEDE7; }
+    .sl-kpis th { width: 1%; padding: 7px 16px 7px 0; text-align: left; font-size: 15px; font-weight: 400; color: var(--muted); white-space: nowrap; cursor: help; }
+    .sl-kpis td { padding: 7px 0; white-space: nowrap; }
+    .sl-kpis td.v { width: 1%; padding-right: 18px; font-size: 17px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .sl-kpis td.v small { font-size: 13px; font-weight: 500; color: var(--muted); }
+    .sl-sec { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 18px 0 8px; }
+    .sl-sec h3 { font-size: 14px; font-weight: 600; color: var(--muted); margin: 0; }
+    .sl-tally { display: flex; gap: 6px; }
+    .sl-sec-note { font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .sl-noerr { font-size: 15px; color: var(--muted); margin: 0; }
+    .sl-foot { margin-top: auto; padding-top: 16px; display: flex; align-items: center; gap: 12px; }
+    .sl-foot > a { margin-left: auto; }
+    .sl-tally { align-items: center; cursor: help; }
+    .sl-was { font-size: 14px; font-weight: 600; cursor: help; }
+    .sl-was-v { font-weight: 400; color: var(--muted); }
+    .sl-few { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+    .sl-team { font-size: 14px; color: var(--muted); cursor: help; }
+    .sl-was.win { color: var(--win-ink); } .sl-was.lose { color: var(--lose-ink); }
+    .sl-was.muted { color: var(--muted); font-weight: 400; }
+    .sl-items { list-style: none; margin: 0; padding: 0; }
+    .sl-it a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 8px; margin: 0 -8px; border-radius: 10px; text-decoration: none; color: #33373F; }
+    .sl-it a:hover { background: #F4F3EF; }
+    .sl-it .t { font-size: 15px; line-height: 1.35; }
+    .sl-pill.maybe { background: transparent; box-shadow: inset 0 0 0 1px #CFCBC2; color: #4A4F59; }
+</style>
+<div class="py-8">
+    {% set tab = 'sellers' %}{% include "_sellers_tabs.html" %}
+    <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between mb-6">
+        <div class="min-w-0 max-w-3xl">
+            <h1 class="page-title">Продажники</h1>
+            <p class="page-lede">База каждого продажника пополняется с каждой загрузкой: видно, что исправилось, что повторяется и что стало хуже.</p>
+        </div>
+        {% if sees_all and need_n %}
+        <form method="post" action="/sellers/backfill" class="lg:shrink-0" data-confirm-title="Собрать базу?" data-confirm-ok="Запустить"
+              data-confirm="Разметить {{ need_n }} {{ fmt.plural(need_n, 'переписку', 'переписки', 'переписок') }} из {{ need_batches }} {{ fmt.plural(need_batches, 'загрузки', 'загрузок', 'загрузок') }} по базе продажника. После разметки ИИ сам напишет вывод по каждой загрузке. Это платно: около {{ cost | string | replace('.', ',') }} $ за разметку и выводы.{% if budget_note %}&#10;&#10;{{ budget_note }}{% endif %}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn-primary"><i data-lucide="layers" class="w-4 h-4"></i><span>Собрать базу по старым перепискам</span></button>
+        </form>
+        {% endif %}
+    </div>
+    {% if bf_note %}<div class="cmp-note mb-4">{{ bf_note }}</div>{% endif %}
+    {% if sellers %}
+    <div class="sl-grid">
+    {% for s in sellers %}{% set tops = s.get('tops') or ([s.top] if s.top else []) %}{% set tally = s.get('tally') %}{% set f4 = s.get('f4') %}{% set rem = s.get('rem') %}{% set chance = s.get('chance') %}{% set nl = s.get('n_last') or 0 %}
+        <article class="sl-card">
+            <div class="sl-head">
+                <div class="min-w-0">
+                    <a class="sl-name" href="/sellers/{{ s.operator_id }}">{{ s.name }}</a>
+                    <div class="sl-meta">{{ s.uploads }} {{ fmt.plural(s.uploads, 'загрузка', 'загрузки', 'загрузок') }} · {{ s.chats }} {{ fmt.plural(s.chats, 'переписка', 'переписки', 'переписок') }} · последняя {{ fmt.dt(s.last_at) }}</div>
+                </div>
+                <div class="shrink-0">
+                    {#- без текста и без сообщений продажника размечать нечего — они ни в «не размечено», ни в «устарело» -#}
+                    {%- set t = s.tagging -%}
+                    {%- if t.running %}<span class="sl-pill muted">размечается: {{ t.running }}</span>
+                    {%- elif t.none or t.stale_text %}<span class="sl-pill muted">не размечено: {{ t.none + t.stale_text }}</span>
+                    {%- elif t.error or t.interrupted %}<span class="sl-pill lose">ошибки разметки: {{ t.error + t.interrupted }}</span>
+                    {%- elif t.analysis_newer %}<span class="sl-pill muted" title="Разбор пересоздан после разметки — пункты стоит разметить заново">разметка устарела: {{ t.analysis_newer }}</span>
+                    {%- elif not t.done %}<span class="sl-pill muted">размечать нечего</span>{% endif -%}
+                </div>
+            </div>
+            {#- Те же точки отсчёта, что на странице продажника: «недавно» (две последние загрузки, маленькие — три) против «до этого»
+                (столько же перед ними), цвет — только когда изменение не случайно (services/seller_base.near_block) -#}
+            {% set N = s.get('near') %}
+            {#- ни по одной цифре сказать нечего — «переписок мало» один раз под таблицей, а не в каждой строке -#}
+            {% set codes = [] %}{% if N and N.before and nl %}{% for k in ('overall', 'chance', 'f4', 'rem') %}{% set c = N.cmp[k] %}{% if c and c.verdict and c.before is not none and c.now is not none %}{% set _ = codes.append(c.verdict.code) %}{% endif %}{% endfor %}{% endif %}
+            {% set few_once = codes | select('equalto', 'few') | list | length > 1 and not codes | reject('in', ['few', 'scale']) | list %}
+            {% macro was(c, unit='') -%}
+                {%- if N and N.before and c and c.verdict and c.before is not none and c.now is not none and nl -%}
+                    {%- set v = c.verdict -%}{%- set moved = v.code in ('better', 'worse', 'maybe_better', 'maybe_worse') -%}
+                    {%- set tip = ((v.code == 'scale') and ('Шкала оценок поменялась — с прошлыми загрузками (' ~ N.before.span ~ ') сравнивать нельзя')) or
+                        (('Недавно (' ~ N.recent.span ~ '): ' ~ c.now ~ unit ~ ' · до этого (' ~ N.before.span ~ '): ' ~ c.before ~ unit) ~
+                         (v.code in ('maybe_better', 'maybe_worse') and '. Разница есть, но переписок пока мало для твёрдого вывода' or
+                          v.code == 'same' and '. Разница не больше той, что бывает случайно' or
+                          v.code == 'few' and '. Переписок пока мало, чтобы сравнивать' or '')) -%}
+                    <span class="sl-was {{ v.tone }}" title="{{ tip }}">
+                    {%- if moved %}{{ v.label }}{% elif v.code == 'same' %}без&nbsp;изменений{% elif v.code == 'scale' %}другая шкала{% elif not few_once %}переписок&nbsp;мало{% endif %}
+                    {%- if v.code != 'scale' %}<span class="sl-was-v">{% if not (few_once and v.code == 'few') %} · {% endif %}до&nbsp;этого {{ c.before }}{{ unit }}</span>{% endif %}</span>
+                {%- endif -%}
+            {%- endmacro %}
+            {#- третий столбец: изменение к «до этого»; при одной загрузке сравнивать не с чем — команда -#}
+            {% set TMc = s.get('team') %}
+            {% macro row(label, tip, val, small, cmp, unit='', tv=none) -%}
+                <tr><th title="{{ tip }}">{{ label }}</th><td class="v">{% if val is not none %}{{ val }}<small>{{ small }}</small>{% else %}—{% endif %}</td><td>
+                {%- if N and N.before %}{{ was(cmp, unit) }}
+                {%- elif TMc and tv is not none %}<span class="sl-team" title="Остальные продажники вместе ({{ TMc.n_ops }}), у каждого — последние загрузки">команда {{ tv }}{{ unit }}</span>{% endif %}</td></tr>
+            {%- endmacro %}
+            <table class="sl-kpis"><tbody>
+                {{ row('Средняя оценка ИИ', 'Средняя оценка ИИ по последней загрузке: ИИ ставит каждой переписке оценку от 0 до 10 — насколько хорошо продажник вёл разговор', s.overall, ' из 10', N.cmp.overall if N else none, '', TMc.overall if TMc else none) }}
+                {{ row('Готовность купить', 'Готовность клиента купить, среднее по последней загрузке: ИИ по каждой переписке оценивает от 0 до 10, насколько клиент близок к тому, чтобы самому захотеть купить', chance, ' из 10', N.cmp.chance if N else none, '', TMc.chance if TMc else none) }}
+                {{ row('Дошли до Ф4', 'Доля переписок последней загрузки, где разговор дошёл до Ф4 · желание купить — фазы, на которой у клиента должно появиться собственное желание купить. Считаются и те, где на ней не получилось', f4, '%', N.cmp.f4 if N else none, '%', TMc.f4 if TMc else none) }}
+                {{ row('Частые напоминания', 'Доля переписок последней загрузки, где продажник напоминал о себе слишком часто: клиент не отвечал, а он два раза подряд и больше писал раньше нормы. Норма: первое напоминание — через сутки, каждое следующее — ещё через 2 дня. Одно раннее — не ошибка. Считаются переписки, где видно время сообщений', rem, '%', N.cmp.rem if N else none, '%', TMc.rem if TMc else none) }}
+            </tbody></table>
+            {% if few_once %}<p class="sl-few">Переписок пока мало, чтобы уверенно сказать, стало лучше или хуже.</p>{% endif %}
+            {% set focus = s.get('focus') or [] %}
+            {% macro fr(w) -%}{% if w and w.applicable %}в <b>{{ w.yes }}</b> из {{ w.applicable }}{% else %}повода не было{% endif %}{%- endmacro %}
+            {% macro sp(w) -%}{{ 'загрузка ' ~ w.first if w.first == w.last else 'загрузки ' ~ w.first ~ '–' ~ w.last }}{%- endmacro %}
+            {#- Один формат для всех: «слово · сколько из скольких». С двух загрузок слово — что изменилось,
+                при одной загрузке сравнивать не с чем, и слово — как часто ошибка была -#}
+            {% macro pill(tone, word, w) -%}<span class="sl-pill {{ tone }}">{{ word }}{% if w and w.applicable %} · {{ w.yes }}&nbsp;из&nbsp;{{ w.applicable }}{% endif %}</span>{%- endmacro %}
+            <div class="sl-sec"><h3>Главное по пунктам</h3>
+                {%- if not focus %}<span class="sl-sec-note">{{ 'одна загрузка — сравнивать пока не с чем' if s.uploads == 1 else 'изменений нет — показано, как часто ошибки' }}</span>{% endif %}</div>
+            {% if focus %}
+            <ul class="sl-items">{% for f in focus %}{% set st = f.status %}
+                {#- у критичной ошибки слово и цифры — поштучно за «недавно», сравнение долей «в начале → недавно» сюда не ставим -#}
+                {%- set tip = (('В начале: ' ~ fr(f.start) ~ ' (' ~ sp(f.start) ~ ') → недавно: ' ~ fr(f.share) ~ ' (' ~ sp(f.share) ~ ')') | striptags) if f.start and st.code != 'critical' else '' -%}
+                {%- set tip = [('Ошибка' if f.kind == 'error' else 'Сильная сторона') ~ ' · ' ~ st.label, tip, st.hint or ''] | select | join('. ') %}
+                <li class="sl-it"><a href="/sellers/{{ s.operator_id }}#row-{{ f.code }}" title="{{ tip }}">
+                    <span class="t">{{ f.title }}</span>
+                    {{ pill(st.tone ~ (' maybe' if st.code in ('maybe_better', 'maybe_worse') else ''), f.word, f.share) }}</a></li>{% endfor %}
+            </ul>
+            {% elif tops %}
+            <ul class="sl-items">{% for e in tops %}
+                <li class="sl-it"><a href="/sellers/{{ s.operator_id }}#row-{{ e.code }}" title="Ошибка{{ ', критичная' if e.word == 'Критично' }} · была в {{ e.yes }} из {{ e.applicable }} {{ fmt.plural(e.applicable, 'переписки', 'переписок', 'переписок') }}{% if s.get('last_label') %} ({{ s.get('last_label') }}){% endif %}">
+                    <span class="t">{{ e.title }}</span>
+                    {{ pill('lose', e.word, e) }}</a></li>{% endfor %}
+            </ul>
+            {% else %}<p class="sl-noerr">Частых ошибок нет — или переписок для вывода пока мало.</p>
+            {% endif %}
+            <div class="sl-foot">
+                {% if tally and (tally.win or tally.lose) %}<div class="sl-tally" title="Все пункты базы, не только показанные выше. Стало лучше: исправлено, исправляется, держится, появилось, стало лучше, а также «похоже, лучше» и «похоже, исправляется». Требуют внимания: критичные ошибки (каждый случай), откат, повторяется, новая ошибка, стало хуже, просело, пропало, а также «похоже, хуже».">
+                    {%- if tally.win %}<span class="sl-pill win">стало лучше: {{ tally.win }}</span>{% endif %}
+                    {%- if tally.lose %}<span class="sl-pill lose">требуют внимания: {{ tally.lose }}</span>{% endif %}</div>{% endif %}
+                <a href="/sellers/{{ s.operator_id }}" class="btn-secondary text-xs py-1.5"><span>Открыть базу</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a></div>
+        </article>
+    {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-ic"><i data-lucide="users" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">Пока нет загрузок продажников</div>
+        <div class="text-sm text-slate-600">База появится, когда будут разобраны переписки этапа «Продажник».</div>
+    </div>
+    {% endif %}
+</div>
+{# Подтверждение data-confirm — общий обработчик в base.html; своих скриптов не добавлять, иначе спросит дважды #}
+{% endblock %}

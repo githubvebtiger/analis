@@ -1,0 +1,1405 @@
+{% extends "base.html" %}
+
+{% block title %}{% if operator_name %}{{ operator_name }} · {{ stage_label }} — Analis{% else %}Анализ — Analis{% endif %}{% endblock %}
+
+{% block content %}
+{% import "_macros.html" as fmt %}
+{# Иконка «как считается» с всплывающей подсказкой и ссылкой в методичку #}
+{% macro info_tip(body) %}
+<span class="info-tip relative inline-flex items-center align-middle">
+    <button type="button" class="info-btn" aria-label="Как считается">
+        <i data-lucide="info" class="w-3.5 h-3.5"></i>
+    </button>
+    <span class="info-pop" role="tooltip">
+        <span class="info-pop-head">Как считается</span>
+        <span class="info-pop-body">{{ body | safe }}</span>
+    </span>
+</span>
+{% endmacro %}
+
+<style>
+    /* Знак-подсказка: круглый бейдж, заметнее серой иконки */
+    .info-btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 1.15rem; height: 1.15rem; border-radius: 9999px; line-height: 1;
+        background: #EEF1FC; color: var(--primary); border: 1px solid #C9D3F5;
+        cursor: pointer;
+        transition: background .15s, color .15s, transform .15s;
+    }
+    .info-btn:hover { background: var(--primary); color: #fff; transform: translateY(-1px); }
+    .info-tip.open .info-btn { background: var(--primary); color: #fff; }
+
+    /* Всплывающее окно */
+    .info-pop {
+        position: absolute; left: 0; top: 2.05rem; z-index: 40;
+        width: 23rem; max-width: 88vw; padding: 0.9rem 1rem;
+        font-size: 0.875rem; line-height: 1.55; font-weight: 400; color: #334155;
+        background: #fff; border-radius: 0.9rem;
+        box-shadow: var(--shadow-pop); white-space: normal; text-align: left;
+        opacity: 0; visibility: hidden; transform: translateY(-6px);
+        transition: opacity .16s ease, transform .16s ease, visibility .16s;
+        pointer-events: none;
+    }
+    .info-tip:hover .info-pop, .info-tip.open .info-pop {
+        opacity: 1; visibility: visible; transform: translateY(0); pointer-events: auto;
+    }
+    /* Стрелка-указатель к знаку */
+    .info-pop::before {
+        content: ""; position: absolute; top: -6px; left: 13px;
+        width: 11px; height: 11px; background: #fff;
+        transform: rotate(45deg);
+    }
+    .info-pop-head {
+        display: block; font-size: 0.75rem; letter-spacing: .09em; text-transform: uppercase;
+        color: var(--muted); font-weight: 700; margin-bottom: 0.45rem;
+    }
+    .info-pop b { color: #0f172a; }
+    .info-pop .warn { color: #b45309; display: inline-block; margin-top: .2rem; }
+    .info-pop .pop-link {
+        display: inline-flex; align-items: center; gap: .3rem; margin-top: 0.65rem;
+        color: #2563eb; font-weight: 600;
+    }
+    .info-pop .pop-link:hover { text-decoration: underline; }
+    @media print { .info-tip { display: none !important; } }
+    /* Окно хода пересоздания отчёта: не закрывается, пока ИИ работает, закрывается само */
+    .ai-prog { width: min(460px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 16px;
+        background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop); }
+    .ai-prog::backdrop { background: rgba(23,25,30,.45); }
+    .ai-prog:focus, .ai-prog:focus-visible { outline: none; }   /* фокус на самом окне (кнопок в нём нет) — без чёрной рамки */
+    .ai-prog-body { padding: 22px 22px 18px; }
+    .ai-prog-title { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 650; line-height: 1.35; margin: 0 0 4px; letter-spacing: -0.01em; }
+    .ai-prog-sub { font-size: 14px; color: var(--muted); line-height: 1.5; display: flex; justify-content: space-between; gap: 12px; }
+    .ai-prog-sub span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ai-prog-bar { height: 6px; border-radius: 999px; background: #EEF1FB; margin: 14px 0 12px; overflow: hidden; }
+    .ai-prog-bar > i { display: block; height: 100%; width: 0; background: var(--primary); border-radius: 999px; transition: width .4s ease; }
+    @media (prefers-reduced-motion: reduce) { .ai-prog-bar > i { transition: none; } }
+    .ai-prog-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+    .ai-prog-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; border-top: 1px solid var(--line); }
+    .ai-prog-list li:first-child { border-top: 0; }
+    .ai-prog-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ai-prog-list .st { font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .ai-prog-list li.is-running .st { color: var(--primary); }
+    .ai-prog-list li.is-error .st { color: var(--danger); }
+    .ai-prog-mark { flex: none; width: 16px; height: 16px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+        font-size: 11px; font-weight: 700; line-height: 1; }
+    .ai-prog-list li.is-done .ai-prog-mark { background: #E3F4EA; color: #1B7A47; }
+    .ai-prog-list li.is-error .ai-prog-mark { background: #FCE7E5; color: var(--danger); }
+    .ai-prog-list li.is-queued .ai-prog-mark { border: 1.5px solid #C9CCD3; }
+    .ai-prog-list li.is-group { font-weight: 600; }
+    .ai-prog-note { margin-top: 12px; padding: 8px 10px; border-radius: 10px; background: #FBFAF7; color: var(--muted); font-size: 13px; line-height: 1.45; }
+    .ai-spinner { width: 16px; height: 16px; border-radius: 9999px; flex: none; display: inline-block;
+        border: 2.5px solid #C9D3F5; border-top-color: var(--primary); animation: ai-spin .8s linear infinite; }
+    @keyframes ai-spin { to { transform: rotate(360deg); } }
+    .ai-report { font-size: 15px; line-height: 1.6; color: #334155; }
+    .ai-report h1, .ai-report h2 { font-size: 1.1rem; font-weight: 700; color: #0f172a; margin: .2rem 0 .5rem; }
+    .ai-report h3 { font-size: 1rem; font-weight: 700; color: var(--ink); margin: .9rem 0 .35rem; }
+    .ai-report p { margin: .5rem 0; }
+    .ai-report ul { list-style: disc; padding-left: 1.3rem; margin: .5rem 0; }
+    .ai-report ol { list-style: decimal; padding-left: 1.3rem; margin: .5rem 0; }
+    .ai-report li { margin: .25rem 0; }
+    .ai-report strong { color: #0f172a; }
+    .ai-report table { width: 100%; border-collapse: collapse; margin: .7rem 0; font-size: 14px; display: block; overflow-x: auto; }
+    .ai-report th, .ai-report td { border: 1px solid #ECEAE4; padding: .45rem .6rem; text-align: left; vertical-align: top; }
+    .ai-report th { background: #F7F6F2; font-weight: 600; white-space: nowrap; }
+
+    /* Страница отчёта (макет A+) */
+    /* Ширина — как у остальных страниц (контейнер main в base.html), без своего ограничения */
+    .rp { margin: 0 auto; padding: 28px 0 64px; color: var(--ink); }
+    .rp-table .n { font-variant-numeric: tabular-nums; }
+    .rp-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+    .rp-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .rp-title h1 { margin: 0; font-size: 36px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
+    .rp-stage { font-size: 14px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: #E6EBFB; color: var(--primary); }
+    .rp-stage.s1 { background: #FBEFD9; color: #6B3F00; }
+    .rp-stage-alt { font-size: 14px; color: var(--muted); text-decoration: none; padding: 5px 8px; border-radius: 999px; }
+    .rp-stage-alt:hover { color: var(--ink); background: #EFEDE7; }
+    .rp-sub { margin-top: 6px; font-size: 15px; color: var(--muted); }
+    .rp-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn-ghost { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; padding: .6rem .75rem; font-size: .875rem; font-weight: 500; line-height: 1; color: #4A4F59; background: transparent; border: 0; border-radius: 10px; cursor: pointer; transition: background .12s ease, color .12s ease, transform .12s ease; }
+    .btn-ghost:hover { background: #EFEDE7; color: var(--ink); }
+    .btn-ghost:active { transform: scale(.96); }
+    .rp-busy-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--primary); padding: 0 8px; }
+    .rp-notice { margin-top: 14px; padding: 10px 16px; background: #FBEFD9; color: #6B3F00; border-radius: 12px; font-size: 14px; display: flex; gap: 8px; }
+
+    .rp-nav { position: sticky; top: 64px; z-index: 30; background: #F5F4F0; border-bottom: 1px solid var(--line); margin: 20px 0 24px;
+             /* фон непрозрачный и во всю ширину окна: текст под панелью не просвечивает и не торчит по бокам */
+             box-shadow: 0 0 0 100vmax #F5F4F0; clip-path: inset(0 -100vmax); }
+    .rp-nav nav { display: flex; gap: 4px; overflow-x: auto; font-size: 15px; font-weight: 500; }
+    .rp-nav a { color: #4A4F59; text-decoration: none; padding: 14px 12px; border-bottom: 2px solid transparent; white-space: nowrap; }
+    .rp-nav a:hover { color: var(--ink); }
+    .rp-nav a.on { color: var(--ink); border-bottom-color: var(--ink); }
+    .rp section { scroll-margin-top: 130px; }
+    .rp-stack-main { display: flex; flex-direction: column; gap: 28px; }
+
+    .rp-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
+    .rp-eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+    .rp-h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; }
+    .rp-h2-lg { margin: 0; font-size: 22px; font-weight: 700; }
+    .rp-h3 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+    .rp-muted { font-size: 14px; color: var(--muted); }
+    .rp-text { margin: 8px 0 0; font-size: 15px; line-height: 1.55; color: #33373F; }
+    .rp-list { margin: 0; padding-left: 20px; list-style: disc; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.5; color: #33373F; }
+    .rp-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 32px; }
+    .rp-block { margin-top: 28px; padding-top: 24px; border-top: 1px solid #ECEAE4; }
+    .rp-block-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .rp-block-head .rp-h2 { margin: 0; }
+    .rp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; font-size: 13px; color: var(--muted); }
+    .rp-link { font: inherit; font-size: 14px; color: var(--primary); background: none; border: 0; padding: 0; cursor: pointer; }
+    .rp-link:hover { text-decoration: underline; }
+    .rp-busy { display: flex; align-items: center; gap: 12px; color: var(--primary); background: #EEF1FC; border-radius: 12px; padding: 12px 16px; font-size: 14px; font-weight: 500; }
+    .rp-refresh { margin-bottom: 12px; }
+    .rp-error { font-size: 14px; color: #8A1F17; background: #FCE7E5; border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; }
+
+    .rp-itog-top { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+    .rp-lede { margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: #4A4F59; max-width: 70ch; }
+    .rp-verdict.rp-verdict-sm { font-size: 21px; line-height: 1.42; }
+    .rp-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .rp-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: #EFEDE7; color: #33373F; }
+    .rp-tag.warn { background: #FBEFD9; color: #6B3F00; }
+    /* Шкала фаз продажника: Ф2 ✓ › Ф3 ◐ › Ф4 – и подпись словами */
+    .rp-ptrack { display: inline-flex; align-items: center; gap: 10px; padding: 4px 12px 4px 4px; border-radius: 999px; background: #EFEDE7; font-size: 14px; color: #33373F; }
+    .rp-ptrack.warn { background: #FBEFD9; color: #6B3F00; }
+    .rp-ptrack-steps { display: inline-flex; align-items: center; gap: 3px; }
+    .rp-ptrack-sep { font-style: normal; color: #8A8F98; font-size: 13px; }
+    .rp-pstep { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; line-height: 1.2; }
+    .rp-pstep b { font-weight: 700; }
+    .rp-pstep.s-achieved { background: #1D7A5F; color: #fff; }
+    .rp-pstep.s-partial { background: #F4C46A; color: #5C3600; }
+    .rp-pstep.s-failed { background: #C8372D; color: #fff; }
+    .rp-pstep.s-not_reached { background: #fff; color: #6B7079; box-shadow: inset 0 0 0 1px #DAD7CF; }
+    .rp-ptrack-txt { font-weight: 600; }
+    .rp-kpis.rp-kpis-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rp-vparts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; margin-top: 28px; }
+    .rp-vparts .rp-ph-note:not(.ok):not(.bad) { background: #F7F6F2; }
+    .rp-vparts ul { margin: 8px 0 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 6px; }
+    .rp-vparts .rp-ph-note-h { display: flex; align-items: center; gap: 6px; }
+    .rp-reserve { display: flex; gap: 14px; align-items: flex-start; margin-top: 14px; padding: 16px 18px; border-radius: 12px; background: #EEF1FC; }
+    .rp-reserve-ico { flex: none; width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: #fff; color: var(--primary); }
+    .rp-reserve-h { font-size: 13px; font-weight: 700; letter-spacing: .02em; color: var(--primary-700); }
+    .rp-reserve p { margin: 4px 0 0; font-size: 16px; line-height: 1.55; color: var(--ink); }
+    .rp-verdict { margin: 10px 0 0; font-size: 24px; line-height: 1.38; font-weight: 500; letter-spacing: -0.005em; text-wrap: pretty; }
+    .rp-verdict-more { margin: 14px 0 0; font-size: 16px; line-height: 1.6; color: #33373F; max-width: 62ch; }
+    .rp-to-full { display: inline-block; margin-top: 10px; font-size: 15px; font-weight: 600; color: #1d4ed8; }
+    .rp-to-full:hover { text-decoration: underline; }
+    #rp-fulltext { scroll-margin-top: 90px; }
+    .rp-verdict-more.ai-report ul { list-style: none; padding-left: 0; margin: .6rem 0; display: flex; flex-direction: column; gap: 8px; }
+    .rp-verdict-more.ai-report li { position: relative; padding-left: 18px; margin: 0; }
+    .rp-verdict-more.ai-report li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: #C9C5BB; }
+    .ph-tag { display: inline-block; font-size: .82em; font-weight: 700; line-height: 1.25; padding: 1px 6px; border-radius: 6px; background: #EEF1FC; color: var(--primary); white-space: nowrap; }
+    .rp-itog-side { display: flex; flex-direction: column; gap: 26px; }
+    .rp-verdict-more.ai-report p:first-child { margin-top: 0; }
+    .rp-verdict-more.ai-report ol { list-style: decimal; padding-left: 1.3rem; margin: .5rem 0; }
+    .rp-person { background: #F7F6F2; border-radius: 12px; padding: 14px 18px 16px; }
+    .rp-person-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .rp-person .rp-tag { background: #fff; font-size: 13px; padding: 4px 10px; box-shadow: inset 0 0 0 1px #E6E3DC; }
+    .rp-person p { margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: #33373F; text-wrap: pretty; }
+    .rp-intro { background: #F7F6F2; border-radius: 12px; padding: 16px 18px; }
+    .rp-intro p { margin: 6px 0 0; font-size: 15px; line-height: 1.6; color: #33373F; }
+    .rp-intro-wide { margin-top: 24px; }
+    .rp-intro-wide p { max-width: 75ch; }
+    .rp-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .rp-kpi { border-top: 2px solid var(--ink); padding-top: 10px; }
+    .rp-kpi-num { font-size: 40px; font-weight: 700; line-height: 1.05; }
+    .rp-kpi-num span { font-size: 20px; color: var(--muted); font-weight: 500; }
+    .rp-kpi-label { font-size: 14px; color: #4A4F59; margin-top: 6px; line-height: 1.35; }
+    .rp-kpi.warn { border-top-color: #B42318; }
+    .rp-kpi.warn .rp-kpi-num { color: #B42318; }
+
+    .st-achieved { background: #1D7A5F; } .st-partial { background: #E3A33B; } .st-failed { background: #C8372D; }
+    .rp-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: #4A4F59; }
+    .rp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .rp-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .rp-funnel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 28px; }
+    .rp-funnel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-weight: 600; font-size: 15px; }
+    .rp-funnel-num { font-size: 26px; font-weight: 700; white-space: nowrap; }
+    .rp-funnel-num span { font-size: 15px; color: var(--muted); font-weight: 500; }
+    .rp-funnel-num.warn { color: #B42318; }
+    .rp-bar { display: flex; height: 10px; border-radius: 999px; background: #EEEDEA; overflow: hidden; margin-top: 8px; }
+    .rp-bar span { height: 100%; }
+    .rp-funnel-note { margin: 10px 0 0; font-size: 14px; line-height: 1.5; color: #33373F; }
+    .rp-funnel-note b { margin-right: 2px; }
+    .rp-funnel-note.ok b { color: #1D7A5F; } .rp-funnel-note.bad b { color: #C8372D; }
+    .rp-ph-tab { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; background: #fff; }
+    .rp-ph-tab:hover { border-color: #C9C5BB; }
+    .rp-ph-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .rp-ph-tab.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: #FAF9F6; }
+    .rp-ph-tabs { gap: 14px; }
+    .rp-ph-hint { margin-top: 8px; font-size: 13px; color: var(--muted); }
+    .rp-ph-tab.on .rp-ph-hint { color: var(--ink); font-weight: 600; }
+    .rp-ph-panel { margin-top: 18px; }
+    .rp-ph-panel.hidden { display: none; }
+    .rp-ph-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 14px; }
+    .rp-ph-note { border-radius: 12px; padding: 14px 16px; font-size: 15px; line-height: 1.6; color: #33373F; }
+    .rp-ph-note p { margin: 4px 0 0; }
+    .rp-ph-note.ok { background: #EEF6F2; } .rp-ph-note.bad { background: #FBF0EE; }
+    .rp-ph-note-h { font-size: 13px; font-weight: 700; letter-spacing: .02em; }
+    .rp-ph-note.ok .rp-ph-note-h { color: #0F4F3C; } .rp-ph-note.bad .rp-ph-note-h { color: #8A1F17; }
+    .rp-print-title { display: none; font-weight: 700; font-size: 16px; margin: 0 0 8px; }
+    .rp-main-chip { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #17191E; color: #fff; vertical-align: 2px; margin-left: 4px; white-space: nowrap; display: inline-block; }
+
+    .rp-tips { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
+    .rp-tip { border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.5; }
+    .rp-tip-title { font-weight: 600; font-size: 15px; line-height: 1.4; }
+    .rp-tip-desc { color: #4A4F59; }
+    .rp-tip-ex { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 4px; }
+    .rp-tip-client, .rp-tip-was, .rp-tip-better { padding: 9px 12px; color: var(--ink); }
+    .rp-tip-client { background: #FBEFD9; }
+    .rp-tip-was + .rp-tip-better { border-top: 1px solid #CFE6DA; }
+    .rp-tip-client + .rp-tip-was { border-top: 1px solid #F1E2C4; }
+    .rp-tip-was + .rp-tip-client.reply { border-top: 1px solid #F1E2C4; }
+    .rp-tip-client.reply + .rp-tip-better { border-top: 1px solid #CFE6DA; }
+    .rp-tip-better { background: #E3F2EC; color: #0F4F3C; }
+    .rp-tip-client b, .rp-tip-was b, .rp-tip-better b { display: block; font-size: 12px; font-weight: 600; letter-spacing: .02em; margin-bottom: 2px; }
+    .rp-tip-was b { color: #4A4F59; }
+    .rp-tip-how { display: block; color: #3C6B5A; font-size: 13px; margin-bottom: 4px; }
+    .rp-tip-how.solo { font-size: 14px; color: #0F4F3C; margin-bottom: 0; }
+    /* Широкий совет (одна карточка на всю ширину) — «написал» и «лучше» рядом, как в разборе */
+    .rp-tip { container-type: inline-size; }
+    @container (min-width: 720px) {
+        .rp-tip-ex { display: grid; grid-template-columns: 1fr 1fr; }
+        .rp-tip-ex > .rp-tip-client { grid-column: 1 / -1; }
+        .rp-tip-ex > .rp-tip-was + .rp-tip-better { border-top: 0; border-left: 1px solid #CFE6DA; }
+        .rp-tip-ex > .rp-tip-client + .rp-tip-was { border-top: 0; }
+        .rp-tip-ex > :only-child, .rp-tip-ex > .rp-tip-client + .rp-tip-better, .rp-tip-ex > .rp-tip-was:last-child { grid-column: 1 / -1; }
+        /* оператор → реакция собеседника слева столбиком, «лучше» справа на обе строки */
+        .rp-tip-ex.op-first > .rp-tip-was { grid-column: 1; grid-row: 1; }
+        .rp-tip-ex.op-first > .rp-tip-client.reply { grid-column: 1; grid-row: 2; }
+        .rp-tip-ex.op-first > .rp-tip-better { grid-column: 2; grid-row: 1 / span 2; border-top: 0; border-left: 1px solid #CFE6DA; }
+        .rp-tip-ex.op-first:not(:has(.rp-tip-better)) > * { grid-column: 1 / -1; }
+    }
+    .rp-full summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; cursor: pointer; list-style: none; min-height: 44px; }
+    .rp-full summary::-webkit-details-marker { display: none; }
+    .rp-full summary .rp-h2 { margin: 0; }
+    .rp-full summary .chev { transition: transform .15s ease; display: inline-flex; }
+    .rp-full[open] summary .chev { transform: rotate(180deg); }
+    .digest-menu summary::-webkit-details-marker { display: none; }
+    .digest-menu .chev { display: inline-flex; transition: transform .15s ease; }
+    .digest-menu[open] .chev { transform: rotate(180deg); }
+    .rp-full-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); background: #fff; border: 1px solid #D9D6CE; border-radius: 999px; padding: 6px 12px; }
+    .rp-full summary:hover .rp-full-btn { border-color: #C9C5BB; background: #FAF9F6; }
+    .rp-full summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 8px; }
+    .rp-full .when-open, .rp-full[open] .when-closed { display: none; }
+    .rp-crit-details { border: 1px solid #ECEAE4; border-radius: 12px; padding: 6px 16px; }
+    .rp-crit-details[open] { padding-bottom: 16px; }
+    .rp-crit-chips { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; color: #4A4F59; margin-right: auto; }
+    .rp-crit-chips b { color: var(--ink); font-weight: 700; margin-left: 2px; }
+    .rp-full[open] .when-open { display: inline; }
+    .rp-full-sub { flex-basis: 100%; }
+    .rp-full .ai-report { margin-top: 12px; }
+
+    .rp-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+    .rp-table-wrap { background: #fff; border: 1px solid var(--line); border-radius: 16px; overflow-x: auto; }
+    .rp-table { min-width: 900px; }
+    .rp-tr { display: grid; grid-template-columns: var(--cols); gap: 12px; padding: 14px 20px; align-items: center; border-bottom: 1px solid #F0EEE9; font-size: 15px; }
+    .rp-tr:last-child { border-bottom: 0; }
+    .rp-th { font-size: 13px; font-weight: 600; color: var(--muted); padding-top: 12px; padding-bottom: 12px; border-bottom-color: #ECEAE4; }
+    button.rp-tr { all: unset; box-sizing: border-box; display: grid; grid-template-columns: var(--cols); gap: 12px; padding: 14px 20px; align-items: center; border-bottom: 1px solid #F0EEE9; font-size: 15px; width: 100%; cursor: pointer; }
+    button.rp-tr:hover { background: #FAF9F6; }
+    button.rp-tr:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    button.rp-tr.on { background: #EEF1FC; box-shadow: inset 3px 0 0 var(--primary); }
+    .rp-upload-title { font-weight: 600; color: var(--ink); }
+    .rp-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .rp-who b { font-weight: 600; }
+    .rp-who span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rp-who .rp-who-type { font-size: 12px; font-weight: 500; margin-left: 6px; white-space: nowrap; }
+    .rp-interim { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; text-align: right; }
+    .rp-interim-state { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+    .rp-who .rp-who-note { color: #4A4F59; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.4; }
+    .rp-crit-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+    .rp-crit-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 1.55; color: #33373F; }
+    .rp-crit-text { margin-top: 6px; } .rp-crit-text p { margin: 0 0 6px; } .rp-crit-text ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+    .rp-crit-card-h { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; color: var(--ink); font-size: 15px; }
+    .rp-crit-card-h b { font-size: 18px; }
+    .rp-top { margin: 0; padding-left: 20px; list-style: decimal; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.5; color: #33373F; }
+    .rp-top p { margin: 2px 0 0; }
+    .rp-top-score { font-weight: 700; color: var(--ink); background: #EFEDE7; border-radius: 6px; padding: 0 6px; margin-left: 4px; }
+    .rp-dots { display: flex; gap: 6px; align-items: center; }
+    .ph-dot { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #fff; }
+    .ph-dot.d-partial { background: #F4C46A; color: #5C3600; }
+    .ph-dot.d-achieved { background: #1D7A5F; } .ph-dot.d-failed { background: #C8372D; }
+    .ph-dot.d-not_reached, .ph-dot.d-none { background: #E4E2DC; color: #4A4F59; }
+    .rp-chance { display: flex; align-items: center; gap: 10px; }
+    .rp-chance-bar { flex: 1; max-width: 80px; height: 8px; border-radius: 999px; background: #EEEDEA; overflow: hidden; }
+    .rp-chance-bar span { display: block; height: 100%; border-radius: 999px; }
+    .c-hi { background: #1D7A5F; } .c-mid { background: #E3A33B; } .c-lo { background: #C8372D; }
+    .rp-table .n2 { color: #4A4F59; }
+    .rp-table .flag { color: #B42318; font-weight: 600; }
+
+    .rp-detail-card { display: flex; flex-direction: column; gap: 24px; }
+    .chat-panel.hidden { display: none; }
+    .rp-detail-headrow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: flex-start; }
+    .rp-detail-headrow h2 { margin: 4px 0 0; font-size: 26px; font-weight: 700; }
+    .rp-detail { display: flex; flex-direction: column; gap: 32px; }
+    .rp-detail-scores { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .rp-detail-phase { font-size: 14px; color: var(--muted); margin-right: auto; }
+    .rp-detail-phase b { color: #6B3F00; }
+    .rp-scorebox { border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; min-width: 120px; font-size: 13px; color: var(--muted); }
+    .rp-scorebox-num { font-size: 26px; font-weight: 700; color: var(--ink); }
+    .rp-scorebox-num span { font-size: 15px; color: var(--muted); font-weight: 500; }
+    .rp-type { font-size: 18px; font-weight: 700; margin-top: 4px; }
+    .rp-phases { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; }
+    .rp-phase { border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.5; }
+    .rp-phase.dim { opacity: .6; }
+    .rp-phase p { margin: 0; color: #33373F; }
+    .rp-phase-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+    .rp-chip { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+    .chip-achieved { background: #E3F2EC; color: #0F4F3C; } .chip-partial { background: #FBEFD9; color: #6B3F00; }
+    .chip-failed { background: #FCE7E5; color: #8A1F17; } .chip-not_reached { background: #EEEDEA; color: #4A4F59; }
+    .rp-manner { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .rp-manner-col { border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5; }
+    .rp-manner-col.ok { background: #EEF6F2; } .rp-manner-col.bad { background: #FBF0EE; }
+    .rp-manner-h { font-size: 13px; font-weight: 700; letter-spacing: .02em; }
+    .rp-manner-col.ok .rp-manner-h { color: #0F4F3C; } .rp-manner-col.bad .rp-manner-h { color: #8A1F17; }
+    .rp-win, .rp-fail { display: flex; gap: 8px; line-height: 1.45; }
+    .rp-win, .rp-fail { color: #26292F; }
+    .rp-win > b { color: #12805C; } .rp-fail > b { color: #C23B2E; }
+    .rp-win > b, .rp-fail > b { flex: none; width: 14px; font-weight: 700; }
+    .rp-criteria { border: 1px solid #ECEAE4; border-radius: 12px; overflow: hidden; }
+    .rp-crit { display: grid; grid-template-columns: 170px 56px 1fr; gap: 14px; padding: 12px 16px; border-bottom: 1px solid #F0EEE9; font-size: 14px; line-height: 1.5; align-items: baseline; }
+    .rp-crit:last-child { border-bottom: 0; }
+    .rp-crit-label { font-weight: 600; } .rp-crit-score { font-weight: 700; font-size: 15px; } .rp-crit-note { color: #33373F; }
+    .rp-signals, .rp-stack { display: flex; flex-direction: column; gap: 12px; }
+    .rp-signal { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 14px; line-height: 1.5; }
+    .rp-signal > div { padding: 10px 14px; }
+    .rp-signal b { font-weight: 600; }
+    .rp-signal-client { background: #FBEFD9; }
+    .rp-signal-better { background: #E3F2EC; color: #0F4F3C; }
+    .rp-detail .rp-signal { display: grid; grid-template-columns: 1fr 1fr; }
+    .rp-detail .rp-signal > div { grid-column: 1 / -1; }
+    .rp-detail .rp-signal > .rp-signal-op { grid-column: 1; order: 1; }
+    .rp-detail .rp-signal > .rp-signal-better { grid-column: 2; order: 1; border-left: 1px solid #CFE6DA; }
+    .rp-detail .rp-signal > .rp-signal-ai { order: 2; }
+    .rp-detail .rp-signal:not(:has(.rp-signal-op)) > .rp-signal-better { grid-column: 1 / -1; border-left: 0; }
+    .rp-detail .rp-signal:not(:has(.rp-signal-better)) > .rp-signal-op { grid-column: 1 / -1; }
+    .rp-signal-op b, .rp-signal-better b, .rp-signal-client b { display: block; font-size: 12px; letter-spacing: .02em; margin-bottom: 2px; }
+    .rp-signal-op b { color: #4A4F59; } .rp-signal-client b { color: #7A4A00; }
+    .rp-keep { font-size: 14px; line-height: 1.5; border: 1px solid #ECEAE4; border-radius: 10px; overflow: hidden; }
+    .rp-keep > div { padding: 10px 14px; }
+    .rp-keep-q b { font-weight: 600; }
+    .rp-slip { font-size: 14px; line-height: 1.5; background: #FCE7E5; border-radius: 10px; padding: 10px 14px; color: #33373F; }
+    .rp-slip-ai { margin-top: 8px; color: #4A4F59; }
+    /* Текст ИИ отделён от слов из переписки: строка «Разбор ИИ» серым, цитаты в тексте ИИ — подложкой */
+    mark.dif { background: #BFE3D0; color: #0B3D2E; border-radius: 3px; padding: 0 2px; font-weight: 600; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    .rp-signal-better .same, .rp-tip-better .same { opacity: .62; }
+    .rp-chat-link { all: unset; cursor: pointer; font-weight: 600; color: var(--ink); border-bottom: 1px dashed currentColor; }
+    .rp-chat-link:hover { color: var(--primary); } .rp-chat-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .rp-ref { display: inline-block; }
+    .rp-refs { margin-top: 4px; font-size: 14px; line-height: 1.5; color: var(--muted); }
+    .rp-chat-link.no-link { cursor: default; border-bottom: 0; } .rp-chat-link.no-link:hover { color: var(--ink); }
+    .rp-hist { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 18px; font-size: 14px; color: #33373F; }
+    /* Переход по ссылке #a<id> на конкретную переписку — короткая подсветка карточки */
+    .chat-panel.rp-flash { box-shadow: 0 0 0 3px var(--primary); transition: box-shadow .6s ease; }
+    .chat-panel { transition: box-shadow .6s ease; }
+    /* Сноска «Прошлая загрузка» в подвале «Итога» */
+    .rp-prev { margin-left: auto; }
+    .rp-prev a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+    .rp-prev a:hover { color: var(--primary); }
+    .rp-hist-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; margin-top: 8px; }
+    .rp-hist-table th { text-align: left; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+    .rp-hist-table td { padding: 10px; border-bottom: 1px solid #F0EEE9; vertical-align: top; }
+    .rp-hist-table td:nth-child(-n+3) { white-space: nowrap; } .rp-hist-table tr.cur td { font-weight: 600; }
+    .rp-diff-hint { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+    .rp-signal-ai { background: #F7F6F2; color: #4A4F59; border-top: 1px dashed #DEDBD3; }
+    .rp-ai-label { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: #E6EBFB; color: var(--primary); vertical-align: 1px; }
+    .cq { --cq: rgba(232, 178, 64, .26); color: var(--ink); background: var(--cq); border-radius: 4px; padding: 1px 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    .rp-ph-note.bad .cq, .rp-manner-col.bad .cq, .rp-slip .cq { --cq: rgba(214, 92, 70, .17); }
+    .rp-ph-note.ok .cq, .rp-manner-col.ok .cq { --cq: rgba(40, 150, 105, .17); }
+    .rp-final { background: #F7F6F2; border-radius: 12px; padding: 18px 20px; }
+    .rp-final .rp-h3 { margin-bottom: 8px; }
+    .rp-final-chance { margin-top: 10px; font-size: 15px; font-weight: 600; }
+
+    /* Вопрос и ответ — одна рамка: вопрос на подложке сверху, ответ ИИ под ним */
+    .rp-qa-item { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+    .rp-qa-head { background: #F7F6F2; border-bottom: 1px solid var(--line); padding: 14px 20px 16px; }
+    .rp-qa-body { padding: 16px 20px 18px; }
+    .rp-qa-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+    .rp-qa-meta { font-weight: 400; }
+    .rp-qa-q { font-weight: 600; font-size: 17px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+    /* Ответ ИИ (services/qa_answer.py): главный ответ, карточки переписок с репликами, пояснения */
+    .qa-ans { max-width: 860px; display: flex; flex-direction: column; gap: 16px; font-size: 16px; line-height: 1.6; color: #33373F; overflow-wrap: anywhere; }
+    .qa-ans .qa-text { font-size: 16px; line-height: 1.6; color: #33373F; }
+    .qa-text p { margin: .7rem 0; } .qa-text li > p { margin: 0; }
+    .qa-text > :first-child { margin-top: 0; } .qa-text > :last-child { margin-bottom: 0; }
+    .qa-text .qa-lead { font-size: 18px; line-height: 1.55; color: var(--ink); }
+    .qa-text ul, .qa-text ol { margin: .7rem 0; } .qa-text li { margin: .4rem 0; }
+    .qa-text h1, .qa-text h2, .qa-text h3, .qa-text h4 { font-size: 17px; font-weight: 700; color: var(--ink); margin: 1.1rem 0 .4rem; }
+    .qa-text .rp-chat-link { font-size: inherit; }
+    .qa-chat { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .qa-chat-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 11px 16px; background: #F7F6F2; border-bottom: 1px solid var(--line); font-size: 16px; }
+    .qa-chat-meta { font-size: 14px; color: var(--muted); }
+    .qa-ex + .qa-ex { border-top: 1px solid var(--line); }
+    .qa-ex.pair + .qa-ex, .qa-ex + .qa-ex.pair { border-top: 8px solid #F1EFE9; }  /* разные примеры не сливаются в один диалог */
+    .qa-rep { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 2px 16px; padding: 11px 16px; color: var(--ink); }
+    .qa-rep.client { background: #FBEFD9; } .qa-rep.better { background: #E3F2EC; color: #0F4F3C; }
+    .qa-rep-who { font-size: 14px; font-weight: 600; line-height: 1.8; color: #4A4F59; }
+    .qa-rep.client .qa-rep-who { color: #7A4A00; } .qa-rep.better .qa-rep-who { color: #0F4F3C; }
+    .qa-rep-date { display: block; font-weight: 400; line-height: 1.3; }
+    .qa-note { padding: 11px 16px; color: #4A4F59; }
+    .qa-rep + .qa-note { border-top: 1px solid var(--line); }
+    .rp-qa-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    .rp-qa-form label { flex: 1 1 420px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #4A4F59; }
+    .rp-qa-form textarea { font: inherit; font-size: 15px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; resize: vertical; color: var(--ink); }
+    .rp-qa-form textarea:focus { outline: 2px solid var(--primary); outline-offset: 0; border-color: transparent; }
+    .btn-accent { font: inherit; font-size: 15px; font-weight: 600; background: var(--primary); color: #fff; border: 0; border-radius: 10px; padding: 13px 20px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: background .12s ease, transform .12s ease; }
+    .btn-accent:hover { background: var(--primary-700); }
+    .btn-accent:active { transform: scale(.96); }
+    .btn-accent:disabled { opacity: .6; cursor: default; }
+
+    /* «Не согласен»: тихая ссылка у пункта ИИ — видна при наведении/фокусе, у оспоренного пункта всегда */
+    .fb { display: inline-flex; align-items: baseline; gap: 8px; margin-left: 8px; white-space: nowrap; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+    .fb-btn, .fb-act { all: unset; cursor: pointer; font-size: 12px; color: var(--muted); }
+    .fb-btn:hover, .fb-act:hover { color: var(--ink); text-decoration: underline; }
+    .fb-btn:focus-visible, .fb-act:focus-visible, .fb-mark:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+    .fb-item .fb { opacity: 0; transition: opacity .12s ease; }
+    /* Скрытая кнопка не занимает места, иначе переносится на новую строку и оставляет пустую строку */
+    .fb-item:not(:hover):not(:focus-within):not(.fb-on):not(.fb-hidden) .fb { max-width: 0; margin-left: 0; overflow: hidden; vertical-align: bottom; }
+    .fb-item:hover .fb, .fb-item:focus-within .fb, .fb-item.fb-on .fb, .fb-item.fb-hidden .fb { opacity: 1; }
+    .fb-mark, .fb-tag { font-size: 12px; color: var(--muted); background: #EFEDE7; border-radius: 6px; padding: 0 6px; cursor: help; }
+    .fb-act { color: var(--primary); }
+    .fb-hidden { opacity: .55; }
+    .fb-hidden:hover, .fb-hidden:focus-within { opacity: .85; }
+    .fb-form { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; font-size: 14px; }
+    .fb-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink); letter-spacing: 0; text-transform: none; }
+    .fb-form textarea { font: inherit; font-size: 14px; font-weight: 400; line-height: 1.45; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; resize: vertical; color: var(--ink); background: #fff; }
+    .fb-form textarea:focus { outline: 2px solid var(--primary); outline-offset: 0; border-color: transparent; }
+    .fb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .fb-form .btn-primary { padding: .45rem .85rem; font-size: .8125rem; }
+    .fb-cancel { all: unset; cursor: pointer; font-size: 13px; color: var(--muted); }
+    .fb-cancel:hover { color: var(--ink); }
+    .fb-err { font-size: 13px; color: #8A1F17; }
+    /* Строка с ✓/✕ не переносится: текст — гибкая колонка; перенос — только пока открыта форма спора */
+    .rp-win.fb-item > span, .rp-fail.fb-item > span, .rp-reserve.fb-item > div { flex: 1 1 0; min-width: 0; }
+    .rp-win.fb-item.fb-open, .rp-fail.fb-item.fb-open, .rp-reserve.fb-item.fb-open { flex-wrap: wrap; }
+    .rp-win.fb-item > .fb-form, .rp-fail.fb-item > .fb-form { margin-left: 22px; }
+    .rp-reserve.fb-item > .fb-form { margin-left: 50px; }
+    .rp-signal.fb-item > .fb-form { order: 3; grid-column: 1 / -1; margin: 0; padding: 10px 14px; background: #fff; border-top: 1px dashed #DEDBD3; }
+    /* Плашка «Сводка устарела» — первой строкой карточки вердикта */
+    .rp-stale { margin: 0 0 20px; align-items: center; }
+    .rp-stale > span { flex: 1; }
+    .rp-stale-form { flex: none; }
+    @media print { .fb, .fb-form, .fb-hidden, .rp-stale { display: none !important; } }
+
+    .rp-numbers summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; list-style: none; }
+    .rp-numbers summary::-webkit-details-marker { display: none; }
+    .rp-numbers .chev { display: inline-flex; transition: transform .15s ease; }
+    .rp-numbers[open] .chev { transform: rotate(180deg); }
+    .rp-medbars { display: flex; flex-direction: column; gap: 10px; }
+    .rp-medbar { display: grid; grid-template-columns: 160px 1fr 90px; gap: 12px; align-items: center; font-size: 14px; }
+    .rp-medbar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rp-medbar .track { height: 14px; background: #EEEDEA; border-radius: 4px; overflow: hidden; }
+    .rp-medbar .track span { display: block; height: 100%; border-radius: 4px; background: var(--primary); }
+    .rp-medbar .v { text-align: right; color: #4A4F59; font-variant-numeric: tabular-nums; }
+    .rp-mini { border: 1px solid #ECEAE4; border-radius: 12px; overflow-x: auto; font-size: 14px; }
+    .rp-mini table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .rp-mini th { text-align: left; font-weight: 600; color: var(--muted); background: #F7F6F2; padding: 10px 14px; white-space: nowrap; }
+    .rp-mini td { padding: 10px 14px; border-top: 1px solid #F0EEE9; white-space: nowrap; }
+    .rp-mini td:first-child { font-weight: 600; }
+    .rp-mini tr.total td { font-weight: 700; background: #F7F6F2; border-top-color: var(--line); }
+    /* Ответы оператора по дням: ячейка на день, число — кругов оператора */
+    .rp-days { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+    .rp-days-row { display: grid; grid-template-columns: 180px 1fr; gap: 12px; align-items: start; }
+    .rp-days-name { font-size: 14px; font-weight: 600; padding-top: 11px; overflow-wrap: anywhere; }
+    .rp-days-cells { display: flex; flex-wrap: wrap; gap: 4px; }
+    .rp-day { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 46px; height: 42px; padding: 0 5px; border: 1px solid #ECEAE4; border-radius: 8px; background: #fff; font-variant-numeric: tabular-nums; }
+    .rp-day i { font-style: normal; font-size: 11px; line-height: 1.25; color: var(--muted); }
+    .rp-day b { font-size: 15px; line-height: 1.25; }
+    .rp-day.missed { background: #FCE7E5; border-color: #F3C9C5; color: #8A1F17; } .rp-day.missed i { color: #8A1F17; }
+    .rp-day.quiet { background: #F7F6F2; } .rp-day.quiet b { font-weight: 400; color: var(--muted); }
+    .rp-day.gap { flex-direction: row; padding: 0 10px; border-style: dashed; background: #F7F6F2; font-size: 12px; color: var(--muted); }
+    .rp-days-bad { color: #8A1F17; }
+    .rp-days-lost { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+    .rp-days-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 2px; font-size: 13px; color: var(--muted); }
+    .rp-days-legend .rp-day { min-width: 30px; height: 26px; margin-left: 8px; } .rp-days-legend .rp-day:first-child { margin-left: 0; }
+    /* Блок напоминаний продажника (этап 2): src/reminders.py */
+    .rp-rem { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
+    .rp-rem-row { display: grid; grid-template-columns: 180px 1fr; gap: 12px; align-items: start; }
+    .rp-rem-name { font-size: 15px; font-weight: 600; padding-top: 2px; overflow-wrap: anywhere; }
+    .rp-rem-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .rp-rem-sum { font-size: 15px; color: var(--ink); }
+    .rp-rem-none { font-size: 15px; color: var(--muted); }
+    .rp-rem-err { font-size: 15px; line-height: 1.5; color: var(--lose-ink); background: var(--lose-bg); border-radius: 10px; padding: 8px 12px; }
+    .rp-rem-err b { font-weight: 600; }
+    .rp-rem .rp-mini td { white-space: normal; }
+    .rp-rem .rp-mini td:nth-child(2) { white-space: nowrap; }
+    .rp-rem-early { color: var(--lose-ink); }
+    .rp-rem .rp-mini td:first-child { font-weight: 500; white-space: nowrap; }
+    .rp-mini-note { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    @media print {
+        .site-nav, .rp-nav, .rp-actions, .ai-form, .rp-qa-form, .rp-prev { display: none !important; }
+        .rp-table { min-width: 0; }
+        .rp-ph-panel.hidden { display: block !important; }
+        .rp-print-title { display: block; }
+        .rp-ph-panel { break-inside: avoid-page; }
+        .rp-table-wrap { overflow: visible; }
+        .chat-panel { display: block !important; }
+        .rp-numbers { display: block; }
+    }
+</style>
+
+
+{% set results = analysis.results or [] %}
+{% set num = (results | length) if results else 1 %}
+{% set is_group = (results | length) > 1 %}
+{% set ns_t = namespace(script=false, max_med=0, msgs=0) %}
+{% for r in results %}
+    {% if r.script %}{% set ns_t.script = true %}{% endif %}
+    {% set med = (r.metrics or {}).median_response_seconds %}
+    {% if med and med > ns_t.max_med %}{% set ns_t.max_med = med %}{% endif %}
+    {% set ns_t.msgs = ns_t.msgs + (r.msg_count or 0) %}
+{% endfor %}
+{% set ph_titles = {'f2': 'Ф2 · доверие и цели', 'f3': 'Ф3 · возражения', 'f4': 'Ф4 · желание купить'} %}
+{% set ph_label = {'achieved': 'пройдена', 'partial': 'частично', 'failed': 'провал', 'not_reached': 'не дошли'} %}
+{% set ph_glyph = {'achieved': '✓', 'partial': '◐', 'failed': '✕', 'not_reached': '–'} %}
+{% set cols = ('3.4fr' ~ (' 1.2fr' if cur_stage == 2 else '') ~ ' 1.3fr 0.7fr' ~ (' 0.7fr' if ns_t.script else '') ~ ' 0.8fr 0.9fr 0.8fr') %}
+{% set first_cn = (results[0].chat.client_name if results else 'клиент') or 'клиент' %}
+
+<div class="rp">
+    <div class="rp-head">
+        <div class="min-w-0">
+            <div class="rp-title">
+                {% if operator_name %}
+                <h1>{{ operator_name }}</h1>
+                <span class="rp-stage{% if cur_stage == 1 %} s1{% endif %}">{{ stage_label }}</span>
+                {# Отчёт — по одной загрузке; остальные анализы оператора — в списке #}
+                {% if upload and upload.others and operator_id and current_user and current_user.role != 'operator' %}<a href="/analyses?op={{ operator_id }}&amp;stage={{ cur_stage }}" class="rp-stage-alt" title="Каждая загрузка — отдельный анализ со своим итогом">Другие анализы оператора ({{ upload.others }}) →</a>{% endif %}
+                {% if cur_stage == 2 and operator_id and can_see_seller_base is defined and can_see_seller_base(current_user) %}<a href="/sellers/{{ operator_id }}" class="rp-link" title="Что у продажника исправилось и что повторяется от загрузки к загрузке">База продажника →</a>{% endif %}
+                {% elif num > 1 %}
+                <h1>Анализ {{ num }} {{ fmt.plural(num, 'переписки', 'переписок', 'переписок') }}</h1>
+                {% else %}
+                <h1>Переписка с {{ first_cn }}</h1>
+                {% endif %}
+            </div>
+            <div class="rp-sub num">
+                {% if upload %}{% if upload.title %}<b class="rp-upload-title">{{ upload.title }}</b> · {% endif %}{% if upload.at %}загрузка от {{ fmt.dt(upload.at) }}{% if upload.added_at %}, дополнена {{ fmt.dt(upload.added_at) }}{% endif %} · {% endif %}{% endif %}
+                {{ num }} {{ fmt.plural(num, 'переписка', 'переписки', 'переписок') }}
+                {% if ns_t.msgs %} · {{ fmt.num(ns_t.msgs) }} {{ fmt.plural(ns_t.msgs, 'сообщение', 'сообщения', 'сообщений') }}{% endif %}
+                {% if analysis.unique_clients and analysis.unique_clients != num %} · {{ analysis.unique_clients }} {{ fmt.plural(analysis.unique_clients, 'клиент', 'клиента', 'клиентов') }}{% endif %}
+                {% if group_state == 'done' and group_summary_meta %} · сводка от {{ fmt.dt(group_summary_meta.created_at) }}{% endif %}
+            </div>
+        </div>
+        <div class="rp-actions">
+            {% if can_add %}
+            <a href="/upload?add_to={{ analysis_id }}" class="btn-primary" title="Добавить переписки в этот анализ: итог пересоберётся с ними"><i data-lucide="file-plus" class="w-4 h-4"></i><span>Добавить переписки</span></a>
+            {% endif %}
+            {% if cur_stage == 2 %}
+            <details class="relative digest-menu">
+                <summary class="btn-secondary list-none cursor-pointer"><i data-lucide="file-down" class="w-4 h-4"></i><span>Выдержка PDF</span><span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span></summary>
+                <div class="absolute right-0 mt-1 z-40 w-64 bg-white rounded-2xl pop p-1 text-sm">
+                    <a href="/analysis/{{ analysis_id }}/digest.pdf" class="block px-3 py-2 rounded-xl hover:bg-slate-50">Только сводка<span class="block text-xs text-slate-500">оценки, сильные и слабые стороны, вердикт</span></a>
+                    <a href="/analysis/{{ analysis_id }}/digest.pdf?chats=1" class="block px-3 py-2 rounded-xl hover:bg-slate-50">Сводка + разборы переписок<span class="block text-xs text-slate-500">подробно по каждой переписке</span></a>
+                </div>
+            </details>
+            {% endif %}
+            <div id="ai-head">{% include "_ai_head.html" %}</div>
+            {% if ai_cost %}<span id="ai-cost" hidden data-n="{{ ai_cost.n }}" data-missing="{{ ai_cost.missing }}" data-budget="{{ ai_cost.budget_note or '' }}"></span>{% endif %}
+        </div>
+    </div>
+    {% if ai_notice %}<div class="rp-error" style="margin-top: 14px">{{ ai_notice }}</div>{% endif %}
+    {% if notice %}<div class="rp-notice"><i data-lucide="info" class="w-4 h-4 mt-px flex-shrink-0"></i><span>{{ notice }}</span></div>{% endif %}
+
+    <div class="rp-nav">
+        <nav aria-label="Разделы отчёта">
+            {% if is_group %}<a href="#itog">Итог</a>{% endif %}
+            <a href="#chats">Переписки</a>
+            <a href="#detail">Разбор</a>
+            {% if is_group and cur_stage == 2 %}<a href="#qa">Вопросы к ИИ</a>{% endif %}
+            <a href="#numbers">Цифры</a>
+        </nav>
+    </div>
+
+    <div class="rp-stack-main">
+        {% if is_group %}
+        <section id="itog" class="rp-card">
+            <div id="ai-group" data-ai-ver="{{ group_ver }}">{% include "_ai_group.html" %}</div>
+        </section>
+        {% endif %}
+
+        <section id="chats">
+            <div class="rp-section-head">
+                <h2 class="rp-h2-lg">Переписки</h2>
+                {% if is_group %}<span class="rp-muted">Нажмите на строку — откроется разбор</span>{% endif %}
+            </div>
+            <div class="rp-table-wrap">
+                <div class="rp-table" style="--cols: {{ cols }}">
+                    <div class="rp-tr rp-th">
+                        <span>Собеседник</span>
+                        {% if cur_stage == 2 %}<span title="Фазы продажника (этап 2): Ф2 — доверие и цели, Ф3 — возражения, Ф4 — желание купить. Этап 1 — набивщик, у него фаз нет">Ф2 · Ф3 · Ф4</span>{% endif %}
+                        <span>{{ 'Готовность клиента купить' if cur_stage == 2 else 'Шанс продолжения' }}</span>
+                        <span>Оценка ИИ</span>
+                        {% if ns_t.script %}<span title="Доля текста оператора, взятая из скриптов (Админка → Скрипты) почти дословно. Считается по словосочетаниям во всех сообщениях оператора, а не по числу сообщений">Скрипт</span>{% endif %}
+                        <span>Сообщений</span>
+                        <span>Время ответа</span>
+                        <span title="Во сколько раз оператор пишет больше собеседника (по числу знаков); меньше 1 — пишет меньше">Пишет больше, ×</span>
+                    </div>
+                    {% for r in results %}
+                    {% set cn = r.chat.client_name or 'клиент' %}
+                    {% set of = r.original_filename or '' %}
+                    {% set m = r.metrics or {} %}
+                    {% set d = r.ai_data if (r.ai_state == 'done' and r.ai_data is mapping) else none %}
+                    {% set ch = d.continuation_chance if d else none %}
+                    <button type="button" class="rp-tr{% if loop.index0 == (active_index | default(0)) %} on{% endif %}" data-chat-tab="{{ loop.index0 }}" data-chat-name="{{ cn }}" aria-pressed="{{ 'true' if loop.index0 == (active_index | default(0)) else 'false' }}" aria-controls="chat-{{ loop.index0 }}">
+                        <span class="rp-who" title="{{ of }}">
+                            <b>{{ cn }}{% if d and d.client_type %} <span class="rp-who-type">{{ d.client_type }}</span>{% endif %}{% if r.interim %} {{ fmt.interim_tag() }}{% endif %}</b>
+                            {% if d and (d.overall_note or d.verdict) %}<span class="rp-who-note">{{ (d.overall_note or d.verdict) | terms }}</span>
+                            {% else %}<span>{{ of or '—' }}</span>{% endif %}
+                        </span>
+                        {% if cur_stage == 2 %}
+                        <span class="rp-dots">
+                            {% for k in ['f2', 'f3', 'f4'] %}
+                            {% set st = ((d.phases or {}).get(k) or {}).get('status') if d and d.phases else none %}
+                            <span class="ph-dot d-{{ st or 'none' }}" role="img" aria-label="{{ ph_titles[k] }}: {{ ph_label[st] if st else 'нет данных' }}" title="{{ ph_titles[k] }}: {{ ph_label[st] if st else 'нет данных' }}">{{ ph_glyph[st] if st else '·' }}</span>
+                            {% endfor %}
+                        </span>
+                        {% endif %}
+                        <span class="rp-chance">
+                            {% if ch is number %}
+                            <span class="rp-chance-bar"><span class="{{ 'c-hi' if ch >= 6 else ('c-mid' if ch >= 4 else 'c-lo') }}" style="width: {{ ch * 10 }}%"></span></span>
+                            <b class="n">{{ ch }}</b>
+                            {% elif r.ai_state == 'running' %}<span class="ai-spinner" title="ИИ разбирает переписку"></span>
+                            {% elif r.ai_state == 'error' %}<span class="flag" title="Ошибка разбора ИИ">ошибка</span>
+                            {% else %}<span class="n2">—</span>{% endif %}
+                        </span>
+                        <span class="n">{{ d.overall if d and d.overall is not none else '—' }}</span>
+                        {% if ns_t.script %}
+                        <span class="n n2">{% if r.script %}{% set scr_pct = ((1 - r.script.own) * 100) | round | int %}<span title="{{ scr_pct }}% текста оператора — заготовки из скриптов почти дословно, своего текста {{ 100 - scr_pct }}%.{% if r.script.copied >= 0.6 %} Один из скриптов перенесён почти целиком: {{ (r.script.copied * 100) | round | int }}%.{% endif %}{% if r.script.flag %} Шлёт заготовки, мало пишет от себя.{% endif %}"{% if r.script.flag %} class="flag"{% endif %}>{{ scr_pct }}%</span>{% else %}—{% endif %}</span>
+                        {% endif %}
+                        <span class="n n2">{{ r.msg_count or '—' }}</span>
+                        <span class="n n2">{{ fmt.dur(m.median_response_seconds) }}</span>
+                        <span class="n n2">{% if m.chars_client %}{{ m.ratio_operator_over_client | ratio }}×{% elif m.chars_operator %}∞{% else %}—{% endif %}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+        </section>
+
+        <section id="detail">
+            {% for r in results %}
+            {% set cn = r.chat.client_name or 'клиент' %}
+            <div class="chat-panel rp-card rp-detail-card{% if loop.index0 != (active_index | default(0)) %} hidden{% endif %}" id="chat-{{ loop.index0 }}" data-chat-panel="{{ loop.index0 }}">
+                <div class="rp-detail-headrow">
+                    <div class="min-w-0">
+                        <div class="rp-eyebrow">Разбор переписки{% if is_group %} {{ loop.index }} из {{ results | length }}{% endif %}</div>
+                        <h2>{{ cn }}</h2>
+                        <div class="rp-muted" style="margin-top: 4px">{{ r.original_filename or '—' }}{% if r.msg_count %} · {{ r.msg_count }} {{ fmt.plural(r.msg_count, 'сообщение', 'сообщения', 'сообщений') }}{% endif %}{% if r.analysis_id %} · <a href="/compare?a={{ r.analysis_id }}" class="rp-link" title="Сравнить эту переписку с другой — этого или другого оператора">Сравнить с другой перепиской</a>{% endif %}</div>
+                    </div>
+                    {% if r.analysis_id %}
+                    <form method="post" action="/analysis/{{ r.analysis_id }}/interim" class="rp-interim">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        {% if r.interim %}
+                        <span class="rp-interim-state">{{ fmt.interim_tag() }}<span class="rp-muted">без минуса за финал</span></span>
+                        <button type="submit" name="value" value="0" class="rp-link" title="Переписка доведена до конца — оценивать её вместе с финалом">Снять отметку</button>
+                        {% else %}
+                        <button type="submit" name="value" value="1" class="rp-link" title="Переписка ещё идёт: ИИ не будет снижать оценку за то, что финала пока не было. Остальное оценивается как обычно, баллы идут в средние">Отметить как промежуточную</button>
+                        {% endif %}
+                    </form>
+                    {% endif %}
+                </div>
+                <div id="ai-panel-{{ r.analysis_id }}" data-ai-panel="{{ r.analysis_id }}" data-ai-ver="{{ ai_vers.get(r.analysis_id, '') }}">{% include "_ai_panel.html" %}</div>
+            </div>
+            {% endfor %}
+        </section>
+
+        {% if is_group and cur_stage == 2 %}
+        <section id="qa" class="rp-card" style="display: flex; flex-direction: column; gap: 16px">
+            <div>
+                <h2 class="rp-h2-lg">Вопросы к ИИ по вердикту</h2>
+                <div class="rp-muted" style="margin-top: 4px">ИИ отвечает по всем перепискам группы, с дословными цитатами. Вопросы и ответы видят все, у кого есть доступ к анализу.</div>
+            </div>
+            <div id="qa-list" style="display: flex; flex-direction: column; gap: 16px">
+                {% for q in qa_items %}
+                <div class="qa-item rp-qa-item" data-qa-id="{{ q.id }}" data-status="{{ q.status }}">
+                    <div class="rp-qa-head">
+                        <div class="rp-qa-label"><span>Вопрос</span><span class="rp-qa-meta">{{ q.asked_by ~ ' · ' if q.asked_by }}{{ q.created_at }}</span></div>
+                        <div class="rp-qa-q">{{ q.question }}</div>
+                    </div>
+                    <div class="rp-qa-body">
+                        <div class="rp-qa-label"><span>Ответ ИИ</span></div>
+                        <div class="qa-answer">
+                            {% if q.status == 'done' %}<div class="ai-report qa-ans">{{ q.html | safe }}</div>
+                            {% elif q.status == 'error' %}<div class="rp-error" style="margin-bottom: 0">Ответ не получен. {{ (q.error or 'Задайте вопрос ещё раз') | sentence }}</div>
+                            {% else %}<span class="rp-busy-inline" style="padding: 0"><span class="ai-spinner"></span>ИИ ищет ответ в переписках…</span>{% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <p class="rp-muted qa-empty" style="margin: 0; font-size: 15px">По этой группе вопросов пока не задавали.</p>
+                {% endfor %}
+            </div>
+            <form id="qa-form" class="rp-qa-form">
+                <label>
+                    Ваш вопрос
+                    <textarea name="question" rows="2" maxlength="1000" required placeholder="Например: где собеседник сам проявил интерес, а оператор его не подхватил?"></textarea>
+                </label>
+                <button type="submit" class="btn-accent"><i data-lucide="send" class="w-4 h-4"></i><span>Задать вопрос</span></button>
+            </form>
+            <span id="qa-err" class="text-sm" style="color: #8A1F17"></span>
+        </section>
+        {% endif %}
+
+        <section id="numbers">
+            <details class="rp-card rp-numbers rp-numbers-box"{% if not is_group %} open{% endif %} style="padding: 20px 28px">
+                <summary>
+                    <span style="font-size: 18px; font-weight: 700">Цифры: время ответа, объём текста, ответы по дням</span>
+                    <span style="display: inline-flex; align-items: center; gap: 10px; font-size: 15px; color: #4A4F59">
+                        <span class="num">медиана ответа {{ fmt.dur(analysis.avg_median_response) }}{% if analysis.avg_ratio is not none %} · {% if analysis.avg_ratio < 1 %}оператор пишет меньше клиента ({{ analysis.avg_ratio | ratio }}×){% else %}оператор пишет в {{ analysis.avg_ratio | ratio }} раза больше клиента{% endif %}{% endif %}</span>
+                        <span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span>
+                    </span>
+                </summary>
+                <div style="margin-top: 18px; display: flex; flex-direction: column; gap: 24px">
+                    {% if is_group and ns_t.max_med %}
+                    <div>
+                        <h3 class="rp-h3">Медиана времени ответа по перепискам</h3>
+                        <div class="rp-medbars">
+                            {% for r in results %}
+                            {% set med = (r.metrics or {}).median_response_seconds %}
+                            <div class="rp-medbar">
+                                <span>{{ r.chat.client_name or 'клиент' }}</span>
+                                <span class="track">{% if med %}<span style="width: {{ ([2, med / ns_t.max_med * 100] | max) | round(1) }}%"></span>{% endif %}</span>
+                                <span class="v">{{ fmt.dur(med) }}</span>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                    <div class="rp-two" style="gap: 24px">
+                        <div>
+                            <h3 class="rp-h3" style="margin-bottom: 4px">Время ответа оператора</h3>
+                            <div class="rp-mini-note">
+                                <span>Медиана, минимум и максимум; паузы дольше 2 часов не считаются</span>
+                                {{ info_tip('<b>Время ответа.</b> Медиана интервала «конец реплики клиента → начало ответа оператора». Медиана, а не среднее — распределение скошено долгими паузами. Паузы дольше 2 часов считаются перерывом между сессиями и в расчёт не входят.<a href="/methodology" class="pop-link">Методичка, разд. 1 →</a>') }}
+                            </div>
+                            <div class="rp-mini">
+                                <table>
+                                    <thead><tr><th>Собеседник</th><th>Медиана</th><th>Мин</th><th>Макс</th><th>Ответов</th></tr></thead>
+                                    <tbody>
+                                        {% for r in results %}
+                                        {% set m = r.metrics or {} %}<tr><td>{{ r.chat.client_name or '—' }}</td><td>{{ fmt.dur(m.median_response_seconds) }}</td><td>{{ fmt.dur(m.min_response_seconds) }}</td><td>{{ fmt.dur(m.max_response_seconds) }}</td><td>{{ m.n_response if m.n_response is not none else '—' }}</td></tr>
+                                        {% endfor %}
+                                        {% if is_group %}
+                                        <tr class="total"><td title="Медиана — медиана медиан по перепискам; минимум, максимум и ответы — средние">По загрузке</td><td>{{ fmt.dur(analysis.avg_median_response) }}</td><td>{{ fmt.dur(analysis.avg_min_response | default(none)) }}</td><td>{{ fmt.dur(analysis.avg_max_response | default(none)) }}</td><td>{{ (analysis.avg_n | default(0)) | round(0) | int }}</td></tr>
+                                        {% endif %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div>
+                            <h3 class="rp-h3" style="margin-bottom: 4px">Соотношение текста</h3>
+                            <div class="rp-mini-note">
+                                <span>Символы оператора и собеседника; пересланное засчитывается переславшему</span>
+                                {{ info_tip('<b>Соотношение текста.</b> Коэффициент = символы оператора / символы клиента (len с пробелами и переносами). Пересланное третьим лицом засчитывается переславшей стороне. Коэффициент &gt;1 — оператор пишет больше клиента.<a href="/methodology" class="pop-link">Методичка, разд. 1–2 →</a>') }}
+                            </div>
+                            <div class="rp-mini">
+                                <table>
+                                    <thead><tr><th>Собеседник</th><th>Оператор</th><th>Собеседник</th><th title="Отношение символов оператора к символам клиента">Пишет больше, ×</th></tr></thead>
+                                    <tbody>
+                                        {% for r in results %}
+                                        {% set m = r.metrics or {} %}<tr><td>{{ r.chat.client_name or '—' }}</td><td>{{ fmt.num(m.chars_operator) }}</td><td>{{ fmt.num(m.chars_client) }}</td><td>{% if m.chars_client %}{{ m.ratio_operator_over_client | ratio }}{% elif m.chars_operator %}∞{% else %}—{% endif %}</td></tr>
+                                        {% endfor %}
+                                        {% if is_group %}
+                                        <tr class="total"><td>Итого</td><td>{{ fmt.num(analysis.total_op_chars) }}</td><td>{{ fmt.num(analysis.total_cl_chars | default(0)) }}</td><td>{{ (analysis.avg_ratio | default(0)) | ratio if analysis.total_cl_chars else '∞' }}</td></tr>
+                                        {% endif %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    {# Ответы оператора по дням: круги, а не отдельные сообщения (src/daily_rounds.py) #}
+                    {% set daily_rows = results | selectattr('daily') | list %}
+                    {% if daily_rows %}
+                    <div>
+                        <h3 class="rp-h3" style="margin-bottom: 4px">Ответы оператора по дням</h3>
+                        <div class="rp-mini-note">
+                            <span>Считаются круги, а не сообщения: всё, что оператор написал подряд, пока не ответил собеседник, — один круг. День — календарный, по времени в переписке; с нового дня счёт начинается заново</span>
+                        </div>
+                        <div class="rp-mini">
+                            <table>
+                                <thead><tr><th>Собеседник</th><th title="От первого до последнего сообщения">Дней в переписке</th><th title="Дней, когда оператор написал хотя бы раз">Оператор писал</th><th title="Собеседник писал, а оператор в этот день не написал ни разу">Оператор не писал</th><th title="В эти дни никто не писал">Тишина</th><th title="Сколько раз оператор писал за всю переписку: сообщения подряд — один круг">Кругов всего</th><th title="Кругов в среднем за день, когда оператор писал">В среднем за день</th><th>Максимум за день</th></tr></thead>
+                                <tbody>
+                                    {% for r in daily_rows %}
+                                    {% set dd = r.daily %}<tr><td>{{ r.chat.client_name or '—' }}{% if dd.lost %}<span class="rp-days-bad" title="В тексте переписки не хватает сообщений без текста — пояснение ниже"> *</span>{% endif %}</td><td>{{ dd.n_days }}</td><td>{{ dd.active }} {{ fmt.plural(dd.active, 'день', 'дня', 'дней') }}</td><td>{% if dd.missed %}<b class="rp-days-bad">{{ dd.missed }} {{ fmt.plural(dd.missed, 'день', 'дня', 'дней') }}</b>{% else %}нет{% endif %}</td><td>{{ dd.quiet }} {{ fmt.plural(dd.quiet, 'день', 'дня', 'дней') }}</td><td>{{ dd.rounds }}</td><td>{{ '%.1f' | format(dd.avg) if dd.avg is not none else '—' }}</td><td>{% if dd.max %}{{ dd.max }} <span class="rp-muted" style="font-size: 13px">· {{ dd.max_label }}</span>{% else %}—{% endif %}</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="rp-days">
+                            {% for r in daily_rows %}
+                            <div class="rp-days-row">
+                                <div class="rp-days-name">{{ r.chat.client_name or '—' }}</div>
+                                <div class="rp-days-cells">
+                                    {% for c in r.daily.cells %}
+                                    {% if c.kind == 'gap' %}<span class="rp-day gap" title="{{ c.label }}: никто не писал">{{ c.n }} {{ fmt.plural(c.n, 'день', 'дня', 'дней') }} тишины</span>
+                                    {% else %}<span class="rp-day {{ c.kind }}" title="{{ c.wd }} {{ c.label }} · {% if c.kind == 'quiet' %}никто не писал{% else %}оператор: {{ c.op }} {{ fmt.plural(c.op, 'круг', 'круга', 'кругов') }} ({{ c.op_msgs }} {{ fmt.plural(c.op_msgs, 'сообщение', 'сообщения', 'сообщений') }}) · собеседник: {{ c.cl }} ({{ c.cl_msgs }} {{ fmt.plural(c.cl_msgs, 'сообщение', 'сообщения', 'сообщений') }}){% endif %}"><i>{{ c.label }}</i><b>{{ '–' if c.kind == 'quiet' else c.op }}</b></span>{% endif %}
+                                    {% endfor %}
+                                    {% if r.daily.lost %}<div class="rp-days-lost">* в тексте нет {{ r.daily.lost }} {{ fmt.plural(r.daily.lost, 'сообщения', 'сообщений', 'сообщений') }} без текста</div>{% endif %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                            <div class="rp-days-legend"><span class="rp-day ok"><b>3</b></span> число — кругов оператора за день <span class="rp-day missed"><b>0</b></span> собеседник писал, оператор в этот день не писал <span class="rp-day quiet"><b>–</b></span> никто не писал</div>
+                            {% if daily_rows | selectattr('daily.lost') | list %}<div class="rp-days-lost">* Переписка загружена до того, как стали сохранять сообщения без текста (голосовые, фото, стикеры). День, когда писали только ими, может стоять как «не писал». Загрузите тот же файл ещё раз — текст обновится.</div>{% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+                    {# Напоминания о себе — только продажник (этап 2), src/reminders.py. До рестарта ключа нет — блок не показывается #}
+                    {% set rem_rows = results | selectattr('reminders') | list %}
+                    {% if rem_rows %}
+                    <div>
+                        <h3 class="rp-h3" style="margin-bottom: 4px">Напоминания о себе</h3>
+                        <div class="rp-mini-note">
+                            <span>Напоминание — сообщение продажника, когда собеседник не ответил, а с прошлого его сообщения прошёл час и больше. Норма: первое — через сутки, каждое следующее — ещё через 2 дня. Ошибка — если продажник поторопился два раза подряд и больше, а собеседник между ними не отвечал. Одно раннее напоминание — не ошибка</span>
+                        </div>
+                        <div class="rp-rem">
+                            {% for r in rem_rows %}
+                            {% set rm = r.reminders if r.reminders is defined else none %}
+                            {% if rm %}
+                            <div class="rp-rem-row">
+                                <div class="rp-rem-name">{{ r.chat.client_name or '—' }}</div>
+                                <div class="rp-rem-body">
+                                    {% if rm['n'] %}
+                                    <div class="rp-rem-sum">Напоминал {{ rm['n'] }} {{ fmt.plural(rm['n'], 'раз', 'раза', 'раз') }}{% if rm['freq_label'] and rm['n'] > 1 %} · чаще всего {{ rm['freq_label'] }}{% endif %}</div>
+                                    {% for e in rm['errors'] or [] %}
+                                    <div class="rp-rem-err"><b>{{ e.label }}</b> — {{ e.when_text if e.when_text is defined else e.when | join(', ') }}</div>
+                                    {% endfor %}
+                                    <div class="rp-mini">
+                                        <table>
+                                            <thead><tr><th>Когда</th><th title="Сколько прошло с прошлого сообщения продажника">Прошло</th><th>Начало сообщения</th></tr></thead>
+                                            <tbody>
+                                                {% for it in rm['items'] or [] %}<tr><td>{{ it.label }}</td><td>{{ it.gap_label }}{% if it.early %} · <span class="rp-rem-early" title="Норма — {{ 'сутки' if it.streak_pos == 1 else '2 дня' }}">рано</span>{% endif %}</td><td>{{ it.text }}</td></tr>{% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    {% else %}
+                                    <div class="rp-rem-none">Не напоминал о себе — собеседник отвечал</div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {% endif %}
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </details>
+        </section>
+    </div>
+</div>
+
+{% if analysis.results %}
+{# Ход пересоздания отчёта: открывается, пока ИИ разбирает переписки и собирает сводку; закрыть нельзя #}
+<dialog id="ai-progress" class="ai-prog" aria-labelledby="ai-prog-title" aria-describedby="ai-prog-sub">
+    <div class="ai-prog-body">
+        <h2 id="ai-prog-title" class="ai-prog-title"><span>ИИ обновляет отчёт</span></h2>
+        <div id="ai-prog-sub" class="ai-prog-sub"><span data-prog-text>Запускаем…</span><span data-prog-time></span></div>
+        <div class="ai-prog-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <ul class="ai-prog-list" data-prog-list></ul>
+        <div class="ai-prog-note">Окно закроется само, когда всё будет готово, и страница обновится. Если закрыть вкладку, работа продолжится на сервере.
+            <button type="button" class="rp-link" data-prog-hide hidden style="display: block; margin-top: 6px">Давно нет продвижения — скрыть окно</button></div>
+    </div>
+</dialog>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Ссылки в подсказках открываем в новой вкладке (не уводим со страницы отчёта)
+    document.querySelectorAll('.info-pop .pop-link').forEach(function(a) {
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener');
+    });
+    // Подсказки «как считается»: наведение работает через CSS, клик — для тача
+    document.querySelectorAll('.info-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const tip = btn.closest('.info-tip');
+            const wasOpen = tip.classList.contains('open');
+            document.querySelectorAll('.info-tip.open').forEach(function(t) { t.classList.remove('open'); });
+            if (!wasOpen) tip.classList.add('open');
+        });
+    });
+    document.addEventListener('click', function() {
+        document.querySelectorAll('.info-tip.open').forEach(function(t) { t.classList.remove('open'); });
+    });
+
+    // Точечное обновление блоков ИИ (без перезагрузки страницы).
+    const AID = {{ analysis_id | tojson }};
+    const CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+    let aiTimer = null, aiFails = 0, aiWasRunning = false, aiPost = true;
+    function stopPoll(){ if (aiTimer){ clearTimeout(aiTimer); aiTimer = null; } }
+    // Окно хода пересоздания отчёта. Закрыть его нельзя (Esc и клик по фону не работают) —
+    // закрывается само, когда сервер сообщит, что работа уровня отчёта закончена
+    const progDlg = document.getElementById('ai-progress');
+    let progStart = null, progTick = null, progWanted = false, progHidden = false, progSig = '', progChanged = 0;
+    const PROG_LABEL = { done: 'готово', running: 'разбирается…', queued: 'в очереди', error: 'ошибка', none: 'без разбора' };
+    const PROG_STUCK_MS = 20 * 60 * 1000;   // без продвижения дольше — даём скрыть окно (задача могла зависнуть)
+    // Окно — только во вкладке, которая сама запустила пересоздание (или загрузила переписки):
+    // время запуска в sessionStorage — и признак «моя работа», и начало отсчёта после перезагрузки
+    const PROG_KEY = 'aiProgStart:' + AID;
+    function progStored(){
+        try { const v = parseInt(sessionStorage.getItem(PROG_KEY) || '', 10); return (v && Date.now() - v < 3 * 3600 * 1000) ? v : null; }
+        catch (e) { return null; }
+    }
+    function progMark(ts){ try { sessionStorage.setItem(PROG_KEY, String(ts || Date.now())); } catch (e) {} }
+    function progUnmark(){ try { sessionStorage.removeItem(PROG_KEY); } catch (e) {} }
+    // Пришли сюда сразу после своей загрузки (upload.html ставит метку перед отправкой)
+    try {
+        const up = parseInt(sessionStorage.getItem('aiProgUpload') || '', 10);
+        sessionStorage.removeItem('aiProgUpload');
+        if (up && Date.now() - up < 10 * 60 * 1000 && {{ 'true' if ai_running else 'false' }}) progMark(up);
+    } catch (e) {}
+    {% if not ai_running %}progUnmark();   // работы нет — старая метка не нужна{% endif %}
+    if (progDlg) {
+        progDlg.addEventListener('cancel', function(e){ e.preventDefault(); });
+        // Chrome закрывает окно по второму Esc подряд, несмотря на cancel — открываем снова, пока работа идёт
+        progDlg.addEventListener('close', function(){
+            if (progWanted && !progHidden) setTimeout(function(){ if (progWanted && !progDlg.open) progDlg.showModal(); }, 0);
+        });
+        progDlg.querySelector('[data-prog-hide]').addEventListener('click', function(){
+            progHidden = true; progWanted = false; progDlg.close();
+        });
+    }
+    function progTime(){
+        if (!progDlg || !progStart) return;
+        const s = Math.floor((Date.now() - progStart) / 1000);
+        progDlg.querySelector('[data-prog-time]').textContent = (s >= 60 ? Math.floor(s / 60) + ' мин ' : '') + (s % 60) + ' с';
+        progDlg.querySelector('[data-prog-hide]').hidden = !(progChanged && Date.now() - progChanged > PROG_STUCK_MS);
+    }
+    function progOpen(){
+        if (!progDlg || typeof progDlg.showModal !== 'function' || progHidden) return;
+        progWanted = true;
+        progStart = progStored() || Date.now();
+        if (progTick) clearInterval(progTick);
+        progTick = setInterval(progTime, 1000);
+        if (!progDlg.open) progDlg.showModal();
+        progTime();
+    }
+    function progClose(){
+        progWanted = false;
+        if (progTick) { clearInterval(progTick); progTick = null; }
+        progStart = null; progSig = ''; progChanged = 0;
+        progUnmark();
+        if (progDlg && progDlg.open) progDlg.close();
+    }
+    function progRow(list, name, state, isGroup, label){
+        const li = document.createElement('li');
+        li.className = 'is-' + state + (isGroup ? ' is-group' : '');
+        const mark = document.createElement('span');
+        if (state === 'running') mark.className = 'ai-spinner';
+        else { mark.className = 'ai-prog-mark'; mark.textContent = state === 'done' ? '✓' : (state === 'error' ? '✕' : ''); }
+        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = name;
+        const st = document.createElement('span'); st.className = 'st'; st.textContent = label || PROG_LABEL[state] || '';
+        li.append(mark, nm, st); list.appendChild(li);
+    }
+    function progRender(p){
+        if (!progDlg) return;
+        if (!p || !p.active) { progClose(); return; }
+        if (!progStored()) return;   // работу запустили не из этой вкладки (админ, соседняя загрузка) — хватает спиннера
+        progOpen();
+        const chats = p.chats || [], total = p.total || 0, done = p.done || 0;
+        // Продвижение: изменились состояния — сбрасываем отсчёт «зависло»
+        const sig = JSON.stringify([chats.map(function(c){ return c.state; }), p.group]);
+        if (sig !== progSig) { progSig = sig; progChanged = Date.now(); }
+        const busy = chats.filter(function(c){ return c.state === 'running' || c.state === 'queued'; }).length;
+        const hasGroup = p.group && p.group !== 'none';
+        let text = 'Запускаем…';
+        if (busy) text = 'Разобрано ' + done + ' из ' + total + ' ' + aiPlural(total, 'переписки', 'переписок', 'переписок');
+        else if (p.group === 'running') text = 'Разборы готовы, собирается сводка группы';
+        progDlg.querySelector('[data-prog-text]').textContent = text;
+        // Шаги: каждая переписка + сводка; сводку засчитываем, когда окно закрывается
+        const steps = total + (hasGroup ? 1 : 0);
+        const pct = steps ? Math.round(100 * done / steps) : 0;
+        const bar = progDlg.querySelector('.ai-prog-bar');
+        bar.firstElementChild.style.width = pct + '%'; bar.setAttribute('aria-valuenow', String(pct));
+        const list = progDlg.querySelector('[data-prog-list]');
+        list.textContent = '';
+        chats.forEach(function(c){ progRow(list, c.name, c.state, false); });
+        if (hasGroup) progRow(list, 'Сводка группы', p.group === 'running' ? 'running' : 'queued', true,
+                             p.group === 'running' ? 'собирается…' : 'после разборов');
+    }
+    // Перерисовка блока: раскрытые <details> (по тексту заголовка) остаются раскрытыми.
+    // Пока внутри открыта форма «Не согласен» — не трогаем, иначе текст спора пропадёт; повторим на следующем опросе.
+    function replaceKeepOpen(el, html){
+        if (el.querySelector('.fb-form')) return false;
+        const key = function(d){ const s = d.querySelector('summary'); return s ? s.textContent.replace(/\s+/g, ' ').trim() : ''; };
+        const open = {};
+        el.querySelectorAll('details[open]').forEach(function(d){ open[key(d)] = true; });
+        el.innerHTML = html;
+        el.querySelectorAll('details').forEach(function(d){ if (open[key(d)]) d.open = true; });
+        return true;
+    }
+    // У каждого блока ИИ версия (data-ai-ver): сервер присылает HTML только блоков с другой версией.
+    // Перерисовываем только изменившиеся: иначе сворачиваются раскрытые «Критерии общения»,
+    // сбрасываются вкладка фазы и раскрытые блоки сводки.
+    function aiVersions(){
+        const have = {};
+        document.querySelectorAll('[data-ai-panel]').forEach(function(el){ have[el.dataset.aiPanel] = el.dataset.aiVer || ''; });
+        return have;
+    }
+    function applyAi(data){
+        const head = document.getElementById('ai-head');
+        if (head && typeof data.head === 'string') head.innerHTML = data.head;
+        // Сколько разборов доделает сборка сводки — для подтверждения «Собрать сводку»
+        const costBox = document.getElementById('ai-cost');
+        if (costBox && typeof data.ai_missing === 'number') costBox.dataset.missing = String(data.ai_missing);
+        const vers = data.vers || {};
+        if (data.panels) Object.keys(data.panels).forEach(function(id){
+            const el = document.getElementById('ai-panel-' + id);
+            if (!el || (vers[id] && el.dataset.aiVer === vers[id])) return;
+            // Открыта форма «Не согласен» — версию не меняем, панель придёт снова на следующем опросе
+            if (replaceKeepOpen(el, data.panels[id])) el.dataset.aiVer = vers[id] || '';
+        });
+        const g = document.getElementById('ai-group');
+        if (g && typeof data.group === 'string' && data.group && !(data.gver && g.dataset.aiVer === data.gver)) {
+            if (replaceKeepOpen(g, data.group)) { g.dataset.aiVer = data.gver || ''; if (window.markChatLinks) window.markChatLinks(); }
+        }
+        if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+        bindAiForms();
+    }
+    function aiRequest(){
+        if (!aiPost) return fetch('/analysis/' + AID + '/ai-status', { headers: { 'X-AI-Fetch': '1' } });
+        const g = document.getElementById('ai-group');
+        return fetch('/analysis/' + AID + '/ai-status', {
+            method: 'POST',
+            headers: { 'X-AI-Fetch': '1', 'X-CSRF-Token': CSRF, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ have: aiVersions(), group: g ? (g.dataset.aiVer || '') : '' }),
+        });
+    }
+    function pollOnce(){
+        aiRequest()
+            // POST отклонён (устаревший CSRF) — опрашиваем как раньше, GET отдаёт все блоки
+            .then(function(r){
+                if (aiPost && r.status === 403) { aiPost = false; return null; }
+                if (r.status === 401) { aiFail('Вы вышли из системы — войдите заново.'); return { stop: true }; }
+                return r.json();
+            })
+            .then(function(data){
+                if (data && data.stop) return;
+                if (data === null) { stopPoll(); pollOnce(); return; }
+                aiFails = 0; stopPoll();
+                // Таблица переписок и цифры в шапке считаются из готовых разборов —
+                // когда ИИ закончил, перерисовываем страницу целиком
+                if (aiWasRunning && !data.running) {
+                    if (progDlg && progDlg.open) progDlg.querySelector('[data-prog-text]').textContent = 'Готово, обновляем страницу…';
+                    location.reload(); return;
+                }
+                applyAi(data);
+                try { progRender(data.progress); } catch (e) {}   // окно не должно ломать опрос
+                if (data.running) { aiWasRunning = true; aiTimer = setTimeout(pollOnce, 4000); }
+            })
+            .catch(function(){
+                stopPoll();
+                if (aiFails++ < 3) aiTimer = setTimeout(pollOnce, 8000);
+                else {
+                    // Связь пропала — не держим страницу закрытой окном без обновлений и говорим об этом
+                    progClose();
+                    if (window.appAlert) appAlert('Связь с сервером пропала. Разбор продолжается на сервере — обновите страницу через минуту.', { title: 'Нет связи' });
+                }
+            });
+    }
+    function startPoll(){ stopPoll(); pollOnce(); }
+    // Запуск не удался: закрываем окно хода и говорим, что делать
+    function aiFail(text){
+        stopPoll(); progClose();
+        if (window.appAlert) appAlert(text, { title: 'Не получилось запустить' });
+    }
+    // Подтверждение действий ИИ: что именно будет пересоздано — из data-атрибутов #ai-cost (без цен)
+    function aiPlural(n, one, few, many){
+        var n10 = n % 10, n100 = n % 100;
+        return (n10 === 1 && n100 !== 11) ? one : (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) ? few : many;
+    }
+    // → {title, text, ok} для окна подтверждения; null — подтверждение не нужно
+    function aiConfirmText(f){
+        var box = document.getElementById('ai-cost');
+        if (!box || !f.dataset.aiKind) return null;
+        var d = box.dataset, kind = f.dataset.aiKind, first = f.dataset.aiFirst === '1';
+        var n = parseInt(d.n || '0', 10), miss = parseInt(d.missing || '0', 10);
+        var nTxt = n + ' ' + aiPlural(n, 'переписку', 'переписки', 'переписок');
+        if (kind === 'report') {
+            return { title: 'Пересоздать отчёт?', ok: 'Пересоздать',
+                     text: 'ИИ заново разберёт ' + nTxt + (n >= 2 ? ' и соберёт сводку' : '') +
+                           '. Прошлые разборы заменятся новыми, пока идёт обновление — они остаются на странице.' };
+        }
+        if (kind === 'group') {
+            var extra = miss ? ' Сначала ИИ разберёт ' + miss + ' ' + aiPlural(miss, 'переписку', 'переписки', 'переписок') + ' без разбора.' : '';
+            return { title: first ? 'Собрать сводку?' : 'Пересоздать сводку?', ok: first ? 'Собрать' : 'Пересоздать',
+                     text: 'Сводка по ' + n + ' ' + aiPlural(n, 'переписке', 'перепискам', 'перепискам') + '.' + extra };
+        }
+        if (kind === 'chat') {
+            return first ? { title: 'Сгенерировать разбор?', ok: 'Сгенерировать', text: 'ИИ разберёт эту переписку.' }
+                         : { title: 'Пересоздать разбор?', ok: 'Пересоздать', text: 'Прошлый разбор этой переписки заменится новым.' };
+        }
+        return null;
+    }
+    function bindAiForms(){
+        document.querySelectorAll('form.ai-form').forEach(function(f){
+            if (f.dataset.bound) return; f.dataset.bound = '1';
+            f.addEventListener('submit', function(e){
+                e.preventDefault();
+                var ask = aiConfirmText(f);
+                // Бюджет ИИ на месяц превышен (только главному админу) — предупреждаем, но не блокируем
+                var bNote = (document.getElementById('ai-cost') || { dataset: {} }).dataset.budget;
+                function go(){
+                    // Отчёт и сводка — работа на минуты: сразу показываем окно хода, его наполнит опрос
+                    var nChats = parseInt(((document.getElementById('ai-cost') || { dataset: {} }).dataset.n) || '0', 10);
+                    if (f.dataset.aiKind === 'group' || (f.dataset.aiKind === 'report' && nChats >= 2)) {
+                        progHidden = false; progMark(Date.now());
+                        progRender({ active: true, chats: [] });
+                    }
+                    fetch(f.action, { method: 'POST', headers: { 'X-CSRF-Token': CSRF, 'Accept': 'application/json' }, redirect: 'manual' })
+                        .then(function(r){
+                            // Успех — перенаправление на отчёт (его не читаем); всё остальное — отказ
+                            if (r.type === 'opaqueredirect' || r.ok) return;
+                            if (r.status === 403) return aiFail('Сессия устарела — обновите страницу и повторите.');
+                            if (r.status === 401) return aiFail('Вы вышли из системы — войдите заново.');
+                            aiFail('Сервер не ответил — подождите минуту и повторите.');
+                        })
+                        .catch(function(){ aiFail('Нет связи с сервером — проверьте интернет и повторите.'); });
+                    setTimeout(startPoll, 800);  // дать серверу пометить статус «running»
+                }
+                if (!ask) { go(); return; }
+                appConfirm(ask.text, { title: ask.title, ok: ask.ok, note: bNote }).then(function(yes){ if (yes) go(); });
+            });
+        });
+    }
+    bindAiForms();
+    {% if ai_running %}startPoll();{% endif %}
+
+    // Вопросы к ИИ по вердикту
+    const qaForm = document.getElementById('qa-form');
+    function qaFill(item, q) {
+        item.dataset.status = q.status;
+        const box = item.querySelector('.qa-answer');
+        if (q.status === 'done') {
+            box.innerHTML = '<div class="ai-report qa-ans"></div>';
+            box.firstChild.innerHTML = q.html;  // html уже очищен на сервере
+            if (window.markChatLinks) window.markChatLinks();
+        } else if (q.status === 'error') {
+            box.innerHTML = '<div class="rp-error"></div>';
+            box.firstChild.style.marginBottom = '0';
+            box.firstChild.textContent = 'Ответ не получен. ' + (q.error || 'Задайте вопрос ещё раз.');
+        }
+    }
+    function qaPoll(item, fails) {
+        fails = fails || 0;
+        fetch('/analysis/' + AID + '/ask/' + item.dataset.qaId, { headers: { 'Accept': 'application/json' } })
+            .then(function(r){ return r.json(); })
+            .then(function(q){
+                if (q.status === 'running') { setTimeout(function(){ qaPoll(item); }, 3000); return; }
+                qaFill(item, q.status ? q : { status: 'error', error: q.error || 'Обновите страницу.' });
+            })
+            .catch(function(){
+                if (fails < 5) setTimeout(function(){ qaPoll(item, fails + 1); }, 8000);
+                else qaFill(item, { status: 'error', error: 'Нет связи с сервером — обновите страницу.' });
+            });
+    }
+    document.querySelectorAll('.qa-item[data-status="running"]').forEach(function(item){ qaPoll(item); });
+    if (qaForm) qaForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+        const err = document.getElementById('qa-err');
+        const btn = qaForm.querySelector('button');
+        err.textContent = ''; btn.disabled = true;
+        fetch('/analysis/' + AID + '/ask', { method: 'POST', headers: { 'X-CSRF-Token': CSRF, 'Accept': 'application/json' }, body: new FormData(qaForm) })
+            .then(function(r){
+                return r.json().then(function(d){ return { ok: r.ok, d: d }; },
+                                     function(){ return { ok: false, d: { error: 'Сервер не ответил — подождите минуту и повторите.' } }; });
+            })
+            .then(function(res){
+                btn.disabled = false;
+                if (!res.ok) { err.textContent = res.d.error || 'Не получилось отправить вопрос'; return; }
+                const q = res.d;
+                const item = document.createElement('div');
+                item.className = 'qa-item rp-qa-item';
+                item.dataset.qaId = q.id;
+                item.innerHTML = '<div class="rp-qa-head"><div class="rp-qa-label"><span>Вопрос</span><span class="rp-qa-meta"></span></div><div class="rp-qa-q"></div></div>'
+                    + '<div class="rp-qa-body"><div class="rp-qa-label"><span>Ответ ИИ</span></div>'
+                    + '<div class="qa-answer"><span class="rp-busy-inline" style="padding: 0"><span class="ai-spinner"></span>ИИ ищет ответ в переписках…</span></div></div>';
+                item.querySelector('.rp-qa-q').textContent = q.question;
+                item.querySelector('.rp-qa-meta').textContent = (q.asked_by ? q.asked_by + ' · ' : '') + q.created_at;
+                const empty = document.querySelector('.qa-empty');
+                if (empty) empty.remove();
+                document.getElementById('qa-list').appendChild(item);
+                qaForm.reset();
+                qaPoll(item);
+            })
+            .catch(function(){ btn.disabled = false; err.textContent = 'Нет связи с сервером'; });
+    });
+
+    // Вкладки фаз в «Итоге» (блок перерисовывается опросом — слушаем на документе)
+    document.addEventListener('click', function(e){
+        const tab = e.target.closest('[data-ph-tab]');
+        if (!tab) return;
+        const box = tab.closest('#ai-group') || document;
+        box.querySelectorAll('[data-ph-tab]').forEach(function(t){
+            const on = t === tab;
+            t.classList.toggle('on', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        box.querySelectorAll('[data-ph-panel]').forEach(function(p){
+            p.classList.toggle('hidden', p.dataset.phPanel !== tab.dataset.phTab);
+        });
+    });
+
+    // Строки таблицы переписок переключают разбор
+    const rows = Array.prototype.slice.call(document.querySelectorAll('[data-chat-tab]'));
+    const panels = Array.prototype.slice.call(document.querySelectorAll('.chat-panel'));
+    function activate(idx) {
+        idx = String(idx);
+        rows.forEach(function(row) {
+            const on = row.dataset.chatTab === idx;
+            row.setAttribute('aria-pressed', on ? 'true' : 'false');
+            row.classList.toggle('on', on);
+        });
+        panels.forEach(function(p) { p.classList.toggle('hidden', p.dataset.chatPanel !== idx); });
+    }
+    function jumpTo(idx, smooth) {
+        activate(idx);
+        const target = document.getElementById('detail');
+        if (target) target.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+    }
+    rows.forEach(function(row) {
+        row.addEventListener('click', function() {
+            jumpTo(row.dataset.chatTab, true);
+            if (history.replaceState) history.replaceState(null, '', '#chat-' + row.dataset.chatTab);
+        });
+    });
+    // Имя собеседника в примере приёма → его разбор (ИИ иногда пишет имя короче: «Xren» вместо «Xren Edrenly»)
+    function rowByName(name) {
+        const n = (name || '').trim().toLowerCase().replace(/ё/g, 'е');
+        if (!n) return null;
+        const norm = function(r) { return (r.dataset.chatName || '').trim().toLowerCase().replace(/ё/g, 'е'); };
+        return rows.find(function(r) { return norm(r) === n; })
+            || rows.find(function(r) { const m = norm(r); return m && (m.indexOf(n) === 0 || n.indexOf(m) === 0); })
+            || null;
+    }
+    // Пункт сводки знает саму переписку (data-open-aid) — тёзки не путаются; иначе ищем по имени
+    function rowFor(el) {
+        const p = el.dataset.openAid && document.getElementById('ai-panel-' + el.dataset.openAid);
+        const card = p && p.closest('.chat-panel');
+        return (card && rows.find(function(r) { return r.dataset.chatTab === card.dataset.chatPanel; }))
+            || rowByName(el.dataset.openChat);
+    }
+    function markChatLinks() {
+        document.querySelectorAll('[data-open-chat]').forEach(function(el) {
+            el.classList.toggle('no-link', !rowFor(el));
+        });
+    }
+    markChatLinks();
+    window.markChatLinks = markChatLinks;  // опрос перерисовывает сводку — пометку ставим заново
+    document.addEventListener('click', function(e) {
+        const el = e.target.closest('[data-open-chat]');
+        if (!el) return;
+        const row = rowFor(el);
+        if (!row) return;
+        e.preventDefault();
+        jumpTo(row.dataset.chatTab, true);
+        if (history.replaceState) history.replaceState(null, '', '#chat-' + row.dataset.chatTab);
+    });
+    const hm = /^#chat-(\d+)$/.exec(location.hash);
+    if (hm && document.getElementById('chat-' + hm[1])) jumpTo(hm[1], false);
+    // #a<id анализа> — ссылка на конкретную переписку (поиск, «На что обратить внимание»): открыть и подсветить
+    const ha = /^#a(\d+)$/.exec(location.hash);
+    const haPanel = ha && document.getElementById('ai-panel-' + ha[1]);
+    const haCard = haPanel && haPanel.closest('.chat-panel');
+    if (haCard) {
+        jumpTo(haCard.dataset.chatPanel, false);
+        haCard.classList.add('rp-flash');
+        setTimeout(function(){ haCard.classList.remove('rp-flash'); }, 2400);
+    }
+
+    // Подсветка текущего раздела в меню
+    const links = Array.prototype.slice.call(document.querySelectorAll('.rp-nav a'));
+    const secs = links.map(function(a){ return document.querySelector(a.getAttribute('href')); });
+    function markNav() {
+        let cur = 0;
+        secs.forEach(function(s, i){ if (s && s.getBoundingClientRect().top < 150) cur = i; });
+        links.forEach(function(a, i){ a.classList.toggle('on', i === cur); });
+    }
+    window.addEventListener('scroll', markNav, { passive: true });
+    // При печати раскрываем свёрнутые блоки («Цифры», критерии, история сводок)
+    window.addEventListener('beforeprint', function(){
+        document.querySelectorAll('.rp details:not([open])').forEach(function(d){ d.dataset.printOpened = '1'; d.open = true; });
+    });
+    window.addEventListener('afterprint', function(){
+        document.querySelectorAll('.rp details[data-print-opened]').forEach(function(d){ d.open = false; delete d.dataset.printOpened; });
+    });
+    markNav();
+});
+</script>
+<script>
+// «Не согласен»: инлайн-форма спора у пункта ИИ. Блоки разбора и сводки перерисовываются опросом — слушаем на документе.
+document.addEventListener('DOMContentLoaded', function() {
+    const AID = {{ analysis_id | tojson }};
+    const CSRF = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+    function closeForms() {
+        document.querySelectorAll('.fb-form').forEach(function(f) { f.remove(); });
+        document.querySelectorAll('.fb-open').forEach(function(el) { el.classList.remove('fb-open'); });
+    }
+    function openForm(ctl, item) {
+        const form = document.createElement('form');
+        form.className = 'fb-form';
+        form.innerHTML = '<label class="fb-label">Что не так?<textarea name="comment" rows="2" maxlength="1000" required></textarea></label>'
+            + '<div class="fb-row"><button type="submit" class="btn-primary">Отправить</button>'
+            + '<button type="button" class="fb-cancel">Отмена</button><span class="fb-err" role="alert"></span></div>';
+        form.fbCtl = ctl;
+        item.classList.add('fb-open');
+        item.appendChild(form);
+        form.querySelector('textarea').focus();
+    }
+    document.addEventListener('click', function(e) {
+        const btn = e.target.closest('.fb-btn');
+        if (btn) {
+            const ctl = btn.closest('.fb'), item = btn.closest('.fb-item');
+            if (!ctl || !item) return;
+            e.preventDefault();
+            const wasOpen = Array.prototype.some.call(item.children, function(c) { return c.classList.contains('fb-form'); });
+            closeForms();
+            if (!wasOpen) openForm(ctl, item);
+            return;
+        }
+        if (e.target.closest('.fb-cancel')) { e.preventDefault(); closeForms(); return; }
+        const un = e.target.closest('[data-fb-unhide]');
+        if (un) {
+            e.preventDefault();
+            un.disabled = true;
+            fetch('/admin/feedback/' + un.dataset.fbUnhide + '/unhide', { method: 'POST', headers: { 'X-CSRF-Token': CSRF, 'Accept': 'application/json' } })
+                .then(function(r) { if (r.ok) location.reload(); else un.disabled = false; })
+                .catch(function() { un.disabled = false; });
+        }
+    });
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && e.target.closest && e.target.closest('.fb-form')) closeForms();
+    });
+    document.addEventListener('submit', function(e) {
+        const form = e.target.closest('.fb-form');
+        if (!form) return;
+        e.preventDefault();
+        const ctl = form.fbCtl, item = form.parentElement;
+        const ta = form.querySelector('textarea'), btn = form.querySelector('button[type="submit"]'), err = form.querySelector('.fb-err');
+        const comment = ta.value.trim();
+        if (!comment) { err.textContent = 'Напишите, что не так'; ta.focus(); return; }
+        const fd = new FormData();
+        fd.append('kind', ctl.dataset.fbKind);
+        fd.append('aid', ctl.dataset.fbAid);
+        fd.append('item_type', ctl.dataset.fbType);
+        fd.append('item_text', ctl.dataset.fbText);
+        fd.append('comment', comment);
+        btn.disabled = true; err.textContent = '';
+        fetch('/analysis/' + AID + '/feedback', { method: 'POST', headers: { 'X-CSRF-Token': CSRF, 'Accept': 'application/json' }, body: fd })
+            .then(function(r) {
+                return r.json().then(function(d) { return { ok: r.ok, d: d }; },
+                                     function() { return { ok: false, d: { error: 'Сервер не ответил — подождите минуту и повторите.' } }; });
+            })
+            .then(function(res) {
+                btn.disabled = false;
+                if (!res.ok) { err.textContent = res.d.error || 'Не получилось отправить'; return; }
+                let mark = ctl.querySelector('.fb-mark');
+                if (!mark) {
+                    mark = document.createElement('span');
+                    mark.className = 'fb-mark'; mark.tabIndex = 0; mark.textContent = 'оспорено';
+                    ctl.insertBefore(mark, ctl.firstChild);
+                }
+                mark.title = (res.d.comments || []).join('\n');
+                if (item) { item.classList.add('fb-on'); item.classList.remove('fb-open'); }
+                form.remove();
+            })
+            .catch(function() { btn.disabled = false; err.textContent = 'Нет связи с сервером'; });
+    });
+});
+</script>
+{% endif %}
+{% endblock %}

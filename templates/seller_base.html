@@ -1,0 +1,833 @@
+{% extends "base.html" %}
+{% block title %}База продажника · {{ p.operator_name }} — Analis{% endblock %}
+{% block content %}
+{% import "_macros.html" as fmt %}
+{% import "_reason_cols.html" as rc %}
+{% set Bu = p.uploads[p.sel_b] %}
+{# Платные кнопки: суммы — только главному админу (sees_all); вывод ИИ по загрузке после разметки пишется сам (seller_notes.wake) #}
+{% set note_after = 'Если вывода ИИ по загрузке ещё нет, он напишется сам после разметки.' %}
+{% macro money(v) -%}{{ '%.1f' | format(v) | replace('.', ',') }}{%- endmacro %}
+{% macro dmy(s) -%}{% if s %}{{ s[8:10] }}.{{ s[5:7] }}.{{ s[:4] }}{% else %}—{% endif %}{%- endmacro %}
+{% macro dm(s) -%}{{ s[8:10] }}.{{ s[5:7] }}{%- endmacro %}
+<style>
+    .sb-crumbs { font-size: 15px; color: var(--muted); margin-bottom: 8px; } .sb-crumbs a { color: var(--muted); text-decoration: none; }
+    .sb-crumbs a:hover { color: var(--primary); text-decoration: underline; }
+    .sb-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 26px; }
+    .sb-card h2 { font-size: 18px; font-weight: 700; margin: 0 0 8px; }
+    .sb-card h3 { font-size: 16px; font-weight: 600; margin: 16px 0 4px; }
+    .sb-card p, .sb-card li { font-size: 16px; line-height: 1.55; color: #33373F; }
+    .sb-card ul.sb-list { margin: 0; padding-left: 20px; list-style: disc; }
+    .sb-h2 { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 12px; scroll-margin-top: 136px; }
+    .sb-h2 h2 { margin: 0; font-size: 22px; font-weight: 700; }
+    .sb-flag { font-size: 14px; color: var(--muted); }
+    .sb-table td, .sb-table th { font-size: 15px; }
+    .sb-table td { color: #33373F; }
+    .sb-table td.sb-sec { background: #F7F6F2; font-weight: 600; color: var(--muted); font-size: 14px; }
+    .sb-table .sb-old { display: block; font-weight: 400; font-size: 14px; color: var(--muted); }
+    /* «Ошибки» и «Сильные стороны» — одинаковая сетка столбцов (colgroup в items_table) */
+    .sb-items { table-layout: fixed; }
+    .sb-items th, .sb-items td { overflow-wrap: anywhere; } .sb-items .sb-nw { white-space: nowrap; }
+    .sb-items col.sb-col-item { width: 34%; } .sb-items col.sb-col-status { width: 250px; }     /* «Повторяется N загрузок подряд» — в одну строку */
+    .sb-cell { text-decoration: none; color: var(--ink); font-variant-numeric: tabular-nums; padding: 2px 6px; margin: 0 -6px; border-radius: 6px; }
+    .sb-cell:hover { background: #EFEDE7; } .sb-cell.sel { outline: 2px solid var(--primary); }
+    .sb-cell .q { color: var(--muted); font-size: 15px; }
+    .sb-num { font-variant-numeric: tabular-nums; }
+    .sb-pill { display: inline-block; padding: 3px 10px; border-radius: 9999px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+    .sb-pill.win { background: var(--win-bg); color: var(--win-ink); } .sb-pill.lose { background: var(--lose-bg); color: var(--lose-ink); }
+    .sb-pill.muted { background: #EFEDE7; color: #3F434B; }
+    /* Переписки по пункту (_seller_drill.html) */
+    .sb-dr { padding: 24px 28px; }
+    .sb-dr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+    .sb-dr-kicker { font-size: 14px; color: #6B7280; }
+    .sb-card h2.sb-dr-title { font-size: 22px; font-weight: 700; margin: 2px 0 6px; letter-spacing: -0.01em; }
+    .sb-card p.sb-dr-sum { font-size: 16px; color: #4A4F59; margin: 0; } .sb-dr-sum b { color: var(--ink); }
+    .sb-dr-close { font-size: 14px; color: #4A4F59; white-space: nowrap; padding: 6px 12px; border: 1px solid var(--line); border-radius: 9999px; text-decoration: none; }
+    .sb-dr-close:hover { background: #F4F2EE; }
+    .sb-dr-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 4px; }
+    .sb-dr-tab { display: flex; flex-direction: column; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--ink); font-size: 15px; font-weight: 500; line-height: 1.3; }
+    .sb-dr-tab small { font-size: 13px; font-weight: 400; color: #6B7280; }
+    .sb-dr-tab:hover { background: #F7F6F3; } .sb-dr-tab.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+    .sb-dr-group { margin-top: 22px; }
+    .sb-card .sb-dr-gh { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; margin: 0 0 4px; color: #33373F; }
+    .sb-dr-gh span { font-weight: 500; color: #6B7280; }
+    details.sb-dr-group > summary.sb-dr-gh { cursor: pointer; list-style: none; } details.sb-dr-group > summary.sb-dr-gh::-webkit-details-marker { display: none; }
+    .sb-dr-gh .sb-dr-more { margin-left: 4px; font-size: 14px; font-weight: 400; color: #4A4F59; text-decoration: underline; text-underline-offset: 3px; }
+    details[open] > .sb-dr-gh .sb-dr-more { display: none; }
+    .sb-dot { width: 9px; height: 9px; border-radius: 9999px; flex: none; }
+    .sb-dot.lose { background: #C9564B; } .sb-dot.win { background: #4E9A6D; } .sb-dot.q { background: #D6A73A; } .sb-dot.mute { background: #C4BFB5; }
+    .sb-dr-list { margin: 0; padding: 0; }
+    .sb-card li.sb-dr-item { list-style: none; padding: 12px 0; border-top: 1px solid #F0EEE9; }
+    .sb-dr-list li.sb-dr-item:first-child { border-top: 0; }
+    .sb-dr-line { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .sb-dr-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 16px; }
+    .sb-dr-acts { display: flex; align-items: flex-start; gap: 16px; flex: none; font-size: 15px; }
+    .sb-dr-fix summary { list-style: none; cursor: pointer; color: #4A4F59; font-size: 15px; }
+    .sb-dr-fix summary::-webkit-details-marker { display: none; }
+    .sb-dr-fix summary:hover, .sb-dr-fix[open] summary { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+    .sb-dr-fix[open] { position: relative; }
+    .sb-dr-form { position: absolute; right: 0; top: 28px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: max-content; max-width: 560px;
+                  padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(20, 20, 30, .12); }
+    .sb-dr-form .sb-note-src { width: 100%; margin-bottom: 2px; }
+    .sb-seg { padding: 6px 12px; border: 1px solid var(--line); border-radius: 9999px; background: #fff; font-size: 14px; color: var(--ink); cursor: pointer; }
+    .sb-seg:hover { background: #F4F2EE; } .sb-seg.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .sb-seg.ghost { border-style: dashed; color: #4A4F59; }
+    .sb-seg.cur { border-color: #9CA3AF; box-shadow: inset 0 0 0 1px #9CA3AF; }
+    .sb-dr-item .sb-quote { margin-top: 10px; }
+    .sb-dr-cl { font-size: 14px; color: #6B7280; margin-right: -8px; }
+    .sb-quote.client { border-left-color: #8FB3D9; background: #F5F8FC; }
+    .sb-dr-why { margin-top: 6px; font-size: 15px; line-height: 1.5; color: #4A4F59; } .sb-dr-why span { color: #6B7280; }
+    .sb-quote { margin-top: 8px; padding: 10px 14px; border-left: 3px solid #D9D5CC; border-radius: 0 10px 10px 0; background: #FAF9F6; font-size: 16px; line-height: 1.5; }
+    .sb-note-src { font-size: 15px; color: var(--muted); }
+    .q-by { font-size: .9em; color: var(--muted); white-space: nowrap; }
+    .sb-quote-by { display: block; margin-bottom: 2px; font-size: 14px; color: var(--muted); }
+    .sb-link { color: var(--primary); font-size: 15px; text-decoration: none; } .sb-link:hover { text-decoration: underline; }
+    .sb-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; justify-content: space-between; font-size: 15px; }
+    .sb-row { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+    .sb-ups > li { padding: 18px 24px; list-style: none; }
+    .sb-ups > li + li { border-top: 1px solid var(--line); }
+    .sb-up-name { font-size: 16px; font-weight: 700; color: var(--ink); }
+    .sb-up-meta { font-size: 15px; color: var(--muted); }
+    .sb-up-chats { margin: 12px 0 0; padding: 0; }
+    .sb-up-chats li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 8px 0; list-style: none; font-size: 15px; }
+    .sb-up-chats li + li { border-top: 1px solid #F0EEE9; }
+    .sb-up-chats .sb-who { font-weight: 600; color: var(--ink); }
+    .sb-up-chats .sb-why { color: #4A4F59; }
+    .sb-up-chats form { margin-left: auto; }
+    .sb-btn-sm { font-size: 14px; padding: .45rem .85rem; }
+
+    /* Окно хода разметки — как «Определить для всех» на странице причин (templates/reasons.html) */
+    .bf-card { padding: 22px 26px; }
+    .bf-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+    .bf-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+    .bf-title .spin { width: 16px; height: 16px; }
+    .bf-sub { margin-top: 4px; font-size: 15px; color: var(--muted); }
+    .bf-count { flex: none; font-size: 15px; color: var(--muted); white-space: nowrap; }
+    .bf-count b { font-size: 26px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .bf-track { height: 10px; margin-top: 16px; border-radius: 9999px; background: #EFEDE7; overflow: hidden; }
+    .bf-bar { display: block; height: 100%; border-radius: 9999px; background: var(--ink); transition: width .4s ease-out; }
+    .bf-card[data-bf-state="done"] .bf-bar { background: var(--win); }
+    .bf-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--muted); }
+    .bf-meta b { font-weight: 600; color: var(--ink); }
+    @media (prefers-reduced-motion: reduce) { .bf-bar { transition: none; } }
+    /* Вывод ИИ — две колонки пунктов */
+    .sb-note { padding: 24px 28px; }
+    .sb-note-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+    .sb-note-head h2 { margin: 0; }
+    .sb-note-acts { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+    @media (max-width: 899px) { .sb-note-head, .sb-note-acts { flex-wrap: wrap; } .sb-note-acts { flex-shrink: 1; } }
+    .sb-note-old { padding: 6px 12px; border-radius: 10px; background: #F3EBD6; color: #7A5A12; font-size: 14px; line-height: 1.45; }
+    .sb-note-sub { margin-top: 2px; font-size: 15px; color: var(--muted); }
+    .sb-lead { font-size: 17px !important; line-height: 1.6 !important; color: var(--ink) !important; max-width: 72rem; margin: 0 0 18px; }
+    /* навигация по разделам — под плитками; при прокрутке остаётся под шапкой сайта (65px) */
+    .sb-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 10px 0; }
+    @media (min-width: 900px) { .sb-nav { position: sticky; top: 65px; z-index: 20; background: var(--bg); } }
+    .sb-nav a { padding: 6px 14px; border: 1px solid var(--line); border-radius: 9999px; background: var(--surface); font-size: 14px; color: #33373F; text-decoration: none; }
+    .sb-nav a:hover { border-color: #CFCBC2; color: var(--ink); }
+    #note { scroll-margin-top: 126px; }
+    /* пункт вывода ИИ: совет в две строки, пример из переписки — по нажатию */
+    .sb-pt-d > summary { list-style: none; cursor: pointer; } .sb-pt-d > summary::-webkit-details-marker { display: none; }
+    .sb-pt-p { display: block; margin: 3px 0 0; font-size: 15px; line-height: 1.55; color: #4A4F59; }
+    .sb-pt-d:not([open]) > summary .sb-pt-p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .sb-pt-more { display: inline-block; margin-top: 2px; font-size: 13.5px; color: var(--primary); }
+    .sb-pt-d > summary:hover .sb-pt-more { text-decoration: underline; }
+    .sb-pt-d[open] .sb-pt-more .o, .sb-pt-d:not([open]) .sb-pt-more .c { display: none; }
+    /* одна загрузка без сравнения: таблица пунктов не растягивается на всю ширину */
+    .sb-narrow { max-width: 860px; } .sb-narrow .sb-items col.sb-col-item { width: auto; }
+    /* исходы «недавно / до этого» — в разделе «Исходы и причины» */
+    .sb-oc-trend .sb-oc-tr-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; }
+    .sb-oc-trend .sb-cmpl { margin-top: 12px; }
+    .sb-note-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .sb-note-col { border-radius: 14px; padding: 16px 18px; background: #FAF9F6; border: 1px solid #EFEDE7; }
+    .sb-note-col-h { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+    .sb-note-col.lose .sb-note-col-h { color: var(--lose-ink); } .sb-note-col.win .sb-note-col-h { color: var(--win-ink); }
+    .sb-points { margin: 0; padding: 0; }
+    .sb-points li { display: flex; gap: 12px; padding: 10px 0; list-style: none; }
+    .sb-points li + li { border-top: 1px solid #EFEDE7; }
+    .sb-pt-n { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: 1px; border-radius: 9999px; font-size: 13px; font-weight: 700; }
+    .sb-note-col.lose .sb-pt-n { background: var(--lose-bg); color: var(--lose-ink); } .sb-note-col.win .sb-pt-n { background: var(--win-bg); color: var(--win-ink); }
+    .sb-pt-st { font-size: 13px; padding: 0 8px; margin-right: 8px; vertical-align: 1px; }
+    .sb-pt-title { display: inline-block; font-size: 16px; font-weight: 600; color: var(--ink); text-decoration: none; }
+    .sb-pt-title:hover { color: var(--primary); text-decoration: underline; }
+    .sb-points p { margin: 3px 0 0; font-size: 15px !important; line-height: 1.55 !important; color: #4A4F59 !important; }
+    .sb-pt-ev { display: block; margin-top: 8px; padding: 8px 12px; border-left: 3px solid #D9D5CC; border-radius: 0 10px 10px 0; background: #fff; text-decoration: none; color: inherit; }
+    .sb-pt-ev.client { border-left-color: #8FB3D9; }
+    .sb-pt-ev:hover { border-left-color: var(--primary); }
+    .sb-pt-ev-h { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; color: var(--muted); }
+    .sb-pt-ev-h b { font-weight: 600; color: #4A4F59; }
+    .sb-pt-ev-q { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: 15px; line-height: 1.5; color: var(--ink); }
+    .sb-pt-ev-more { flex-shrink: 0; color: var(--primary); white-space: nowrap; }
+    .sb-note-empty { font-size: 15px !important; color: var(--muted) !important; margin: 0; }
+    .sb-tip { cursor: help; border-bottom: 1px dotted currentColor; }
+    /* Заголовки разделов с пояснением и счётом «лучше/хуже» */
+    .sb-h2-lede { margin: 4px 0 0; font-size: 15px; color: var(--muted); max-width: 60rem; }
+    .sb-tally { display: flex; gap: 8px; }
+    tr.sb-row-anchor, .sb-chip { scroll-margin-top: 136px; }
+    tr.sb-row-anchor:target td { background: #FFF8E6; }
+    /* Доля переписок — полоска + «2 из 5» */
+    .sb-cell { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .sb-bar { display: inline-block; width: 72px; height: 8px; border-radius: 9999px; background: #EFEDE7; overflow: hidden; flex: none; }
+    .sb-bar i { display: block; height: 100%; border-radius: 9999px; }
+    .sb-bar.lose i { background: #D9786F; } .sb-bar.win i { background: #5FA67E; } .sb-bar.ink i { background: #6B7280; }
+    .sb-frac { font-size: 15px; color: #4A4F59; white-space: nowrap; } .sb-frac b { color: var(--ink); font-weight: 600; }
+    .sb-frac.sb-na { color: var(--muted); }
+    .sb-quiet { border-top: 1px solid var(--line); padding: 14px 20px; }
+    .sb-quiet summary { cursor: pointer; font-size: 15px; color: var(--muted); }
+    .sb-quiet-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .sb-chip { padding: 5px 12px; border-radius: 9999px; background: #F3F1EC; color: #3F434B; font-size: 14px; text-decoration: none; }
+    .sb-chip:hover { background: #E9E6DF; }
+    /* Критерии и фазы — две карточки */
+    .sb-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 1100px) { .sb-grid2, .sb-note-cols { grid-template-columns: minmax(0, 1fr); } }
+    .sb-mini { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; }
+    .sb-mini h3 { margin: 0 0 12px; font-size: 16px; font-weight: 700; } .sb-mini h3 span { font-weight: 400; color: var(--muted); font-size: 14px; }
+    .sb-metric { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(110px, auto); align-items: center; gap: 12px; padding: 7px 0; font-size: 15px; }
+    .sb-metric.sb-m2 { grid-template-columns: minmax(0, 1fr) auto; }
+    .sb-metric .sb-bar { width: 100%; }
+    .sb-m-name { color: #33373F; } .sb-m-val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
+    .sb-m-total { border-top: 1px solid #EFEDE7; margin-top: 4px; padding-top: 10px; } .sb-m-total .sb-m-name { font-weight: 600; }
+    .sb-was { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+    .sb-mini .sb-m-val .sb-was { display: block; margin-left: 0; line-height: 1.3; }
+    .sb-m-group { margin: 12px 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: none; }
+    .sb-m-group:first-of-type { margin-top: 0; }
+    .sb-stack { display: flex; height: 12px; border-radius: 9999px; overflow: hidden; background: #EFEDE7; gap: 2px; }
+    .sb-stack i, .sb-legend i { display: block; }
+    .oc-win { background: #5FA67E; } .oc-lose { background: #D9786F; } .oc-ghost { background: #ECA9A1; } /* пропал — тоже провал: красный, светлее отказа */ .oc-unclear { background: #D9D5CC; } .oc-none { background: #EFEDE7; }
+    .sb-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 14px; color: #4A4F59; }
+    .sb-legend span { display: inline-flex; align-items: center; gap: 6px; } .sb-legend i { width: 10px; height: 10px; border-radius: 3px; }
+    .sb-legend b { font-weight: 600; color: var(--ink); }
+    .sb-alltable summary { cursor: pointer; font-size: 15px; color: var(--muted); }
+    .sb-q { display: inline-block; padding: 1px 7px; border-radius: 9999px; background: #F3EBD6; color: #7A5A12; font-size: 13px; font-weight: 600; cursor: help; white-space: nowrap; }
+    .sb-mini h3.sb-h3-next { margin-top: 22px; padding-top: 16px; border-top: 1px solid #EFEDE7; }
+    .sb-cell { flex-wrap: nowrap; }
+    /* История пункта: квадратик на загрузку, чем темнее — тем чаще */
+    .sb-ba { display: inline-flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
+    .sb-ba a { color: inherit; text-decoration: none; }
+    .sb-ba a:hover { text-decoration: underline; text-decoration-color: #C4BFB5; text-underline-offset: 3px; }
+    .sb-ba-n a { padding: 2px 0; }
+    .sb-ba-n { font-size: 15px; } .sb-ba-w { font-size: 13px; color: #6B7280; }
+    .sb-ba-last { font-size: 13px; color: #4A4F59; margin-top: 2px; } .sb-ba-last b { color: var(--ink); font-weight: 600; }
+    .sb-it { display: block; color: var(--ink); } .sb-sec-tag { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+    .sb-hist { display: inline-flex; flex-wrap: wrap; gap: 3px; vertical-align: middle; }
+    .sb-sqw { display: inline-block; padding: 2px 1px 4px; border-bottom: 2px solid transparent; line-height: 0; }
+    .sb-sq { display: inline-block; width: 15px; height: 15px; border-radius: 4px; }
+    .sb-sqw:hover .sb-sq { outline: 2px solid #9CA3AF; outline-offset: 1px; } .sb-sq.sel { outline: 2px solid var(--primary); outline-offset: 1px; }
+    .sb-sq.l0 { background: #E4E1DA; }
+    .sb-sq.lose.l1 { background: #F2C4BE; } .sb-sq.lose.l2 { background: #E38F86; } .sb-sq.lose.l3 { background: #C9564B; }
+    .sb-sq.win.l1 { background: #CBE5D4; } .sb-sq.win.l2 { background: #8CC5A1; } .sb-sq.win.l3 { background: #4E9A6D; }
+    .sb-sq.na { background: transparent; outline: 1px dashed #C4BFB5; outline-offset: -1px; }
+    .sb-sq.un { background: repeating-linear-gradient(45deg, #E4E1DA 0 3px, transparent 3px 6px); }
+    .sb-win { font-size: 15px; color: #4A4F59; white-space: nowrap; font-variant-numeric: tabular-nums; } .sb-win b { color: var(--ink); font-weight: 600; }
+    .sb-arrow { color: var(--muted); margin: 0 2px; } .sb-na { color: var(--muted); }
+    .sb-pill.maybe { background: transparent; box-shadow: inset 0 0 0 1px #CFCBC2; color: #4A4F59; cursor: help; }
+    .sb-pill[title] { cursor: help; }
+    .sb-quiet .sb-items { margin-top: 12px; }
+    .sb-empty-main { margin: 0; padding: 14px 20px; font-size: 15px; color: var(--muted); border-bottom: 1px solid var(--line); background: #FAF9F6; }
+    .sb-cmpl { margin-top: 4px; font-size: 14px; line-height: 1.4; color: #4A4F59; }
+    .sb-cmpl-a { display: inline-block; width: 1.1em; font-weight: 600; }
+    .sb-cmpl-w { font-weight: 600; } .sb-cmpl.win .sb-cmpl-a, .sb-cmpl.win .sb-cmpl-w { color: var(--win-ink); } .sb-cmpl.lose .sb-cmpl-a, .sb-cmpl.lose .sb-cmpl-w { color: var(--lose-ink); } .sb-cmpl.muted .sb-cmpl-a { color: var(--muted); }
+    .sb-cmpl-v { color: var(--muted); white-space: nowrap; }
+    .sb-kt-na { color: var(--muted); }
+    /* главные цифры — плитки во всю ширину */
+    .sb-kp { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 1100px) { .sb-kp { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .sb-kp-t { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px 16px; display: flex; flex-direction: column; }
+    .sb-kp-l { font-size: 15px; color: var(--muted); cursor: help; }
+    .sb-kp-n { margin-top: 4px; font-size: 32px; font-weight: 700; line-height: 1.15; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .sb-kp-n small { font-size: 15px; font-weight: 500; color: var(--muted); }
+    .sb-kp-st { min-height: 28px; margin-top: 8px; }
+    .sb-kp-d { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #EFEDE7; }
+    .sb-kp-d > div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 14px; }
+    .sb-kp-d dt { color: var(--muted); } .sb-kp-d dd { margin: 0; color: #33373F; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .sb-kt-note { margin: 0 0 20px; font-size: 14px; color: var(--muted); }
+    .sb-crit { display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600;
+               color: var(--lose-ink); background: #FDECEC; cursor: help; }
+    .sb-tm { font-size: 14px; color: #4A4F59; white-space: nowrap; }
+    .sb-tm-c { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .sb-tm-c.win { color: var(--win-ink); } .sb-tm-c.lose { color: var(--lose-ink); }
+    .sb-vm { margin-left: 6px; font-weight: 600; cursor: help; } .sb-vm.win { color: var(--win-ink); } .sb-vm.lose { color: var(--lose-ink); }
+    .sb-vm.muted { color: var(--muted); }
+    .sb-items col.sb-col-up { width: 104px; } .sb-items col.sb-col-pool { width: 122px; } .sb-items col.sb-col-team { width: 185px; }
+    .sb-h2 > div:first-child { flex: 1 1 0; min-width: 0; } .sb-tally { flex-shrink: 0; }
+    .sb-hc-th { padding: 12px 4px; text-align: center; font-weight: 600; white-space: nowrap; }
+    .sb-hc-th span { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+    .sb-hc-th .sb-tip { display: inline; font-size: inherit; font-weight: 600; color: inherit; }
+    .sb-hc-td { position: relative; padding: 8px 6px; text-align: center; white-space: nowrap; }
+    .sb-hc-box { position: relative; display: inline-block; }
+    .sb-hc-marks { position: absolute; top: -9px; right: -10px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+    .sb-hc-marks .sb-q { margin: 0; padding: 0 5px; font-size: 11px; }
+    .sb-hc.sb-hc-key { min-width: 0; width: 14px; height: 14px; padding: 0; border-radius: 4px; vertical-align: -2px; margin-right: 4px; }
+    .sb-items td.sb-tm-td { text-align: center; }
+    .sb-hc { display: inline-block; min-width: 72px; padding: 6px 8px; border-radius: 8px; font-size: 14px; font-variant-numeric: tabular-nums;
+             color: #4A4F59; text-decoration: none; box-shadow: inset 0 0 0 1px transparent; }
+    a.sb-hc:hover { box-shadow: inset 0 0 0 1px #9CA3AF; }
+    .sb-hc.sel { box-shadow: inset 0 0 0 2px var(--primary); }
+    .sb-hc.na { color: var(--muted); } .sb-hc.l0 { color: var(--muted); background: #F1EFEA; }
+    .sb-hc.lose.l1 { background: #FBE3E0; color: #7A2E26; } .sb-hc.lose.l2 { background: #F5C2BC; color: #6B241D; font-weight: 600; } .sb-hc.lose.l3 { background: #EE9E95; color: #5A1A14; font-weight: 600; }
+    .sb-hc.win.l1 { background: #E1F1E6; color: #24573A; } .sb-hc.win.l2 { background: #BFE0CB; color: #1D4A31; font-weight: 600; } .sb-hc.win.l3 { background: #96CBA9; color: #163D27; font-weight: 600; }
+    /* «Исходы и причины» и «Сравнить успешные и неуспешные» */
+    .sb-oc-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+    .sb-oc-c { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 9999px;
+               background: #fff; font-size: 15px; color: #3F434B; text-decoration: none; }
+    .sb-oc-c:hover { border-color: #C9C5BC; color: var(--ink); } .sb-oc-c b { font-variant-numeric: tabular-nums; color: var(--ink); }
+    .sb-cmp-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+    .sb-cmp h3 { margin: 0 0 4px; font-size: 18px; font-weight: 700; }
+    .sb-cmp-top p { margin: 0; font-size: 15px; line-height: 1.55; color: #4A4F59; max-width: 60rem; }
+    .sb-cmp-why { margin: 12px 0 0; font-size: 15px; color: var(--muted); }
+    .sb-cmp-past { margin-top: 16px; padding-top: 14px; border-top: 1px solid #F0EEE9; }
+    .sb-cmp-past h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+    .sb-cmp-past ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .sb-cmp-past li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 15px; }
+    .sb-cmp-past li span { color: var(--muted); }
+    .sb-hist-legend { margin-top: 8px; } .sb-hist-legend .sb-sq { width: 11px; height: 11px; border-radius: 3px; margin-right: 2px; }
+</style>
+{% include "_outcome_styles.html" %}
+<div class="py-8">
+    <div class="sb-crumbs"><a href="/sellers">Продажники</a> › {{ p.operator_name }}</div>
+    <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between mb-6">
+        <div class="min-w-0 max-w-3xl">
+            <h1 class="page-title">{{ p.operator_name }}</h1>
+            <p class="page-lede">{{ p.uploads | length }} {{ fmt.plural(p.uploads | length, 'загрузка', 'загрузки', 'загрузок') }} · {{ p.n_chats }} {{ fmt.plural(p.n_chats, 'переписка', 'переписки', 'переписок') }} · с {{ dmy(p.first_at) }}{% if base_at %} · база от {{ dm(base_at) }}{% endif %}</p>
+        </div>
+        {% if p.uploads | length > 1 %}
+        <form method="get" action="/sellers/{{ p.operator_id }}" class="flex flex-wrap items-end gap-2 lg:shrink-0">
+            <div><label class="field-label" for="sb-b">Состояние на</label>
+                <select id="sb-b" name="b" class="field field-sm" onchange="this.form.submit()">
+                    {% for u in p.uploads | reverse %}<option value="{{ u.batch_id }}"{% if u.num - 1 == p.sel_b %} selected{% endif %}>{{ u.label }}{% if loop.first %} — последняя{% endif %}</option>{% endfor %}
+                </select></div>
+            <noscript><button type="submit" class="btn-secondary">Показать</button></noscript>
+        </form>
+        {% endif %}
+    </div>
+
+    {% if tg_note %}<div class="cmp-note mb-4">{{ tg_note }}</div>{% endif %}
+    {% if nt_note %}<div class="cmp-note mb-4">{{ nt_note }}</div>{% endif %}
+    {% if prog %}
+    {% set processed = prog.done + prog.failed %}
+    <div class="cmp-card bf-card mb-4" data-bf-state="{{ prog.state }}" {% if prog.state == 'running' %}data-bf-live{% endif %} aria-live="polite">
+        <div class="bf-top">
+            <div class="min-w-0">
+                <div class="bf-title">{% if prog.state == 'running' %}<span class="spin" aria-hidden="true"></span>Идёт разметка переписок{% else %}Готово — переписки размечены{% endif %}</div>
+                <div class="bf-sub">{% if prog.state == 'running' %}Можно уйти со страницы — работа идёт на сервере. Когда закончится, страница обновится сама.{% elif prog.failed %}Не получилось: {{ prog.failed }} — их можно повторить в разделе «Загрузки» ниже.{% else %}Отметки — в таблицах ниже.{% endif %}</div>
+            </div>
+            <div class="bf-count"><b data-bf-processed>{{ processed }}</b> из <span data-bf-total>{{ prog.total }}</span></div>
+        </div>
+        <div class="bf-track" role="progressbar" aria-label="Размечено" aria-valuemin="0" aria-valuemax="{{ prog.total }}" aria-valuenow="{{ processed }}" data-bf-track><span class="bf-bar" data-bf-bar style="width: {{ prog.pct }}%"></span></div>
+        <div class="bf-meta">
+            <span>Готово: <b data-bf-done>{{ prog.done }}</b></span>
+            <span data-bf-failed-wrap {% if not prog.failed %}hidden{% endif %}>Не получилось: <b data-bf-failed>{{ prog.failed }}</b></span>
+            {% if prog.state == 'running' %}
+            <span>Осталось: <b data-bf-left>{{ prog.left }}</b></span>
+            <span data-bf-current-wrap {% if not prog.current %}hidden{% endif %}>Сейчас: <b data-bf-current>{{ prog.current or '' }}</b></span>
+            <span data-bf-eta-wrap {% if not prog.eta_sec %}hidden{% endif %}>До конца: <b data-bf-eta>{% if prog.eta_sec %}{{ 'меньше минуты' if prog.eta_sec < 60 else 'около ' ~ ((prog.eta_sec / 60) | round(0, 'ceil') | int) ~ ' мин' }}{% endif %}</b></span>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+    {% if budget_over and p.need_tag %}
+    <div class="cmp-note mb-4 sb-banner"><span>{{ budget_over }}</span>
+        <form method="post" action="/sellers/{{ p.operator_id }}/tag" data-confirm-title="Разметить?" data-confirm-ok="Разметить"
+              data-confirm="Разметить {{ p.need_tag | length }} {{ fmt.plural(p.need_tag | length, 'переписку', 'переписки', 'переписок') }}? {{ note_after }} Это платно{% if sees_all %}: около {{ money(p.need_tag | length * p.cost_per_chat) }} ${% endif %}.{% if budget_note %}&#10;&#10;{{ budget_note }}{% endif %}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+            <button type="submit" class="btn-secondary">Всё равно разметить</button></form></div>
+    {% endif %}
+    {% if p.retag_old %}
+    <div class="cmp-note mb-4 sb-banner"><span>{{ taxonomy_note }}</span>
+        <form method="post" action="/sellers/{{ p.operator_id }}/tag" data-confirm-title="Разметить заново?" data-confirm-ok="Разметить"
+              data-confirm="Разметить заново {{ p.retag_old | length }} {{ fmt.plural(p.retag_old | length, 'переписку', 'переписки', 'переписок') }}? {{ note_after }} Это платно{% if sees_all %}: около {{ money(p.retag_old | length * p.cost_per_chat) }} ${% endif %}.{% if budget_note %}&#10;&#10;{{ budget_note }}{% endif %}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+            <input type="hidden" name="ids" value="{{ p.retag_old | join(',') }}">
+            <button type="submit" class="btn-secondary">Разметить заново</button></form></div>
+    {% endif %}
+
+    {# Столбец статуса и «было» — только когда есть с чем сравнивать (одна загрузка или выбрана первая — без них) #}
+    {% set show_status = p.sel_a != p.sel_b %}
+    {#- Карточки и «Критерии и фазы» отвечают на один вопрос — как сейчас по сравнению с недавним прошлым:
+        «недавно» (две последние загрузки, маленькие — три) против «до этого» (столько же перед ними), с проверкой на случайность
+        (services/seller_base.near_block). «Что изменилось с начала» — таблица ошибок ниже. -#}
+    {% set N = p.near %}
+    {% set TM = p.team %}
+    {#- Главные цифры — четыре плитки (ниже). Без стрелок: направление видно по числам, а «лучше / хуже» — словом;
+        стрелка вниз рядом с «лучше» путала. -#}
+    {% set KROWS = [
+        {'name': 'Средняя оценка ИИ', 'unit': '', 'b': p.kpi.overall.b, 'c': N.cmp.overall, 'team': TM.overall if TM and TM.overall_ok else none,
+         'hint': 'ИИ ставит каждой переписке оценку от 0 до 10 — насколько хорошо продажник вёл разговор'},
+        {'name': 'Готовность клиента купить', 'unit': '', 'b': p.kpi.chance.b, 'c': N.cmp.chance, 'team': TM.chance if TM and TM.chance_ok else none,
+         'hint': 'ИИ по каждой переписке оценивает от 0 до 10, насколько клиент близок к тому, чтобы самому захотеть купить'},
+        {'name': 'Дошли до Ф4 · желание купить', 'unit': '%', 'b': p.kpi_f4.b, 'c': N.cmp.f4, 'team': TM.f4 if TM else none,
+         'hint': 'Доля переписок, где разговор дошёл до Ф4 · желание купить — фазы, на которой у клиента должно появиться собственное желание купить. Считаются и те, где на ней не получилось'},
+        {'name': 'С частыми напоминаниями', 'unit': '%', 'b': p.kpi_rem.b, 'c': N.cmp.rem, 'team': TM.rem if TM else none,
+         'hint': 'Доля переписок, где продажник напоминал о себе слишком часто: клиент не отвечал, а он два раза подряд и больше писал раньше нормы. Норма: первое напоминание — через сутки, каждое следующее — ещё через 2 дня. Одно раннее — не ошибка. Считаются переписки, где видно время сообщений'},
+    ] %}
+    {% set k_recent = N.before and N.recent.pooled %}
+    {% set k_vcodes = KROWS | selectattr('c') | map(attribute='c') | rejectattr('before', 'none') | rejectattr('now', 'none') | selectattr('verdict') | map(attribute='verdict.code') | list if N.before else [] %}
+    {% set k_show_v = k_vcodes | reject('in', ['few', 'scale']) | list | length > 0 %}
+    {#- ни по одной цифре сказать нечего — «мало переписок» один раз под плитками, а не на каждой -#}
+    {% set k_few_once = not k_show_v and k_vcodes | select('equalto', 'few') | list | length > 1 %}
+    {% macro kval(v, unit) %}{% if v is not none %}{{ v }}{{ unit }}{% else %}<span class="sb-kt-na">—</span>{% endif %}{% endmacro %}
+    {#- Плитки: число выбранной загрузки, плашка — вывод о перемене, ниже строки «недавно / до этого / команда» -#}
+    <div class="sb-kp mb-3">
+    {% for r in KROWS %}
+        {% set c = r.c %}
+        {% set ok = c and c.verdict and c.before is not none and c.now is not none %}
+        {% set v = c.verdict if ok else none %}
+        <section class="sb-kp-t">
+            <div class="sb-kp-l" title="{{ r.hint }}">{{ r.name }}</div>
+            <div class="sb-kp-n">{% if r.b is not none %}{{ r.b }}{% if r.unit %}<small>{{ r.unit }}</small>{% else %}<small> из 10</small>{% endif %}{% else %}—{% endif %}</div>
+            {% if N.before and not (k_few_once and 'scale' not in k_vcodes) %}<div class="sb-kp-st">
+            {%- if v and v.code in ('better', 'worse', 'maybe_better', 'maybe_worse') %}<span class="sb-pill {{ v.tone }}{% if v.tone == 'muted' %} maybe{% endif %}" title="{{ 'Разница есть, но переписок пока мало для твёрдого вывода' if v.tone == 'muted' else 'Разница больше той, что бывает случайно' }}">{{ v.label | capitalize }}</span>
+            {%- elif v and v.code == 'same' %}<span class="sb-pill muted" title="Разница не больше той, что бывает случайно">Без изменений</span>
+            {%- elif v and v.code == 'few' and not k_few_once %}<span class="sb-pill muted" title="Переписок пока мало, чтобы сравнивать">Мало переписок</span>
+            {%- elif v and v.code == 'scale' %}<span class="sb-pill muted" title="Оценки ставились по другой шкале — с новыми не сравниваем">Другая шкала</span>
+            {%- endif -%}
+            </div>{% endif %}
+            {% if k_recent or N.before or TM %}<dl class="sb-kp-d">
+                {% if k_recent %}<div title="Последние загрузки вместе: {{ N.recent.span }}"><dt>Недавно</dt><dd>{{ kval(c.now if ok else none, r.unit) }}</dd></div>{% endif %}
+                {% if N.before %}<div title="То, с чем сравниваем: {{ N.before.span }}"><dt>До этого</dt><dd>{% if v and v.code == 'scale' %}<span class="sb-kt-na">—</span>{% else %}{{ kval(c.before if ok else none, r.unit) }}{% endif %}</dd></div>{% endif %}
+                {% if TM %}<div title="Остальные продажники вместе ({{ TM.n_ops }}), у каждого — его последние загрузки (одна–две, а если они маленькие — до трёх): {{ TM.n }} {{ fmt.plural(TM.n, 'переписка', 'переписки', 'переписок') }}"><dt>Команда</dt><dd>{{ kval(r.team, r.unit) }}</dd></div>{% endif %}
+            </dl>{% endif %}
+        </section>
+    {% endfor %}
+    </div>
+    <p class="sb-kt-note">Крупно — {{ Bu.label }}.{% if not N.before and p.sel_b == 0 %} Первая загрузка — сравнивать пока не с чем.{% endif %}
+        {%- if N.before %} Сравнение: {{ 'недавно (' ~ N.recent.span ~ ')' if k_recent else N.recent.span }} против «до этого» ({{ N.before.span }}).{% endif %}
+        {%- if k_few_once %} Переписок пока мало, чтобы уверенно сказать, стало лучше или хуже.{% endif %}
+        {%- if k_show_v %}{% set k_sure = k_vcodes | select('in', ['better', 'worse']) | list %}{% set k_maybe = k_vcodes | select('in', ['maybe_better', 'maybe_worse']) | list %}
+        {%- if k_sure %} Цветом — только то, что изменилось не случайно: зелёным — к лучшему, красным — к худшему.{% endif %}
+        {%- if k_maybe %} «Похоже» — разница есть, но переписок пока мало для твёрдого вывода.{% endif %}{% endif %}</p>
+
+    <nav class="sb-nav" aria-label="Разделы страницы">
+        <a href="#note">Вывод ИИ</a><a href="#errors">Ошибки</a><a href="#strengths">Сильные стороны</a><a href="#criteria">Критерии и фазы</a>{% if oc is defined and oc %}<a href="#outcomes">Исходы и причины</a>{% endif %}<a href="#uploads">Загрузки</a>
+    </nav>
+
+    {# Вывод ИИ: коротко сверху, ниже две колонки — «над чем работать» и «стало лучше»; пункт ведёт к своей строке таблицы #}
+    {% set n = p.note %}
+    {% set n_running = n and n.status == 'running' and not n.dead %}
+    {% set prev_u = (p.uploads | selectattr('batch_id', 'equalto', p.prev_batch) | first) if p.prev_batch else none %}
+    {% macro point_text(t, parts=none) -%}{% if parts %}{{ fmt.quoted(parts) }}{% else %}{{ t }}{% endif %}{% if t and t[-1] not in '.!?…»)"' %}…{% endif %}{%- endmacro %}
+    {#- статус пункта — тот же, что в таблице ниже: в тексте ИИ цифры не повторяем -#}
+    {% set st_by = {} %}{% for r in p.error_rows + p.strength_rows %}{% set _ = st_by.update({r.code: r.status}) %}{% endfor %}
+    {% macro pt_status(code) -%}{% set st = st_by.get(code) %}{% if st and show_status and not (n and n.stale) %}<span class="sb-pill sb-pt-st {{ st.tone }}{% if st.code in ('maybe_better', 'maybe_worse') %} maybe{% endif %}"{% if st.hint %} title="{{ st.hint }}"{% endif %}>{{ st.label }}</span> {% endif %}{%- endmacro %}
+    {#- где это было: пример из переписки под пунктом (services/seller_base.point_evidence), ведёт к перепискам загрузки -#}
+    {% macro pt_ev(code, e) -%}{% if e %}
+        <a class="sb-pt-ev{% if e.quote_by == 'client' %} client{% endif %}" href="/sellers/{{ p.operator_id }}?{{ base_q }}&code={{ code }}&cell={{ e.batch_id | urlencode }}#drill" title="Показать переписки загрузки {{ e.num }} по этому пункту">
+        {%- if e.kind == 'quote' %}
+            <span class="sb-pt-ev-h"><span class="min-w-0">{% if e.when == 'before' %}Было раньше · {% elif code == 'e_reminders' %}Когда напоминал · {% endif %}Загрузка {{ e.num }} · <b>{{ e.client_name }}</b>
+                {%- if e.quote_by == 'seller' %} · пишет продажник{% elif e.quote_by == 'client' %} · пишет клиент{% endif %}</span>
+                {%- if e.more %}<span class="sb-pt-ev-more">ещё {{ e.more }} {{ fmt.plural(e.more, 'переписка', 'переписки', 'переписок') }} →</span>{% endif %}</span>
+            <span class="sb-pt-ev-q" title="{{ e.quote }}">{% if code == 'e_reminders' %}{{ e.quote }}{% else %}«{{ e.quote }}»{% endif %}</span>
+        {%- else %}
+            <span class="sb-pt-ev-h"><span class="min-w-0">{% if e.kind == 'missed' %}Не сделал · {% elif e.when == 'before' %}Было раньше · {% endif %}Загрузка {{ e.num }}:
+                <b>{{ e.names | join(', ') }}</b>{% if e.rest %} и ещё {{ e.rest }}{% endif %}</span><span class="sb-pt-ev-more">переписки →</span></span>
+        {%- endif %}</a>
+    {%- endif %}{%- endmacro %}
+    {#- пункт: название, совет в две строки; если есть пример — по нажатию раскрываются весь совет и пример со ссылкой -#}
+    {% macro pt_item(w, num) -%}{% set it = T.BY_CODE[w.code] %}
+                        <li><span class="sb-pt-n">{% if num %}{{ num }}{% else %}<i data-lucide="check" class="w-3.5 h-3.5"></i>{% endif %}</span><div class="min-w-0">
+                            <a class="sb-pt-title" href="#row-{{ w.code }}">{{ it.get('title', '') }}</a>
+                            {%- if w.ev %}
+                            <details class="sb-pt-d"><summary><span class="sb-pt-p">{{ pt_status(w.code) }}{{ point_text(w.advice or w.text, w.advice_parts) }}</span><span class="sb-pt-more"><span class="o">подробнее и пример ▸</span><span class="c">свернуть ▴</span></span></summary>{{ pt_ev(w.code, w.ev) }}</details>
+                            {%- else %}
+                            <p>{{ pt_status(w.code) }}{{ point_text(w.advice or w.text, w.advice_parts) }}</p>
+                            {%- endif %}</div></li>
+    {%- endmacro %}
+    <section class="sb-card sb-note mb-8" id="note">
+        <div class="sb-note-head">
+            <div class="min-w-0">
+                <h2>{{ 'Что изменилось — вывод ИИ' if show_status else 'Вывод ИИ' }}</h2>
+                <div class="sb-note-sub">{{ Bu.label }}{% if p.sel_b >= 2 %} — по всей истории, с загрузки 1{% elif prev_u %} по сравнению с «{{ prev_u.label }}»{% else %} — первая загрузка, сравнивать не с чем{% endif %}</div>
+            </div>
+            <div class="sb-note-acts">
+            {% if n and n.status == 'done' and (n.stale or n.untagged) %}<div class="sb-note-old">{% if n.stale %}<div><b>Вывод устарел:</b> отметки поменялись после него</div>{% endif %}{% if n.untagged %}<div>Не размечено переписок: {{ n.untagged }} — вывод без них</div>{% endif %}</div>{% endif %}
+            {% if not n_running %}
+            {% set has_note = n and n.status in ('done', 'error') %}
+            <form method="post" action="/sellers/{{ p.operator_id }}/note/{{ Bu.batch_id | urlencode }}" class="shrink-0"
+                  data-confirm-title="{{ 'Написать заново?' if has_note else 'Написать вывод?' }}" data-confirm-ok="Написать"
+                  data-confirm="{{ 'Написать вывод ИИ по загрузке заново?' if has_note else 'Написать вывод ИИ по загрузке?' }} Это платно{% if sees_all %}: около {{ cost_per_note | string | replace('.', ',') }} ${% endif %}.{% if budget_note %}&#10;&#10;{{ budget_note }}{% endif %}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+                <button type="submit" class="btn-secondary sb-btn-sm"><i data-lucide="{{ 'refresh-cw' if has_note else 'sparkles' }}" class="w-4 h-4"></i><span>{{ 'Обновить вывод' if has_note else 'Написать вывод' }}</span></button>
+            </form>
+            {% endif %}
+            </div>
+        </div>
+        {% if n and n.status == 'done' %}
+            <p class="sb-lead">{{ n.result.summary }}</p>
+            <div class="sb-note-cols">
+                <div class="sb-note-col lose">
+                    <div class="sb-note-col-h"><i data-lucide="target" class="w-4 h-4"></i>Над чем работать</div>
+                    {% if n.result.work_on %}
+                    <ol class="sb-points">{% for w in n.result.work_on if w.code in T.BY_CODE %}{{ pt_item(w, loop.index) }}{% endfor %}</ol>
+                    {% else %}<p class="sb-note-empty">ИИ не выделил, над чем работать.</p>{% endif %}
+                </div>
+                <div class="sb-note-col win">
+                    <div class="sb-note-col-h"><i data-lucide="trending-up" class="w-4 h-4"></i>{{ 'Стало лучше' if show_status else 'Получается хорошо' }}</div>
+                    {% if n.result.praise %}
+                    <ol class="sb-points">{% for w in n.result.praise if w.code in T.BY_CODE %}{{ pt_item(w, none) }}{% endfor %}</ol>
+                    {% else %}<p class="sb-note-empty">{{ 'Заметных улучшений ИИ не нашёл.' if show_status else 'Сильных сторон ИИ не выделил.' }}</p>{% endif %}
+                </div>
+            </div>
+        {% elif n_running %}<p class="sb-note-src">Вывод пишется…</p>
+        {% elif n and n.status == 'error' %}<p class="sb-note-src">{{ n.error | sentence }}</p>
+        {% else %}<p class="sb-note-src">Вывода пока нет: он напишется сам, когда будет размечена хотя бы половина переписок загрузки, — или нажмите «Написать вывод».</p>{% endif %}
+    </section>
+
+    {# Ошибки и сильные стороны: строка на пункт — статус по всей истории (services/seller_progress), «было → стало»
+       с номерами загрузок и квадратики по загрузкам. Сначала то, что требует внимания; пункты без заметных изменений
+       и «мало данных» — свёрнуты, «ни разу не встретились» — фишками. До второй загрузки — только цифры новой. #}
+    {% macro marks(c) -%}{% if c.disputed %}<span class="sb-q" title="Под вопросом: {{ c.disputed }} — проверка разметки не согласилась">?&#8239;{{ c.disputed }}</span>{% endif %}{% if c.old %}<span class="sb-q" title="Размечено по старому описанию пункта">стар.</span>{% endif %}{%- endmacro %}
+    {% macro team_cell(r) -%}{% if TM %}<td class="px-3 py-4 sb-tm-td">{% if r.team %}<span class="sb-tm" title="У остальных продажников (последние загрузки каждого): в {{ r.team.yes }} из {{ r.team.applicable }}">{{ r.team.pct }}%</span>{% if r.team.cmp %}<span class="sb-tm-c {{ r.team.cmp.tone }}"{% if r.team.cmp.tone == 'muted' %} title="Разница есть, но переписок пока мало для твёрдого вывода"{% endif %}>{{ r.team.cmp.label }}</span>{% endif %}{% else %}<span class="sb-na">повода не было</span>{% endif %}</td>{% endif %}{%- endmacro %}
+    {#- Столбцы — загрузки (до 4 последних; более ранние — одним столбцом «загрузки 1–k»), потом команда и вывод -#}
+    {% set UPS_MAX = 4 %}
+    {% macro heat(yes, app, kind) -%}{{ 'na' if not app else ('l0' if not yes else ('l1' if (100 * yes / app) < 34 else ('l2' if (100 * yes / app) < 67 else 'l3'))) }} {{ kind }}{%- endmacro %}
+    {% macro item_row(r, kind, hide_few=false) %}
+    {% set st = r.status %}
+    {% set old = r.cells[:-UPS_MAX] if r.cells | length > UPS_MAX + 1 else [] %}
+    <tr id="row-{{ r.code }}" class="sb-row-anchor">
+        <td class="px-5 py-4"><span class="sb-it">{{ r.title }}</span>{% if kind == 'lose' %}<span class="sb-sec-tag">{{ T.SECTION_LABELS[r.section] }}{% if r.is_crit %} <span class="sb-crit" title="Критичная ошибка: важен каждый случай, поэтому считаем поштучно, а не долей">критично</span>{% endif %}</span>{% endif %}</td>
+        {% if old %}{% set oy = old | sum(attribute='yes') %}{% set oa = old | sum(attribute='applicable') %}
+        <td class="sb-hc-td"><span class="sb-hc {{ heat(oy, oa, kind) }}" title="Загрузки 1–{{ old[-1].num }} вместе: {% if oa %}в {{ oy }} из {{ oa }}{% else %}повода не было{% endif %}">{% if oa %}{{ oy }} из {{ oa }}{% else %}—{% endif %}</span></td>{% endif %}
+        {% for c in (r.cells[-UPS_MAX:] if old else r.cells) %}
+        <td class="sb-hc-td"><span class="sb-hc-box"><a class="sb-hc {{ heat(c.yes, c.applicable, kind) }}{% if p.drill and p.drill.code == r.code and p.drill.batch_id == c.batch_id %} sel{% endif %}"
+               href="/sellers/{{ p.operator_id }}?{{ base_q }}&code={{ r.code }}&cell={{ c.batch_id | urlencode }}#drill"
+               title="{{ c.label }}: {% if c.applicable %}в {{ c.yes }} из {{ c.applicable }}{% elif c.untagged %}не размечено{% else %}повода не было{% endif %}. Нажмите — откроются переписки">
+            {%- if c.applicable %}{{ c.yes }} из {{ c.applicable }}{% elif c.untagged %}не разм.{% else %}—{% endif %}</a>{% if c.disputed or c.old %}<span class="sb-hc-marks">{{ marks(c) }}</span>{% endif %}</span></td>
+        {% endfor %}
+        {{ team_cell(r) }}
+        {% if show_status %}<td class="px-5 py-4">{% if st and not (hide_few and st.code == 'few') %}<span class="sb-pill {{ st.tone }}{% if st.code in ('maybe_better', 'maybe_worse') %} maybe{% endif %}"{% if st.hint %} title="{{ st.hint }}"{% endif %}>{{ st.label }}</span>{% endif %}</td>{% endif %}
+    </tr>
+    {% endmacro %}
+    {% set UP_COLS = (p.uploads[:p.sel_b + 1] | length) %}
+    {% macro head() %}<colgroup><col class="sb-col-item">{% for _ in range(UP_COLS if UP_COLS <= UPS_MAX + 1 else UPS_MAX + 1) %}<col class="sb-col-up{% if loop.first and UP_COLS > UPS_MAX + 1 %} sb-col-pool{% endif %}">{% endfor %}{% if TM %}<col class="sb-col-team">{% endif %}{% if show_status %}<col class="sb-col-status">{% endif %}</colgroup>{% endmacro %}
+    {% macro thead(rows) %}<thead><tr class="border-b bg-slate-50"><th class="px-5 py-3 text-left">Пункт</th>
+            {% set hc = rows[0].cells %}
+            {% set pool = hc | length > UPS_MAX + 1 %}
+            {% if pool %}<th class="sb-hc-th">Загрузки 1–{{ hc[-UPS_MAX - 1].num }}<span>{{ hc[0].label.split(' · ')[-1] }}–{{ hc[-UPS_MAX - 1].label.split(' · ')[-1] }}</span></th>{% endif %}
+            {% for c in (hc[-UPS_MAX:] if pool else hc) %}{% set lp = c.label.split(' · ') %}<th class="sb-hc-th{% if loop.last %} sb-hc-last{% endif %}">{{ lp[0] }}{% if lp | length > 1 %}<span>{{ lp[1:] | join(' · ') }}</span>{% endif %}</th>{% endfor %}
+            {% if TM %}<th class="sb-hc-th"><span class="sb-tip" title="Остальные продажники вместе, у каждого — его последние загрузки (одна–две, а если они маленькие — до трёх). «Лучше» и «хуже команды» — только если разница не случайна">Команда</span></th>{% endif %}
+            {% if show_status %}<th class="px-5 py-3 text-left"><span class="sb-tip" title="Вывод по всей истории. Серый «похоже…» — изменение видно, но переписок пока мало, чтобы говорить уверенно">Вывод</span></th>{% endif %}</tr></thead>{% endmacro %}
+    {% macro items_table(title, rows, kind, lede) %}
+    {% set quiet = rows | selectattr('quiet') | list if kind == 'lose' else [] %}
+    {% set loud = rows | rejectattr('quiet') | list if kind == 'lose' else rows %}
+    {% if show_status %}
+    {% set shown = loud | selectattr('group', 'lt', 9) | sort(attribute='group') %}
+    {% set calm = loud | selectattr('group', 'ge', 9) | list %}
+    {% set few_note = not shown and calm %}
+    {#- сравнивать уверенно не с чем: сверху — пункты, которые встретились в выбранной загрузке, остальное свёрнуто -#}
+    {% if few_note %}{% set shown = calm | selectattr('now') | selectattr('now.yes') | list %}{% set calm = calm | reject('in', shown) | list %}{% endif %}
+    {% else %}{% set shown, calm, few_note = loud, [], false %}{% endif %}
+    {#- как на списке продажников: «похоже, …» тоже в счёте, иначе итог расходится с плашками -#}
+    {% set n_win = (rows | selectattr('status') | selectattr('status.tone', 'equalto', 'win') | list | length)
+                 + (rows | selectattr('status') | selectattr('status.code', 'equalto', 'maybe_better') | list | length) %}
+    {% set n_lose = (rows | selectattr('status') | selectattr('status.tone', 'equalto', 'lose') | list | length)
+                  + (rows | selectattr('status') | selectattr('status.code', 'equalto', 'maybe_worse') | list | length) %}
+    <div class="sb-h2" id="{{ 'errors' if kind == 'lose' else 'strengths' }}"><div><h2>{{ title }}</h2><p class="sb-h2-lede">{{ lede }}</p>
+        <p class="sb-legend sb-hist-legend"><span>Цвет:</span><span><i class="sb-hc sb-hc-key {{ kind }} l3"></i>почти всегда</span><span><i class="sb-hc sb-hc-key {{ kind }} l2"></i>часто</span><span><i class="sb-hc sb-hc-key {{ kind }} l1"></i>иногда</span><span><i class="sb-hc sb-hc-key l0"></i>ни разу</span><span>«—» — повода не было</span></p></div>
+        {% if show_status and (n_win or n_lose) %}<div class="sb-tally">{% if n_win %}<span class="sb-pill win" title="Исправлено, исправляется, держится, появилось, стало лучше, а также «похоже, лучше» и «похоже, исправляется»">стало лучше: {{ n_win }}</span>{% endif %}{% if n_lose %}<span class="sb-pill lose" title="Критичные ошибки (каждый случай), откат, повторяется, новая ошибка, стало хуже, просело, пропало, а также «похоже, хуже»">требуют внимания: {{ n_lose }}</span>{% endif %}</div>{% endif %}
+    </div>
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden mb-8{% if not show_status and UP_COLS == 1 %} sb-narrow{% endif %}"><div class="overflow-x-auto">
+    {% if few_note %}<p class="sb-empty-main">Заметных изменений пока нет: переписок с поводом мало, чтобы сравнивать уверенно.{% if shown %} Ниже — пункты, которые {{ 'были' if kind == 'lose' else 'встретились' }} в выбранной загрузке, остальные свёрнуты.{% endif %}</p>{% endif %}
+    {% if shown %}
+    <table class="w-full data-table sb-table sb-items">
+        {{ head() }}
+        {{ thead(shown) }}
+        <tbody class="divide-y">{% for r in shown %}{{ item_row(r, kind, few_note) }}{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    {% if calm %}
+    <details class="sb-quiet"><summary>Без заметных изменений или мало данных — {{ calm | length }} {{ fmt.plural(calm | length, 'пункт', 'пункта', 'пунктов') }}</summary>
+        <table class="w-full data-table sb-table sb-items mt-3">{{ head() }}{{ thead(calm) }}<tbody class="divide-y">{% for r in calm %}{{ item_row(r, kind) }}{% endfor %}</tbody></table>
+    </details>
+    {% endif %}
+    {% if quiet %}
+    <details class="sb-quiet"><summary>Ни разу не встретились — {{ quiet | length }} {{ fmt.plural(quiet | length, 'пункт', 'пункта', 'пунктов') }}</summary>
+        <div class="sb-quiet-list">{% for r in quiet %}<a id="row-{{ r.code }}" class="sb-chip" href="/sellers/{{ p.operator_id }}?{{ base_q }}&code={{ r.code }}&cell={{ Bu.batch_id | urlencode }}#drill">{{ r.title }}</a>{% endfor %}</div>
+    </details>
+    {% endif %}
+    </div></div>
+    {% endmacro %}
+    {{ items_table('Ошибки', p.error_rows, 'lose', 'В скольких переписках была ошибка — из тех, где она могла случиться. Нажмите на цифры, чтобы открыть переписки.') }}
+    {% if p.drill and p.drill.code.startswith('e_') %}{% include "_seller_drill.html" %}{% endif %}
+    {{ items_table('Сильные стороны', p.strength_rows, 'win', 'В скольких переписках продажник это сделал — из тех, где это было уместно. Нажмите на цифры, чтобы открыть переписки.') }}
+    {% if p.drill and p.drill.code.startswith('s_') %}{% include "_seller_drill.html" %}{% endif %}
+
+    {# «Критерии и фазы» — «недавно» против «до этого», как карточки вверху (services/seller_base.near_block);
+       все загрузки по отдельности — таблицей ниже #}
+    {% macro val(v, unit='') -%}{% if v is none %}—{% else %}{{ v }}{{ unit }}{% endif %}{%- endmacro %}
+    {% macro of_n(v, n) -%}{% if n %}{{ v }} из {{ n }}{% else %}—{% endif %}{%- endmacro %}
+    {% set sa, sb = N.stats_b, N.stats_r %}
+    {% set has_before = N.before is not none %}
+    {% set scale_off = has_before and N.cmp.overall.verdict and N.cmp.overall.verdict.code == 'scale' %}
+    {#- стрелка у числа — только когда изменение не случайно: цветная — уверенно, серая — «похоже» -#}
+    {% macro vmark(c) -%}{% if c and c.verdict and c.verdict.code in ('better', 'worse', 'maybe_better', 'maybe_worse') and c.now is not none and c.before is not none %}<span class="sb-vm {{ c.verdict.tone }}" title="{{ c.verdict.label | capitalize }}, чем до этого{% if c.verdict.tone == 'muted' %}: разница есть, но переписок пока мало для твёрдого вывода{% endif %}">{{ '▲' if c.now > c.before else '▼' }}</span>{% endif %}{%- endmacro %}
+    {% macro was(v, unit='') -%}{% if has_before %}<span class="sb-was">до этого {{ val(v, unit) }}</span>{% endif %}{%- endmacro %}
+    <div class="sb-h2" id="criteria"><div><h2>Критерии и фазы</h2><p class="sb-h2-lede">{% if has_before %}Недавно — {{ N.recent.span }}, рядом — до этого ({{ N.before.span }}). Стрелка — изменение не случайно, серая — «похоже».{% if scale_off %} Шкалы оценок разные — баллы не сравниваем.{% endif %}{% else %}{{ N.recent.span | capitalize }} — более ранних нет, сравнивать пока не с чем.{% if sb.scale == 'old' %} Оценки — по старой шкале.{% elif sb.scale == 'mixed' %} Часть разборов оценена по другой шкале.{% endif %}{% endif %}</p></div></div>
+    <div class="sb-grid2 {{ 'mb-4' if p.all_cols | length > 1 else 'mb-8' }}">
+        <section class="sb-mini">
+            <h3>Оценки ИИ <span>из 10</span></h3>
+            {% for k in SCORE_KEYS %}{% set vb = sb.scores[k] %}
+            <div class="sb-metric"><span class="sb-m-name">{{ SCORE_RU[k] }}</span>
+                <span class="sb-bar ink"><i style="width: {{ ((vb or 0) * 10) | round | int }}%"></i></span>
+                <span class="sb-m-val">{{ val(vb) }}{{ vmark(N.cmp['score:' ~ k]) }}{% if not scale_off %}{{ was(sa.scores[k] if sa else none) }}{% endif %}</span></div>
+            {% endfor %}
+            <h3 class="sb-h3-next">Как пишет</h3>
+            {% set mb, ma = sb.median_response, (sa.median_response if sa else none) %}
+            <div class="sb-metric sb-m2"><span class="sb-m-name"><span class="sb-tip" title="В половине переписок продажник обычно отвечает быстрее этого, в половине — медленнее. В каждой переписке берётся её типичное время ответа">Медиана ответа</span></span><span class="sb-m-val">{% if mb is none %}—{% else %}{{ (mb / 60) | round | int }} мин{% endif %}{% if has_before %} <span class="sb-was">до этого {% if ma is none %}—{% else %}{{ (ma / 60) | round | int }} мин{% endif %}</span>{% endif %}</span></div>
+            {% set cb, ca = sb.script, (sa.script if sa else none) %}
+            <div class="sb-metric sb-m2"><span class="sb-m-name">Шлёт скрипт дословно</span><span class="sb-m-val">{% if cb is none %}—{% else %}{{ (cb * 100) | round | int }}%{% endif %}{% if has_before %} <span class="sb-was">до этого {% if ca is none %}—{% else %}{{ (ca * 100) | round | int }}%{% endif %}</span>{% endif %}</span></div>
+        </section>
+        <section class="sb-mini">
+            <h3>Фазы <span>из {{ sb.n }} {{ fmt.plural(sb.n, 'переписки', 'переписок', 'переписок') }}</span></h3>
+            {% for lbl, key in (('Дошли до', 'reach'), ('Прошли', 'achieved')) %}
+            <div class="sb-m-group">{{ lbl }}</div>
+            {% for k in (2, 3, 4) %}{% set vb = sb[key][k] %}
+            <div class="sb-metric"><span class="sb-m-name">Ф{{ k }} · {{ PH_RU[k] }}</span>
+                <span class="sb-bar ink"><i style="width: {{ ((vb * 100 / sb.n) if sb.n else 0) | round | int }}%"></i></span>
+                <span class="sb-m-val">{{ of_n(vb, sb.n) }}{{ vmark(N.cmp[key ~ ':' ~ k]) }}{% if has_before %} <span class="sb-was">до этого {{ of_n(sa[key][k], sa.n) }}</span>{% endif %}</span></div>
+            {% endfor %}{% endfor %}
+        </section>
+    </div>
+    {#- при одной загрузке в таблице был бы один столбец — всё это уже есть выше -#}
+    {% if p.all_cols | length > 1 %}
+    <details class="sb-alltable mb-8"><summary>Все загрузки таблицей</summary>
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden mt-3"><div class="overflow-x-auto">
+    <table class="w-full data-table sb-table">
+        <thead><tr class="border-b bg-slate-50"><th class="px-5 py-3 text-left">Показатель</th>
+            {% set any_strict = p.all_cols | selectattr('stats.scale', 'equalto', 'strict') | list | length > 0 %}
+            {% for u in p.all_cols %}<th class="px-5 py-3 text-left whitespace-nowrap">{{ u.label }}{% if u.stats.scale == 'old' %}<span class="sb-old">старая шкала</span>{% elif u.stats.scale == 'new' and any_strict %}<span class="sb-old" title="Оценено до строгой шкалы 22.12.2026 — баллы выше, чем дала бы она">шкала до 22.12</span>{% elif u.stats.scale == 'mixed' %}<span class="sb-old" title="Часть разборов загрузки — по другой шкале">разные шкалы</span>{% endif %}</th>{% endfor %}</tr></thead>
+        <tbody class="divide-y">
+            <tr><td class="px-5 py-2 sb-sec" colspan="{{ p.all_cols | length + 1 }}">Оценки ИИ, среднее из 10</td></tr>
+            {% for k in SCORE_KEYS %}
+            <tr><td class="px-5 py-3">{{ SCORE_RU[k] }}</td>{% for u in p.all_cols %}<td class="px-5 py-3 sb-num">{{ val(u.stats.scores[k]) }}</td>{% endfor %}</tr>
+            {% endfor %}
+            <tr><td class="px-5 py-3 font-semibold">Оценка ИИ</td>{% for u in p.all_cols %}<td class="px-5 py-3 sb-num font-semibold">{{ val(u.stats.overall) }}</td>{% endfor %}</tr>
+            <tr><td class="px-5 py-3">Готовность клиента купить</td>{% for u in p.all_cols %}<td class="px-5 py-3 sb-num">{{ val(u.stats.chance) }}</td>{% endfor %}</tr>
+            <tr><td class="px-5 py-2 sb-sec" colspan="{{ p.all_cols | length + 1 }}">Фазы</td></tr>
+            {% for k in (2, 3, 4) %}
+            <tr><td class="px-5 py-3">Дошли до Ф{{ k }} · {{ PH_RU[k] }}</td>{% for u in p.all_cols %}<td class="px-5 py-3 sb-num whitespace-nowrap">{{ of_n(u.stats.reach[k], u.stats.n) }}</td>{% endfor %}</tr>
+            {% endfor %}
+            {% for k in (2, 3, 4) %}
+            <tr><td class="px-5 py-3">Прошли Ф{{ k }} · {{ PH_RU[k] }}</td>{% for u in p.all_cols %}<td class="px-5 py-3 sb-num whitespace-nowrap">{{ of_n(u.stats.achieved[k], u.stats.n) }}</td>{% endfor %}</tr>
+            {% endfor %}
+            <tr><td class="px-5 py-2 sb-sec" colspan="{{ p.all_cols | length + 1 }}">Исходы</td></tr>
+            {% for k, lbl in (('bought', 'Купил'), ('refused', 'Отказался'), ('ghosted', 'Пропал'), ('unclear', 'Пока не ясно')) %}
+            <tr><td class="px-5 py-3">{{ lbl }}</td>{% for u in p.all_cols %}<td class="px-5 py-3 sb-num">{{ u.stats.outcomes[k] }}</td>{% endfor %}</tr>
+            {% endfor %}
+            <tr><td class="px-5 py-2 sb-sec" colspan="{{ p.all_cols | length + 1 }}">Как пишет</td></tr>
+            <tr><td class="px-5 py-3"><span class="sb-tip" title="В половине переписок продажник обычно отвечает быстрее этого, в половине — медленнее">Медиана ответа</span></td>{% for u in p.all_cols %}{% set v = u.stats.median_response %}<td class="px-5 py-3 sb-num whitespace-nowrap">{% if v is none %}—{% else %}{{ (v / 60) | round | int }} мин{% endif %}</td>{% endfor %}</tr>
+            <tr><td class="px-5 py-3">Шлёт скрипт дословно</td>{% for u in p.all_cols %}{% set v = u.stats.script %}<td class="px-5 py-3 sb-num">{% if v is none %}—{% else %}{{ (v * 100) | round | int }}%{% endif %}</td>{% endfor %}</tr>
+        </tbody>
+    </table></div></div>
+    </details>
+    {% endif %}
+
+    {#- Итог ИИ по группе целиком — другая мерка, чем «Средняя оценка ИИ» и «Дошли до Ф4» вверху; свёрнут, чтобы не путать -#}
+    {% if dyn is defined and dyn %}
+    <details class="sb-alltable mb-8"><summary>Уровень группы по итогам ИИ — по загрузкам</summary>
+        <p class="sb-h2-lede mt-3 mb-4">Это другая мерка, чем числа вверху страницы: здесь ИИ оценивает группу переписок целиком по итогу загрузки, а вверху — среднее по отдельным перепискам. Поэтому цифры могут не совпадать.</p>
+        {% set dyn_cards = dyn %}{% include "_dynamics_cards.html" %}
+    </details>
+    {% endif %}
+
+    {# «Исходы и причины» — исход и причина у переписок продажника (services/seller_outcomes.block): то же, что общая база
+       причин с фильтром по продажнику; список и правка исхода — там. Ниже — набор «успешные и неуспешные», собранный сам. #}
+    {% if oc is defined and oc %}
+    {% set oq = '/sellers/reasons?op=' ~ p.operator_id %}
+    {% set oc_c = oc.summary.counts %}
+    {{ rc.styles() }}
+    <div class="sb-h2" id="outcomes"><div><h2>Исходы и причины</h2><p class="sb-h2-lede">Чем закончились переписки и почему. Исход ИИ определяет по тексту; поправить его можно в списке переписок.{% if not sees_all %} Считаются только ваши загрузки.{% endif %}</p></div>
+        {% if oc.n %}<a class="sb-link" href="{{ oq }}&show=all#list">Все переписки и правка исхода →</a>{% endif %}</div>
+    {% if oc.n %}
+    <div class="sb-oc-counts">
+        {% for key, label, dot, sh in [('bought', 'Купили', 'win', 'buy'), ('refused', 'Отказались', 'lose', 'fail'), ('ghosted', 'Пропали', 'lose', 'fail'),
+                                       ('unclear', 'Пока не ясно', '', 'unclear'), ('pending', 'Без исхода', 'none', 'pending')] %}
+        {% if oc_c[key] or key in ('bought', 'refused') %}<a class="sb-oc-c" href="{{ oq }}&show={{ sh }}#list"><span class="oc-dot {{ dot }}" aria-hidden="true"></span>{{ label }} <b>{{ oc_c[key] }}</b></a>{% endif %}
+        {% endfor %}
+    </div>
+    <div class="mb-4">{{ rc.reason_cols(oc.summary, oq ~ '&') }}</div>
+    {% else %}
+    <p class="sb-note-src mb-4">Переписок с исходом пока нет.</p>
+    {% endif %}
+    {#- как менялись исходы: «недавно» против «до этого» (services/seller_base.near_block); при одном отрезке — не нужно, хватает счётчиков выше -#}
+    {% if has_before %}
+    {% set OC = (('bought', 'Купил', 'oc-win'), ('refused', 'Отказался', 'oc-lose'), ('ghosted', 'Пропал', 'oc-ghost'), ('unclear', 'Пока не ясно', 'oc-unclear')) %}
+    <section class="sb-mini sb-oc-trend mb-4">
+        <h3>Как менялись исходы</h3>
+        <div class="sb-oc-tr-cols">
+        {% for st, cap in [(sb, 'Недавно · ' ~ N.recent.span), (sa, 'До этого · ' ~ N.before.span)] %}
+            {% set tot = st.outcomes.values() | sum %}
+            <div><div class="sb-m-group">{{ cap }}</div>
+            <div class="sb-stack">{% for k, lbl, cls in OC %}{% set v = st.outcomes[k] %}{% if v %}<i class="{{ cls }}" style="flex: {{ v }}" title="{{ lbl }}: {{ v }}"></i>{% endif %}{% endfor %}{% if not tot %}<i class="oc-none" style="flex: 1"></i>{% endif %}</div>
+            <div class="sb-legend">{% for k, lbl, cls in OC %}<span><i class="{{ cls }}"></i>{{ lbl }} <b>{{ st.outcomes[k] }}</b></span>{% endfor %}</div></div>
+        {% endfor %}
+        </div>
+        {% set cb_ = N.cmp.bought %}
+        {% if cb_.verdict and cb_.now_n and cb_.before_n %}<div class="sb-cmpl {{ cb_.verdict.tone }}"><span class="sb-cmpl-a" aria-hidden="true">{% if cb_.verdict.code in ('better', 'worse', 'maybe_better', 'maybe_worse') %}{{ '▲' if cb_.now > cb_.before else '▼' }}{% elif cb_.verdict.code == 'same' %}≈{% else %}·{% endif %}</span>Купили: недавно {{ cb_.now_yes }} из {{ cb_.now_n }}, до этого {{ cb_.before_yes }} из {{ cb_.before_n }} — {{ cb_.verdict.label }}</div>{% endif %}
+    </section>
+    {% endif %}
+    <section class="sb-card sb-cmp mb-8">
+        <div class="sb-cmp-top">
+            <div class="min-w-0">
+                <h3>Сравнить успешные и неуспешные</h3>
+                <p>ИИ прочитает переписки, где купили, и те, где отказались или пропали, и найдёт, что помогает продать, что мешает и на какой фазе теряем. Набор соберётся сам: до 20 последних переписок, поровну тех и других{% if not oc.problem %} — сейчас подходит {{ oc.pick_n }}: купили {{ oc.pick_ok }}, отказались или пропали {{ oc.pick_bad }}{% endif %}. Сам разбор платный: его запускают на странице набора.</p>
+            </div>
+            {% if not oc.problem %}
+            <form method="post" action="/sellers/{{ p.operator_id }}/compare-set" class="lg:shrink-0">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn-primary"><i data-lucide="git-compare" class="w-4 h-4"></i><span>Собрать набор</span></button>
+            </form>
+            {% endif %}
+        </div>
+        {% if oc.problem %}<p class="sb-cmp-why">{{ oc.problem }}</p>{% endif %}
+        {% if oc.sets %}
+        <div class="sb-cmp-past">
+            <h4>Прошлые сравнения</h4>
+            <ul>{% for s in oc.sets %}
+                <li><a class="sb-link" href="/compare/sets/{{ s.id }}">{{ s.title }}</a>
+                    <span>{{ s.n }} {{ fmt.plural(s.n, 'переписка', 'переписки', 'переписок') }} · купили {{ s.ok }}, отказались или пропали {{ s.fail }} · {% if s.last_at %}разбор от {{ (s.last_at or '')[:10] | dt }}{% else %}без разбора{% endif %}</span></li>
+            {% endfor %}</ul>
+        </div>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    {# «Загрузки» — лента: отчёт загрузки, состояние разметки, переписки, которым нужна разметка #}
+    <div class="sb-h2" id="uploads"><h2>Загрузки</h2>
+        {% if p.need_tag and not budget_over %}
+        <form method="post" action="/sellers/{{ p.operator_id }}/tag" data-confirm-title="Разметить?" data-confirm-ok="Разметить"
+              data-confirm="Разметить {{ p.need_tag | length }} {{ fmt.plural(p.need_tag | length, 'переписку', 'переписки', 'переписок') }} по базе продажника? {{ note_after }} Это платно{% if sees_all %}: около {{ money(p.need_tag | length * p.cost_per_chat) }} ${% endif %}.{% if budget_note %}&#10;&#10;{{ budget_note }}{% endif %}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+            <button type="submit" class="btn-primary"><i data-lucide="tags" class="w-4 h-4"></i><span>Разметить {{ p.need_tag | length }}</span></button>
+        </form>
+        {% endif %}
+    </div>
+    <ul class="bg-white border border-slate-200 rounded-2xl overflow-hidden sb-ups">
+        {% for u in p.uploads | reverse %}
+        {% set t = u.tagging %}
+        <li>
+            <div class="sb-row">
+                <span class="sb-up-name">{{ u.label }}</span>
+                <span class="sb-up-meta">{{ u.chats | length }} {{ fmt.plural(u.chats | length, 'переписка', 'переписки', 'переписок') }}{% if u.stats.interim %} · ещё идут: {{ u.stats.interim }}{% endif %}</span>
+                {% if t.done %}<span class="sb-pill win">размечено: {{ t.done }}</span>{% endif %}
+                {% if t.running %}<span class="sb-pill muted">размечается: {{ t.running }}</span>{% endif %}
+                {% if t.error or t.interrupted %}<span class="sb-pill lose">ошибки: {{ t.error + t.interrupted }}</span>{% endif %}
+                {% if t.none or t.stale_text %}<span class="sb-pill muted">не размечено: {{ t.none + t.stale_text }}</span>{% endif %}
+                {% if u.can_open %}<a class="sb-link" style="margin-left: auto" href="/analysis/{{ u.first_id }}">Отчёт →</a>{% endif %}
+            </div>
+            {% set odd = u.chats | rejectattr('tag_state.code', 'in', ['done', 'none']) | list %}
+            {% if odd %}
+            <ul class="sb-up-chats">
+                {% for c in odd %}{% set code = c.tag_state.code %}
+                <li>
+                    <span class="sb-who">{{ c.client_name }}</span>
+                    <span class="sb-why">{{ c.tag_state.label | sentence }}</span>
+                    {% if c.data and code in ('error', 'interrupted', 'stale_text', 'analysis_newer') %}
+                    {% set again = code in ('stale_text', 'analysis_newer') %}
+                    <form method="post" action="/sellers/{{ p.operator_id }}/tag" data-confirm-title="{{ 'Разметить заново?' if again else 'Повторить разметку?' }}" data-confirm-ok="{{ 'Разметить' if again else 'Повторить' }}"
+                          data-confirm="{{ 'Разметить заново' if again else 'Повторить разметку' }} переписки «{{ c.client_name }}»? {{ note_after }} Это платно{% if sees_all %}: около 0,2 ${% endif %}.{% if budget_note %}&#10;&#10;{{ budget_note }}{% endif %}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+                        <input type="hidden" name="ids" value="{{ c.id }}">
+                        <button type="submit" class="btn-secondary sb-btn-sm">{{ 'Разметить заново' if again else 'Повторить' }}</button>
+                    </form>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+
+{% if prog and prog.state == 'running' %}
+<script>
+(function () {
+    // Ход разметки: опрос раз в 3 с; полоса и счётчики — без перезагрузки.
+    // Закончилось — перезагружаем один раз, но не посреди правки и не во скрытой вкладке.
+    var card = document.querySelector('[data-bf-live]');
+    if (!card) return;
+    var url = '/sellers/{{ p.operator_id }}/status', stopped = false, done = false, fails = 0, waitingVisible = false;
+    function $(n) { return card.querySelector('[data-bf-' + n + ']'); }
+    function setText(n, v) { var el = $(n); if (el) el.textContent = v; }
+    function show(n, on) { var el = $(n + '-wrap'); if (el) el.hidden = !on; }
+    function etaText(s) { return s < 60 ? 'меньше минуты' : 'около ' + Math.ceil(s / 60) + ' мин'; }
+    function render(d) {
+        var processed = (d.done || 0) + (d.failed || 0);
+        setText('processed', processed); setText('total', d.total || 0);
+        setText('done', d.done || 0); setText('failed', d.failed || 0); setText('left', d.left || 0);
+        show('failed', d.failed > 0);
+        setText('current', d.current || ''); show('current', !!d.current);
+        if (d.eta_sec) setText('eta', etaText(d.eta_sec)); show('eta', !!d.eta_sec);
+        var bar = $('bar'); if (bar) bar.style.width = (d.pct || 0) + '%';
+        var tr = $('track'); if (tr) { tr.setAttribute('aria-valuenow', processed); tr.setAttribute('aria-valuemax', d.total || 0); }
+    }
+    function editing() {
+        if (document.querySelector('details[open], dialog[open]')) return true;
+        var a = document.activeElement;
+        return !!(a && a.matches && a.matches('input, select, textarea'));
+    }
+    function finish() {
+        // Заметка «Разметка запущена» после окончания не нужна — убираем tg из адреса
+        var u = new URL(location.href);
+        if (u.searchParams.has('tg')) { u.searchParams.delete('tg'); location.replace(u.toString()); }
+        else location.reload();
+    }
+    function later(ms) { if (!stopped) setTimeout(step, ms); }
+    function step() {
+        if (stopped) return;
+        if (document.hidden) { waitingVisible = true; return; }
+        if (done) { if (editing()) later(2000); else finish(); return; }
+        fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (r) {
+                if (r.status === 401 || r.status === 403) { stopped = true; return null; }
+                if (!r.ok) throw new Error('status ' + r.status);     // сбой сервера — как нет сети
+                return r.json();
+            })
+            .then(function (d) {
+                if (stopped) return;
+                fails = 0;
+                if (d && d.state) {
+                    render(d);
+                    if (d.state !== 'running') { done = true; step(); return; }
+                }
+                later(3000);
+            })
+            .catch(function () { if (++fails >= 3) stopped = true; else later(10000); });
+    }
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && waitingVisible) { waitingVisible = false; step(); }
+    });
+    later(3000);
+})();
+</script>
+{% endif %}
+{% if tg_note or nt_note %}
+<script>
+(function () {
+    // Заметки «Разметка запущена» / «Вывод пишется» показаны — убираем tg и nt из адреса, чтобы не повторялись
+    // при обновлении страницы. Якорь (#drill) и остальные параметры остаются.
+    if (!window.history || !history.replaceState) return;
+    var u = new URL(location.href);
+    if (!u.searchParams.has('tg') && !u.searchParams.has('nt')) return;
+    u.searchParams.delete('tg'); u.searchParams.delete('nt');
+    history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+})();
+</script>
+{% endif %}
+{# Подтверждение data-confirm — общий обработчик в base.html; своих скриптов не добавлять, иначе спросит дважды #}
+<script>
+(function () {
+    function openTarget() {
+        var id = decodeURIComponent(location.hash.slice(1));
+        var el = id && document.getElementById(id);
+        var d = el && el.closest('details');
+        if (d && !d.open) { d.open = true; el.scrollIntoView({block: 'center'}); }
+    }
+    window.addEventListener('hashchange', openTarget);
+    // повторный клик по той же ссылке hashchange не вызывает — раскрываем и по клику
+    document.addEventListener('click', function (e) {
+        var a = e.target.closest && e.target.closest('a[href^="#row-"]');
+        if (a) setTimeout(openTarget, 0);
+    });
+    openTarget();
+})();
+</script>
+{% endblock %}

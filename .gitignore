@@ -1,0 +1,72 @@
+# Python
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual env
+.venv
+env/
+ENV/
+
+# IDE / editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Project specific
+.env
+logs/
+reports/
+font_cache/
+*.tar.gz
+
+# База, её копии и загруженные переписки — на GitHub не попадают никогда
+/data/
+*.db
+*.db.*
+*.db-*
+*.sqlite*
+
+# Настоящие переписки в примерах для тестов: лежат только на сервере
+/tests/fixtures/*
+!/tests/fixtures/.gitkeep
+*.pdf
+
+# Служебное
+node_modules/
+.playwright-mcp/
+.claude/
+/image.png
+/plans/_run*/
+.env.*
+!.env.example
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Misc
+.pytest_cache/
+.coverage
+htmlcov/

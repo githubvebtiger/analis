@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block content %}
+{% import "_macros.html" as fmt %}
+<div class="py-8">
+    <!-- Header -->
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-8">
+        <div>
+            <h1 class="page-title">Личный кабинет</h1>
+            <p class="page-lede">Оператор <span class="font-semibold">{{ current_user.username }}</span></p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            {% if report_id %}
+            <a href="/analysis/{{ report_id }}" class="btn-secondary">
+                <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
+                <span>Открыть последний анализ</span>
+            </a>
+            {% endif %}
+            <a href="/upload" class="btn-primary">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+                <span>Загрузить переписки</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- KPI cards -->
+    <div class="kpi-row mb-9">
+        <div class="kpi">
+            <div class="kpi-num">{{ total_chats }}</div>
+            <div class="kpi-label">Переписок проанализировано</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-num">{{ client_profiles | length }}</div>
+            <div class="kpi-label">Уникальных клиентов</div>
+        </div>
+    </div>
+
+    <!-- Общая статистика по всем перепискам -->
+    {% if overall and overall.reports %}
+    {% set stats_note = 'Медиана ответа: в каждой переписке берётся медиана времени ответа, затем медиана по всем перепискам. Соотношение — по сумме знаков всех переписок.' %}
+    {% include "_overall_stats.html" %}
+    {% endif %}
+
+    <div class="mb-10">
+        <div class="flex items-center justify-between mb-3">
+            <h2 class="font-semibold text-xl">Переписки</h2>
+            <span class="text-xs text-slate-600">{{ analyses | length }} шт.</span>
+        </div>
+        {% if analyses %}
+        <div class="mb-3">
+            <input type="text" id="client-search" aria-label="Поиск по клиентам" placeholder="Поиск по клиентам..."
+                   class="field field-sm max-w-sm">
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div class="overflow-x-auto">
+            <table class="w-full text-sm data-table">
+                <thead class="bg-slate-50">
+                    <tr>
+                        <th class="text-left p-4">Клиент</th>
+                        <th class="text-left p-4">Файл</th>
+                        <th class="text-left p-4">Дата</th>
+                        <th class="p-4"></th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y">
+                    {% for a in analyses %}
+                    <tr>
+                        <td class="p-4 font-medium">{{ a.client_name }}{% if a.batch_count and a.batch_count > 1 %} <span class="ml-1 text-xs font-normal text-slate-500">+{{ a.batch_count - 1 }}</span>{% endif %}</td>
+                        <td class="p-4 text-slate-600">{% if a.batch_count and a.batch_count > 1 %}{{ a.batch_count }} {{ fmt.plural(a.batch_count, 'переписка', 'переписки', 'переписок') }}{% else %}{{ a.original_filename }}{% endif %}</td>
+                        <td class="p-4 text-slate-600">{{ fmt.dt(a.created_at) }}</td>
+                        <td class="p-4 text-right">
+                            <a href="/analysis/{{ a.id }}" class="btn-secondary text-xs py-1.5">Открыть <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <span class="empty-ic"><i data-lucide="inbox" class="w-6 h-6"></i></span>
+            <div class="font-medium text-slate-700">Пока нет переписок</div>
+            <div class="text-sm text-slate-600 max-w-md">Здесь появятся переписки, которые загрузили вы. Отчёты по вам, загруженные руководителем, видит он.</div>
+        </div>
+        {% endif %}
+    </div>
+
+    {# Пустой кабинет: второй пустой блок про клиентов не показываем — всё сказано выше #}
+    {% if analyses %}
+    <div>
+        <h2 class="font-semibold text-xl mb-3">Мои клиенты</h2>
+        {% if client_profiles %}
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {% for name, prof in client_profiles.items() %}
+            <div class="bg-white border border-slate-200 rounded-2xl p-5">
+                <div class="font-semibold text-lg mb-3">{{ name }}</div>
+                <div class="grid grid-cols-2 gap-y-1.5 text-sm">
+                    <div class="text-slate-600">Переписок</div><div class="font-medium text-right">{{ prof.total_chats }}</div>
+                    <div class="text-slate-600">Ответов всего</div><div class="font-medium text-right">{{ prof.n_responses_total or '—' }}</div>
+                    <div class="text-slate-600">Медиана ответа</div><div class="font-semibold text-right">{{ fmt.dur(prof.median_response_seconds) }}</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <span class="empty-ic"><i data-lucide="users" class="w-6 h-6"></i></span>
+            <div class="font-medium text-slate-700">Пока нет клиентов</div>
+            <div class="text-sm text-slate-600">Клиенты появятся после загрузки переписок.</div>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<script>
+    const searchInput = document.getElementById('client-search');
+    if (searchInput) {
+        searchInput.addEventListener('input', function() {
+            const query = this.value.toLowerCase().trim();
+            document.querySelectorAll('table tbody tr').forEach(row => {
+                const rowText = row.textContent.toLowerCase();
+                row.style.display = rowText.includes(query) ? '' : 'none';
+            });
+        });
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="max-w-lg mx-auto py-12">
+    <h1 class="page-title mb-2">Настройки</h1>
+    <p class="page-lede mb-8">Смена пароля для {{ current_user.username }}</p>
+
+    {% if ok %}
+    <div class="alert alert-ok mb-5">Пароль обновлён.</div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-error mb-5">{{ error }}</div>
+    {% endif %}
+
+    {# Скрытые поля — в конце формы: первым ребёнком они дают лишний отступ сверху от space-y #}
+    <form action="/settings/password" method="post" class="bg-white border border-slate-200 rounded-2xl p-7 space-y-4">
+        <div>
+            <label for="f-current" class="field-label">Текущий пароль</label>
+            <input type="password" name="current" id="f-current" required class="field">
+        </div>
+        <div>
+            <label for="f-new" class="field-label">Новый пароль (от 10 символов)</label>
+            <input type="password" name="new" id="f-new" required minlength="10" class="field">
+        </div>
+        <div>
+            <label for="f-new2" class="field-label">Ещё раз</label>
+            <input type="password" name="new2" id="f-new2" required minlength="10" class="field">
+        </div>
+        <button type="submit" class="btn-primary">Сохранить пароль</button>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    </form>
+</div>
+{% endblock %}

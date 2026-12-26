@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+
+{% block title %}На что обратить внимание — Analis{% endblock %}
+
+{% block content %}
+{% import "_macros.html" as fmt %}
+<div class="py-8">
+    <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between mb-6">
+        <div class="min-w-0 max-w-3xl">
+            <h1 class="page-title">На что обратить внимание</h1>
+            <p class="page-lede">Переписки, где по разбору ИИ что-то пошло не так: проваленная фаза продажника, готовность клиента купить или шанс продолжения {{ low_chance }} из 10 и ниже, оценка ИИ {{ '%g' | format(low_overall) }} и ниже. Сверху — самые серьёзные.</p>
+        </div>
+        <div class="flex flex-wrap items-end gap-2 lg:flex-nowrap lg:shrink-0">
+            {% if items %}
+            <a href="/attention.csv?op={{ op or '' }}&stage={{ stage or '' }}" class="btn-secondary" title="Список с текущими фильтрами — файл для Excel"><i data-lucide="download" class="w-4 h-4"></i><span>Скачать CSV</span></a>
+            {% endif %}
+            {% if ops %}
+            <form method="get" action="/attention" class="flex flex-wrap items-end gap-2">
+                <div>
+                    <label for="at-op" class="field-label">Оператор</label>
+                    <select id="at-op" name="op" class="field field-sm" onchange="this.form.submit()">
+                        <option value="">все операторы</option>
+                        {% for o in ops %}<option value="{{ o.id }}"{% if op == o.id %} selected{% endif %}>{{ o.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="at-stage" class="field-label">Этап</label>
+                    <select id="at-stage" name="stage" class="field field-sm" onchange="this.form.submit()">
+                        <option value="">все этапы</option>
+                        <option value="1"{% if stage == 1 %} selected{% endif %}>Набивщик</option>
+                        <option value="2"{% if stage == 2 %} selected{% endif %}>Продажник</option>
+                    </select>
+                </div>
+                <noscript><button type="submit" class="btn-secondary">Показать</button></noscript>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if items %}
+    {#- Счётчики по видам проблем: одна переписка может попасть в несколько; нажатие — оставить в списке только этот вид -#}
+    {% set G = namespace(order=[], labels={}, counts={}) %}
+    {% for it in items %}{% for g in it.issues | map(attribute='group') | unique %}
+        {% if g not in G.counts %}{% set G.order = G.order + [g] %}{% set _ = G.counts.update({g: 0}) %}{% endif %}
+        {% set _ = G.counts.update({g: G.counts[g] + 1}) %}
+    {% endfor %}{% for i in it.issues %}{% set _ = G.labels.update({i.group: i.group_label}) %}{% endfor %}{% endfor %}
+    {% set RANK = {'phase_f2': 0, 'phase_f3': 1, 'phase_f4': 2, 'buy': 3, 'cont': 4, 'overall': 5} %}
+    <div class="at-sum">
+        <p class="at-sum-note">{{ items | length }} {{ fmt.plural(items | length, 'переписка', 'переписки', 'переписок') }} из {{ n_with_ai }} с разбором ИИ{% if op or stage %} · с учётом фильтров{% endif %}. В одной переписке бывает несколько проблем.</p>
+        <div class="at-chips" role="group" aria-label="Показать только">
+            <button type="button" class="at-chip on" data-g="">Все <b>{{ items | length }}</b></button>
+            {% set ordered = [] %}{% for r in range(6) %}{% for g in G.order %}{% if RANK.get(g, 9) == r %}{% set _ = ordered.append(g) %}{% endif %}{% endfor %}{% endfor %}
+            {% for g in G.order %}{% if g not in RANK %}{% set _ = ordered.append(g) %}{% endif %}{% endfor %}
+            {% for g in ordered %}
+            <button type="button" class="at-chip at-chip-{{ g.split('_')[0] }}" data-g="{{ g }}">{{ G.labels[g] }} <b>{{ G.counts[g] }}</b></button>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <div class="overflow-x-auto">
+        <table class="w-full text-sm data-table at-table">
+            <thead>
+                <tr class="border-b bg-slate-50">
+                    <th class="px-5 py-3 text-left at-who">Переписка</th>
+                    <th class="px-5 py-3 text-left">Что не так</th>
+                    <th class="px-5 py-3"></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y">
+                {% for it in items %}
+                <tr class="align-top" data-g=" {{ it.issues | map(attribute='group') | join(' ') }} ">
+                    <td class="px-5 py-4 at-who">
+                        <div class="at-client">{{ it.client_name }}{% if it.interim %} {{ fmt.interim_tag() }}{% endif %}</div>
+                        <div class="at-meta"><b>{{ it.operator_name }}</b> · {{ it.stage_label }}</div>
+                        <div class="at-meta">{{ fmt.dt(it.created_at) }}</div>
+                    </td>
+                    <td class="px-5 py-4">
+                        <ul class="at-issues">
+                            {% for i in it.issues %}
+                            <li class="at-issue at-{{ i.kind }}">
+                                <span class="at-tag">{{ i.title }}</span>
+                                {% if i.reason %}<span class="at-reason">{{ i.reason | ai_text }}</span>{% endif %}
+                                {% if i.example %}<div class="at-ex">{% for x in i.example %}<p title="{{ x.text }}">{% if x.who %}<b>{{ 'Клиент:' if x.who == 'client' else 'Оператор:' }}</b> «{{ x.text }}»{% else %}<b>Пример:</b> {{ x.text | ai_text }}{% endif %}</p>{% endfor %}</div>{% endif %}
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </td>
+                    <td class="px-5 py-4 text-right">
+                        <a href="/analysis/{{ it.analysis_id }}#a{{ it.analysis_id }}" class="btn-secondary text-xs py-1.5"><span>Открыть разбор</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+    {% elif n_with_ai %}
+    <div class="empty-state">
+        <span class="empty-ic"><i data-lucide="check-circle" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">{% if op or stage %}По этим фильтрам тревожных переписок нет{% else %}Тревожных переписок нет{% endif %}</div>
+        <div class="text-sm text-slate-600">Ни в одном разборе ИИ нет провала фазы, низкой готовности купить, низкого шанса продолжения или низкой оценки ИИ.</div>
+        {% if op or stage %}<a href="/attention" class="btn-secondary mt-3"><span>Сбросить фильтры</span></a>{% endif %}
+    </div>
+    {% elif op or stage %}
+    <div class="empty-state">
+        <span class="empty-ic"><i data-lucide="search-x" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">По этим фильтрам нет переписок с разбором ИИ</div>
+        <div class="text-sm text-slate-600">Выберите другого оператора или этап.</div>
+        <a href="/attention" class="btn-secondary mt-3"><span>Сбросить фильтры</span></a>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-ic"><i data-lucide="inbox" class="w-6 h-6"></i></span>
+        <div class="font-medium text-slate-700">Пока нет разборов ИИ</div>
+        <div class="text-sm text-slate-600">Список собирается из разборов переписок. Загрузите переписки и сгенерируйте разборы в отчёте.</div>
+        <a href="/upload" class="btn-primary mt-3"><i data-lucide="upload" class="w-4 h-4"></i><span>Загрузить переписки</span></a>
+    </div>
+    {% endif %}
+</div>
+<style>
+    .at-sum { display: grid; gap: 10px; margin-bottom: 14px; }
+    .at-sum-note { margin: 0; font-size: 14px; color: #4A4F59; }
+    .at-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .at-chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; border: 1px solid #E4E1D9;
+               background: #fff; font-size: 14px; color: var(--ink); cursor: pointer; }
+    .at-chip b { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .at-chip-phase b { color: #8A1F17; } .at-chip-buy b, .at-chip-cont b { color: #6B3F00; }
+    .at-chip:hover { border-color: #C9C5BB; }
+    .at-chip.on { background: var(--ink); border-color: var(--ink); color: #fff; } .at-chip.on b { color: #fff; }
+    .at-table tr.at-off { display: none; }
+    .at-who { width: 260px; }
+    .at-client { font-weight: 600; color: var(--ink); line-height: 1.4; }
+    .at-meta { margin-top: 2px; color: var(--muted); line-height: 1.4; }
+    .at-meta b { font-weight: 600; color: #33373F; }
+    .at-issues { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; min-width: 320px; max-width: 760px; }
+    .at-issue { display: grid; gap: 2px; }
+    .at-tag { justify-self: start; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #EFEDE7; color: var(--ink); }
+    .at-phase .at-tag { background: #FCE7E5; color: #8A1F17; }
+    .at-chance .at-tag { background: #FBEFD9; color: #6B3F00; }
+    .at-reason { color: #33373F; line-height: 1.45; }
+    .at-ex { margin-top: 4px; padding: 8px 12px; border-left: 3px solid #D9D5CC; border-radius: 0 10px 10px 0; background: #FAF9F6; }
+    .at-ex p { margin: 0; line-height: 1.5; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .at-ex p + p { margin-top: 4px; }
+    .at-ex b { font-weight: 600; color: var(--muted); }
+</style>
+<script>
+document.querySelectorAll('.at-chip').forEach(function (b) {
+    b.addEventListener('click', function () {
+        var g = b.dataset.g;
+        document.querySelectorAll('.at-chip').forEach(function (x) { x.classList.toggle('on', x === b); });
+        document.querySelectorAll('.at-table tbody tr').forEach(function (tr) {
+            tr.classList.toggle('at-off', !!g && tr.dataset.g.indexOf(' ' + g + ' ') < 0);
+        });
+    });
+});
+</script>
+{% endblock %}

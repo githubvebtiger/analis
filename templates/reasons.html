@@ -1,0 +1,290 @@
+{% extends "base.html" %}
+
+{% block title %}Причины отказов и покупок — Analis{% endblock %}
+
+{% block content %}
+{% from "_outcome_cell.html" import outcome_cell, plural with context %}
+{% include "_outcome_styles.html" %}
+{% import "_reason_cols.html" as rc %}{{ rc.styles() }}
+{# База причин: исход и причина у каждой переписки продажника. Сверху — итоги и ход «Определить для всех»,
+   дальше причины в двух колонках («Почему отказали» / «Почему купили»): причина — ссылка, фильтрует таблицу.
+   Таблица — как на «Внимание»: вкладки show (все / отказались / купили / пока не ясно / без исхода / нет текста). #}
+<style>
+    /* Сводка исходов — как «Общая статистика» (kpi-row), с цветной точкой у подписи */
+    .rs-kpis .kpi-label { display: flex; align-items: center; gap: 8px; }
+
+    .rs-band { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 18px 24px; }
+    .rs-band-text { font-size: 16px; font-weight: 500; }
+
+    /* Ход очереди «для всех» (главный админ) */
+    .bf-card { padding: 22px 26px; }
+    .bf-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+    .bf-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+    .bf-title .spin { width: 16px; height: 16px; }
+    .bf-sub { margin-top: 4px; font-size: 15px; color: var(--muted); }
+    .bf-count { flex: none; font-size: 15px; color: var(--muted); white-space: nowrap; }
+    .bf-count b { font-size: 26px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .bf-track { height: 10px; margin-top: 16px; border-radius: 9999px; background: #EFEDE7; overflow: hidden; }
+    .bf-bar { display: block; height: 100%; border-radius: 9999px; background: var(--ink); transition: width .4s ease-out; }
+    .bf-card[data-bf-state="done"] .bf-bar { background: var(--win); }
+    .bf-card[data-bf-state="interrupted"] .bf-bar { background: #C08A2B; }
+    .bf-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--muted); }
+    .bf-meta b { font-weight: 600; color: var(--ink); }
+    .bf-recent { margin: 16px 0 0; padding: 14px 0 0; list-style: none; border-top: 1px solid #F0EEE9; display: grid; gap: 8px; }
+    .bf-recent:empty { display: none; }
+    .bf-recent::before { content: "Только что"; font-size: 13px; font-weight: 600; color: var(--muted); }
+    .bf-card:not([data-bf-state="running"]) .bf-recent::before { content: "Последние"; }
+    .bf-recent li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 15px; }
+    .bf-recent .bf-name { font-weight: 600; color: var(--ink); text-decoration: none; }
+    .bf-recent .bf-name:hover { color: var(--primary); text-decoration: underline; }
+    .bf-recent .bf-why { color: #4A4F59; }
+    @media (prefers-reduced-motion: reduce) { .bf-bar { transition: none; } }
+
+    /* Таблица переписок — как на «Внимание» */
+    .rs-list-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 8px 0 12px; scroll-margin-top: 90px; }
+    .rs-list-head h2 { margin: 0; font-size: 22px; font-weight: 700; }
+    .rs-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+    .rs-seg a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9999px; border: 1px solid var(--line); background: #fff;
+                font-size: 14px; font-weight: 600; color: #3F434B; text-decoration: none; }
+    .rs-seg a:hover { border-color: #C9C5BC; color: var(--ink); }
+    .rs-seg a[aria-current="page"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .rs-seg .n { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .rs-seg a[aria-current="page"] .n { color: rgba(255,255,255,.72); }
+    .rs-chip { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 6px 8px 6px 14px; border-radius: 9999px; background: #F1EFEA; font-size: 15px; }
+    .rs-chip a { display: inline-flex; padding: 3px; border-radius: 9999px; color: var(--muted); }
+    .rs-chip a:hover { background: #E4E1D9; color: var(--ink); }
+    .rs-table td { font-size: 16px; }
+    .rs-table td .btn-secondary { font-size: 14px; }
+    .rs-table .rs-name { font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+    .rs-table .rs-name:hover { color: var(--primary); text-decoration: underline; }
+    .rs-table .rs-oc { min-width: 440px; }
+    /* Строки компактные: переписок десятки — исход, причина и одна строка цитаты (целиком — по наведению) */
+    .rs-table .rs-who { width: 240px; min-width: 220px; }
+    .rs-table .rs-who .rs-name { overflow-wrap: normal; }
+    .rs-table .rs-meta { margin-top: 2px; font-size: 14px; color: var(--muted); }
+    .rs-table .rs-meta b { font-weight: 600; color: #33373F; }
+    .rs-table .oc { gap: 6px; }
+    .rs-table .oc-pill { padding: 2px 10px; font-size: 14px; }
+    .rs-table .oc-code { font-size: 16px; }
+    .rs-table .oc-why { font-size: 15px; line-height: 1.5; }
+    .rs-table .oc-quote { padding: 4px 12px; font-size: 15px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+    .rs-table .oc-edit > summary { font-size: 14px; }
+    .rs-empty { padding: 28px 24px; font-size: 15px; color: var(--muted); }
+</style>
+
+{% macro chats_word(n) -%}
+{%- set m10, m100 = n % 10, n % 100 -%}
+{{ 'переписки' if m10 == 1 and m100 != 11 else 'переписок' }}
+{%- endmacro %}
+{% macro qurl(sh, rc='') -%}
+/sellers/reasons?{{ base_q }}{% if base_q %}&{% endif %}show={{ sh }}{% if rc %}&reason={{ rc }}{% endif %}#list
+{%- endmacro %}
+
+{% set c = summary.counts %}
+{% set p = bf_progress %}
+{% set kind_n = kind_n or {} %}{% set show = show or 'all' %}{% set table = table if table is defined else rows %}
+
+<div class="py-8 cmp">
+    {% include "_sellers_tabs.html" %}
+    <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between mb-8">
+        <div class="min-w-0 max-w-3xl">
+            <h1 class="page-title">Причины отказов и покупок</h1>
+            <p class="page-lede">Исход и причина у каждой переписки продажника: ИИ определяет по тексту, вы можете поправить — ваша отметка главнее.</p>
+        </div>
+        <form method="get" action="/sellers/reasons" class="flex flex-wrap items-end gap-2 lg:shrink-0 cmp-noprint">
+            <input type="hidden" name="show" value="{{ show }}">
+            <div>
+                <label class="field-label" for="rs-op">Продажник</label>
+                <select class="field field-sm" id="rs-op" name="op" onchange="this.form.submit()">
+                    <option value="">все продажники</option>
+                    {% for oid, oname in ops %}<option value="{{ oid }}" {% if op_id == oid %}selected{% endif %}>{{ oname }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="field-label" for="rs-days">Период</label>
+                <select class="field field-sm" id="rs-days" name="days" onchange="this.form.submit()">
+                    <option value="" {% if not days %}selected{% endif %}>всё время</option>
+                    <option value="30" {% if days == 30 %}selected{% endif %}>30 дней</option>
+                    <option value="90" {% if days == 90 %}selected{% endif %}>90 дней</option>
+                </select>
+            </div>
+            <noscript><button type="submit" class="btn-secondary">Показать</button></noscript>
+        </form>
+    </div>
+
+    <div class="cmp-stack">
+        <div class="kpi-row rs-kpis" aria-label="Итоги">
+            {% for key, label, dot in [('bought', 'Купили', 'win'), ('refused', 'Отказались', 'lose'), ('ghosted', 'Пропали', 'lose'),
+                                       ('unclear', 'Пока не ясно', ''), ('pending', 'Без исхода', 'none')] %}
+            <div class="kpi">
+                <div class="kpi-num">{{ c[key] }}</div>
+                <div class="kpi-label"><span class="oc-dot {{ dot }}" aria-hidden="true"></span>{{ label }}</div>
+            </div>
+            {% endfor %}
+        </div>
+
+        {% if oc_note %}<div class="cmp-note">{{ oc_note }}</div>{% endif %}
+        {% if p %}
+        {% set processed = p.done + p.failed %}
+        <div class="cmp-card bf-card cmp-noprint" data-bf-state="{{ p.state }}" {% if p.state == 'running' %}data-bf-live{% endif %} aria-live="polite">
+            <div class="bf-top">
+                <div class="min-w-0">
+                    <div class="bf-title" data-bf-title>{% if p.state == 'running' %}<span class="spin" aria-hidden="true"></span>ИИ определяет исход переписок{% elif p.state == 'done' %}Готово — исход определён{% else %}Определение прервалось{% endif %}</div>
+                    <div class="bf-sub" data-bf-sub>{% if p.state == 'running' %}Можно уйти со страницы — работа идёт на сервере. Когда закончится, страница обновится сама.{% elif p.state == 'done' %}{% if p.left %}Без исхода осталось {{ p.left }}{% if need_ai %} — их можно определить кнопкой ниже{% endif %}. {% endif %}{% if p.failed %}Не получилось: {{ p.failed }} — такие переписки во вкладке «Без исхода», там можно запустить ещё раз.{% elif not p.left %}Результаты — в причинах и таблице ниже.{% endif %}{% else %}Сервер перезапускался. Осталось {{ p.left }}{% if need_ai %} — нажмите кнопку ниже, чтобы закончить{% endif %}.{% endif %}</div>
+                </div>
+                <div class="bf-count"><b data-bf-processed>{{ processed }}</b> из <span data-bf-total>{{ p.total }}</span></div>
+            </div>
+            <div class="bf-track" role="progressbar" aria-label="Определено" aria-valuemin="0" aria-valuemax="{{ p.total }}" aria-valuenow="{{ processed }}" data-bf-track><span class="bf-bar" data-bf-bar style="width: {{ p.pct }}%"></span></div>
+            <div class="bf-meta">
+                <span>Готово: <b data-bf-done>{{ p.done }}</b></span>
+                <span data-bf-failed-wrap {% if not p.failed %}hidden{% endif %}>Не получилось: <b data-bf-failed>{{ p.failed }}</b></span>
+                {% if p.state == 'running' %}
+                <span>Осталось: <b data-bf-left>{{ p.left }}</b></span>
+                <span data-bf-current-wrap {% if not p.current %}hidden{% endif %}>Сейчас: <b data-bf-current>{{ p.current or '' }}</b></span>
+                <span data-bf-eta-wrap {% if not p.eta_sec %}hidden{% endif %}>До конца: <b data-bf-eta>{% if p.eta_sec %}{{ 'меньше минуты' if p.eta_sec < 60 else 'около ' ~ ((p.eta_sec / 60) | round(0, 'ceil') | int) ~ ' мин' }}{% endif %}</b></span>
+                {% endif %}
+            </div>
+            <ul class="bf-recent" data-bf-recent aria-label="Только что определено">{% for it in p.recent %}<li><a class="bf-name" href="/analysis/{{ it.id }}">{{ it.name }}</a><span class="oc-pill {{ it.tone }}">{{ it.label }}</span>{% if it.reason %}<span class="bf-why">{{ it.reason }}</span>{% endif %}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+        {% if bf_note and not (p and p.state == 'running') %}<div class="cmp-note">{{ bf_note }}</div>{% endif %}
+        {% if sees_all and need_ai and not (p and p.state == 'running') %}
+        <div class="cmp-card rs-band cmp-noprint">
+            <span class="rs-band-text">{{ 'Во всей базе без исхода' if filtered else 'Без исхода' }} — {{ plural(need_ai, 'переписка', 'переписки', 'переписок') }}{% if filtered %} <span class="cmp-muted" style="font-weight: 400">— кнопка определит у всех, а не только у показанных</span>{% endif %}</span>
+            <form method="post" action="/compare/reasons/backfill" class="inline" data-confirm="ИИ определит исход у {{ need_ai }} {{ chats_word(need_ai) }} по очереди — примерно 2–4 цента за каждую.{% if budget_note %}&#10;&#10;{{ budget_note }}{% endif %}" data-confirm-title="Определить исход для всех?" data-confirm-ok="Определить">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+                <button type="submit" class="btn-primary">Определить для всех ({{ need_ai }})</button>
+            </form>
+        </div>
+        {% endif %}
+
+        {% if rows %}
+        {{ rc.reason_cols(summary, '/sellers/reasons?' ~ (base_q ~ '&' if base_q else ''), show, reason) }}
+
+        <section>
+            <div class="rs-list-head" id="list">
+                <h2>Переписки</h2>
+                <nav class="rs-seg cmp-noprint" aria-label="Какие переписки показать">
+                    {% for k, label in [('all', 'Все'), ('fail', 'Отказались и пропали'), ('buy', 'Купили'), ('unclear', 'Пока не ясно'), ('pending', 'Без исхода'), ('no_text', 'Нет текста')] %}
+                    {% if k in ('all', 'fail', 'buy') or kind_n[k] %}
+                    <a href="{{ qurl(k) }}" {% if show == k and not reason %}aria-current="page"{% endif %}>{{ label }} <span class="n">{{ kind_n[k] }}</span></a>
+                    {% endif %}
+                    {% endfor %}
+                </nav>
+            </div>
+            {% if reason %}
+            <div class="rs-chip">Причина: <b>{{ reason_label }}</b> · {{ table | length }}<a href="{{ qurl(show) }}" title="Показать все причины" aria-label="Снять фильтр по причине"><i data-lucide="x" class="w-4 h-4"></i></a></div>
+            {% endif %}
+            <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                {% if table %}
+                <div class="overflow-x-auto">
+                <table class="w-full text-sm data-table rs-table">
+                    <thead>
+                        <tr class="border-b bg-slate-50">
+                            <th class="px-5 py-3 text-left rs-who">Переписка</th>
+                            <th class="px-5 py-3 text-left">Исход и причина</th>
+                            <th class="px-5 py-3"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        {% for r in table %}
+                        <tr class="align-top">
+                            <td class="px-5 py-3 rs-who">
+                                <a href="/analysis/{{ r.id }}" class="rs-name">{{ r.client_name or 'Без имени' }}</a>
+                                <div class="rs-meta"><b>{{ r.operator_name or '—' }}</b> · {{ (r.created_at or '')[:10] | dt }}</div>
+                            </td>
+                            <td class="px-5 py-3 rs-oc">{{ outcome_cell(r, back, csrf_token) }}</td>
+                            <td class="px-5 py-3 text-right">
+                                <a href="/analysis/{{ r.id }}" class="btn-secondary text-xs py-1.5 whitespace-nowrap"><span>Открыть разбор</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                </div>
+                {% else %}
+                <p class="rs-empty">{% if show == 'no_text' %}Нет переписок без текста.{% elif show == 'pending' %}У всех переписок исход определён.{% else %}Таких переписок пока нет.{% endif %}</p>
+                {% endif %}
+            </div>
+            {% if show == 'no_text' %}<p class="cmp-muted" style="margin-top: 10px">Текст переписки не сохранён — ИИ не определит исход, пока файл не загрузят заново. Отметить исход можно вручную.</p>{% endif %}
+        </section>
+        {% else %}
+        <p class="cmp-muted" style="margin: 0; font-size: 15px">Переписок продажников {% if op_id or days %}за выбранный период или у этого продажника {% endif %}пока нет.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if p and p.state == 'running' %}
+<script>
+(function () {
+    // Ход очереди «для всех»: опрос раз в 3 с; полоса, счётчики, «сейчас» и последние результаты — без перезагрузки.
+    // Закончилось — перезагружаем один раз (bf=finished покажет итог), но не посреди правки и не во скрытой вкладке.
+    var card = document.querySelector('[data-bf-live]');
+    if (!card) return;
+    var url = '/compare/reasons/backfill/status', stopped = false, done = false, fails = 0, waitingVisible = false;
+    function $(n) { return card.querySelector('[data-bf-' + n + ']'); }
+    function setText(n, v) { var el = $(n); if (el) el.textContent = v; }
+    function show(n, on) { var el = $(n + '-wrap'); if (el) el.hidden = !on; }
+    function etaText(s) { return s < 60 ? 'меньше минуты' : 'около ' + Math.ceil(s / 60) + ' мин'; }
+    function render(d) {
+        var processed = (d.done || 0) + (d.failed || 0);
+        setText('processed', processed); setText('total', d.total || 0);
+        setText('done', d.done || 0); setText('failed', d.failed || 0); setText('left', d.left || 0);
+        show('failed', d.failed > 0);
+        setText('current', d.current || ''); show('current', !!d.current);
+        if (d.eta_sec) setText('eta', etaText(d.eta_sec)); show('eta', !!d.eta_sec);
+        var bar = $('bar'); if (bar) bar.style.width = (d.pct || 0) + '%';
+        var tr = $('track'); if (tr) { tr.setAttribute('aria-valuenow', processed); tr.setAttribute('aria-valuemax', d.total || 0); }
+        var ul = $('recent');
+        if (ul && Array.isArray(d.recent)) {
+            ul.textContent = '';
+            d.recent.forEach(function (it) {
+                var li = document.createElement('li');
+                var a = document.createElement('a'); a.className = 'bf-name'; a.href = '/analysis/' + it.id; a.textContent = it.name; li.appendChild(a);
+                var pill = document.createElement('span'); pill.className = 'oc-pill ' + it.tone; pill.textContent = it.label; li.appendChild(pill);
+                if (it.reason) { var w = document.createElement('span'); w.className = 'bf-why'; w.textContent = it.reason; li.appendChild(w); }
+                ul.appendChild(li);
+            });
+        }
+    }
+    function editing() {
+        if (document.querySelector('details.oc-edit[open], dialog[open]')) return true;
+        var a = document.activeElement;
+        return !!(a && a.matches && a.matches('input, select, textarea'));
+    }
+    function finish() {
+        var u = new URL(location.href);
+        u.searchParams.set('bf', 'finished'); u.hash = '';
+        location.replace(u.toString());
+    }
+    function later(ms) { if (!stopped) setTimeout(step, ms); }
+    function step() {
+        if (stopped) return;
+        if (document.hidden) { waitingVisible = true; return; }
+        if (done) { if (editing()) later(2000); else finish(); return; }
+        fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+            .then(function (r) {
+                if (r.status === 401 || r.status === 403) { stopped = true; return null; }
+                if (!r.ok) throw new Error('status ' + r.status);     // сбой сервера — как нет сети
+                return r.json();
+            })
+            .then(function (d) {
+                if (stopped) return;
+                fails = 0;
+                if (d && d.state) {
+                    render(d);
+                    if (d.state !== 'running') { done = true; step(); return; }
+                }
+                later(3000);
+            })
+            .catch(function () { if (++fails >= 3) stopped = true; else later(10000); });
+    }
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && waitingVisible) { waitingVisible = false; step(); }
+    });
+    later(3000);
+})();
+</script>
+{% endif %}
+
+{% endblock %}

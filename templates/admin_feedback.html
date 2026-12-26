@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Споры по выводам ИИ — Analis{% endblock %}
+
+{% block content %}
+<style>
+    .fbl-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+    .fbl-tabs a { padding: 10px 12px; font-size: 15px; font-weight: 500; color: #4A4F59; text-decoration: none; border-bottom: 2px solid transparent; }
+    .fbl-tabs a:hover { color: var(--ink); }
+    .fbl-tabs a.on { color: var(--ink); border-bottom-color: var(--ink); }
+    .fbl-list { display: flex; flex-direction: column; gap: 12px; }
+    .fbl-item { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; }
+    .fbl-item.done { background: #FAF9F6; }
+    .fbl-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--muted); }
+    .fbl-meta a { color: var(--primary); font-weight: 600; text-decoration: none; }
+    .fbl-meta a:hover { text-decoration: underline; }
+    .fbl-type { font-weight: 600; color: var(--ink); }
+    .fbl-text { margin-top: 8px; font-size: 15px; line-height: 1.55; color: var(--ink); }
+    .fbl-comment { margin-top: 10px; padding: 10px 14px; border-radius: 10px; background: #FBEFD9; color: #4A2C00; font-size: 14px; line-height: 1.5; white-space: pre-line; }
+    .fbl-comment b { display: block; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: #6B3F00; margin-bottom: 2px; }
+    .fbl-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    .fbl-status { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+    .fbl-status.open { background: #FBEFD9; color: #6B3F00; }
+    .fbl-status.accepted { background: #E3F2EC; color: #0F4F3C; }
+    .fbl-status.rejected, .fbl-status.outdated { background: #EEEDEA; color: #4A4F59; }
+    .fbl-flag { font-size: 12px; color: var(--muted); background: #EFEDE7; border-radius: 6px; padding: 1px 7px; }
+    .fbl-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .fbl-actions form { display: inline; }
+</style>
+<div class="py-8">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
+        <div>
+            <h1 class="page-title">Споры по выводам ИИ</h1>
+            <p class="page-lede">Пункты отчётов, с которыми не согласились пользователи. Принятый спор скрывает пункт из отчёта для всех, кроме админов; вернуть его можно здесь или в самом отчёте.</p>
+        </div>
+        <div class="flex items-center gap-3 shrink-0">
+            <a href="/admin" class="btn-secondary"><i data-lucide="arrow-left" class="w-4 h-4"></i><span>Админка</span></a>
+        </div>
+    </div>
+
+    <nav class="fbl-tabs" aria-label="Статус споров">
+        {% for key, label in [('open', 'Открытые'), ('accepted', 'Принятые'), ('rejected', 'Отклонённые'), ('outdated', 'Устаревшие'), ('all', 'Все')] %}
+        <a href="/admin/feedback?status={{ key }}"{% if status == key %} class="on" aria-current="page"{% endif %}>{{ label }}{% if key == 'open' and open_count %} · {{ open_count }}{% endif %}</a>
+        {% endfor %}
+    </nav>
+
+    {% if request.query_params.get('error') == 'not_outdated' %}
+    <div class="alert alert-error mb-4"><i data-lucide="alert-circle" class="w-4 h-4 mt-0.5"></i><span>Пункт ещё есть в отчёте — закрыть спор как устаревший нельзя. Примите или отклоните его.</span></div>
+    {% endif %}
+    {% if request.query_params.get('closed') %}
+    <div class="alert alert-ok mb-4"><i data-lucide="check-circle" class="w-4 h-4 mt-0.5"></i><span>Закрыто как устаревшие: {{ request.query_params.get('closed') }}.</span></div>
+    {% endif %}
+    {% if outdated_open %}
+    <div class="alert alert-info mb-4 items-center justify-between">
+        <span>Открытых споров по пунктам, которых уже нет в отчёте (разбор или сводку пересоздали): {{ outdated_open }}. Решать по ним нечего — их можно закрыть.</span>
+        <form method="post" action="/admin/feedback/close-outdated" data-confirm-title="Закрыть устаревшие споры?" data-confirm-ok="Закрыть" data-confirm="Все открытые споры, пункта которых уже нет в отчёте ({{ outdated_open }}), перейдут в «Устаревшие»."><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn-secondary">Закрыть все устаревшие ({{ outdated_open }})</button></form>
+    </div>
+    {% endif %}
+
+    {% if items %}
+    <div class="fbl-list">
+        {% for f in items %}
+        <div class="fbl-item{% if f.status != 'open' %} done{% endif %}">
+            <div class="min-w-0">
+                <div class="fbl-meta">
+                    <span class="fbl-type">{{ f.type_label }}</span>
+                    {% if f.operator_name %}<span>{{ f.operator_name }}{% if f.stage %} · {{ 'набивщик' if f.stage == 1 else 'продажник' }}{% endif %}</span>{% endif %}
+                    {% if f.scope_kind == 'analysis' and f.client_name %}<span>переписка: {{ f.client_name }}</span>{% elif f.scope_kind == 'group' %}<span>сводка группы</span>{% endif %}
+                    {% if f.link %}<a href="{{ f.link }}">Открыть отчёт →</a>{% else %}<span class="fbl-flag">отчёт удалён</span>{% endif %}
+                    {% if f.in_report == false %}<span class="fbl-flag">пункт уже не в отчёте</span>{% endif %}
+                    {% if f.hidden %}<span class="fbl-flag">скрыт из отчёта</span>{% endif %}
+                </div>
+                <div class="fbl-text">{{ f.item_text }}</div>
+                <div class="fbl-comment"><b>{{ f.username or 'пользователь' }} · {{ f.created }}</b>{{ f.comment }}</div>
+            </div>
+            <div class="fbl-side">
+                <span class="fbl-status {{ f.status }}">{{ f.status_label }}</span>
+                <div class="fbl-actions">
+                    {% if f.status == 'open' and f.in_report == false %}
+                    {# Пункта уже нет в отчёте — скрывать нечего, спор просто закрываем #}
+                    <form method="post" action="/admin/feedback/{{ f.id }}/outdate"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ status }}"><button type="submit" class="btn-primary">Закрыть как устаревший</button></form>
+                    {% elif f.in_report != false and (f.status != 'accepted' or not f.hidden) %}
+                    <form method="post" action="/admin/feedback/{{ f.id }}/accept"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ status }}"><button type="submit" class="btn-primary">Принять и скрыть пункт</button></form>
+                    {% endif %}
+                    {% if f.status not in ('rejected', 'outdated') and not (f.status == 'open' and f.in_report == false) %}
+                    <form method="post" action="/admin/feedback/{{ f.id }}/reject"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ status }}"><button type="submit" class="btn-secondary">Отклонить</button></form>
+                    {% endif %}
+                    {% if f.hidden %}
+                    <form method="post" action="/admin/feedback/{{ f.id }}/unhide"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ status }}"><button type="submit" class="btn-secondary">Вернуть</button></form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm text-slate-600">{{ 'Открытых споров нет.' if status == 'open' else 'Споров нет.' }}</p>
+    {% endif %}
+</div>
+{% endblock %}

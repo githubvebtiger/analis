@@ -1,0 +1,101 @@
+{% import "_macros.html" as fmt %}
+
+{# Счётчик уже посчитан в шапке admin.html — второй раз в БД не ходим #}
+{% set fb_open_n = fb_open if fb_open is defined else fb_open_count() %}
+{% if fb_open_n %}
+<div class="alert alert-warn mb-6">
+    <i data-lucide="message-square-warning" class="w-4 h-4 mt-0.5 flex-shrink-0"></i>
+    <span>Пользователи оспорили выводы ИИ: открытых споров — {{ fb_open_n }}. <a href="/admin/feedback" class="font-semibold underline">Разобрать споры →</a></span>
+</div>
+{% endif %}
+
+<!-- Сводные показатели -->
+<div class="kpi-row mb-8">
+    <div class="kpi">
+        <div class="kpi-num">{{ summary.active_operators }}<span> / {{ summary.total_operators }}</span></div>
+        <div class="kpi-label">Операторов</div>
+        <div class="kpi-note">активных / всего</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-num">{{ summary.total_analyses }}</div>
+        <div class="kpi-label">Переписок</div>
+        {#- клиентов — отдельно, только когда их меньше: один клиент в нескольких переписках -#}
+        {% if summary.total_clients != summary.total_analyses %}<div class="kpi-note">клиентов {{ summary.total_clients }}</div>{% endif %}
+    </div>
+    <div class="kpi">
+        <div class="kpi-num">{{ fmt.dur(summary.avg_median_seconds) }}</div>
+        <div class="kpi-label" title="Медиана времени ответа у каждого оператора, затем середина по операторам">Медиана ответа</div>
+        <div class="kpi-note">по операторам</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-num">{{ summary.avg_ratio | ratio }}</div>
+        <div class="kpi-label" title="Отношение символов операторов к символам клиентов по всем перепискам (сумма к сумме)">Во сколько раз операторы пишут больше клиентов</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-num{% if summary.avg_ai_score is not none %} text-blue-600{% endif %}">{{ summary.avg_ai_score if summary.avg_ai_score is not none else '—' }}</div>
+        <div class="kpi-label">Средняя оценка ИИ</div>
+    </div>
+</div>
+
+<!-- Лидерборд активных операторов -->
+<div class="mb-6">
+    <div class="flex items-center justify-between mb-3">
+        <h2 class="font-semibold text-lg">Операторы с переписками</h2>
+        <span class="text-xs text-slate-500">{{ active_ops | length }}</span>
+    </div>
+    {% if active_ops %}
+    {% set max_reports = (active_ops | map(attribute='analysis_count') | max) or 1 %}
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <table class="w-full text-sm data-table js-sort">
+            <thead class="bg-slate-50">
+                <tr>
+                    <th class="text-left px-5 py-3.5" data-sort="text">Оператор</th>
+                    <th class="text-left px-4 py-3.5" data-sort="num">Переписок</th>
+                    <th class="text-center px-3 py-3.5" style="white-space: normal; min-width: 0; width: 110px" data-sort="num" title="Медиана времени ответа: медиана по-переписочных медиан">Медиана ответа</th>
+                    <th class="text-center px-3 py-3.5" style="white-space: normal; min-width: 0; width: 110px" data-sort="num" title="Коэффициент оп/кл: отношение символов оператора к символам клиента">Пишет больше, ×</th>
+                    <th class="text-center px-3 py-3.5" style="white-space: normal; min-width: 0; width: 110px" data-sort="num" title="Средняя оценка ИИ по разборам переписок, из 10">Средняя оценка ИИ</th>
+                    <th class="text-left px-4 py-3.5" data-sort="key">Последняя загрузка</th>
+                    <th class="px-4 py-3.5"></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y">
+                {% for op in active_ops %}
+                <tr class="hover:bg-slate-50 transition-colors cursor-pointer" onclick="window.location='/admin/operator/{{ op.id }}'">
+                    <td class="px-5 py-3.5 font-semibold text-slate-900">{{ op.name }}</td>
+                    <td class="px-4 py-3.5" data-v="{{ op.analysis_count or 0 }}">
+                        <div class="flex items-center gap-2">
+                            <span class="font-medium w-5">{{ op.analysis_count or 0 }}</span>
+                            <span class="h-1.5 rounded-full bg-blue-500/80" style="width: {{ ((op.analysis_count or 0) / max_reports * 90) | round(0) | int }}px"></span>
+                        </div>
+                        {% if (op.client_count or 0) != (op.analysis_count or 0) %}<div class="text-xs text-slate-500 mt-0.5">клиентов {{ op.client_count or 0 }}</div>{% endif %}
+                    </td>
+                    <td class="px-3 py-3.5 text-center num-col whitespace-nowrap" data-v="{{ op.median_seconds if op.median_seconds is not none else '' }}">{{ fmt.dur(op.median_seconds) }}</td>
+                    <td class="px-3 py-3.5 text-center num-col" data-v="{{ op.avg_ratio or '' }}">{{ op.avg_ratio | ratio if op.avg_ratio else '—' }}</td>
+                    <td class="px-3 py-3.5 text-center" data-v="{{ op.avg_ai_score if op.avg_ai_score is not none else '' }}">{{ fmt.ai_badge(op.avg_ai_score) }}</td>
+                    <td class="px-4 py-3.5 text-xs text-slate-600" data-v="{{ op.last_report_at or '' }}">{{ op.last_report_at | dt }}</td>
+                    <td class="px-4 py-3.5 text-right"><i data-lucide="arrow-right" class="w-4 h-4 text-slate-500"></i></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state text-sm text-slate-600">
+        Пока нет операторов с переписками. Загрузите переписку на странице загрузки.
+    </div>
+    {% endif %}
+</div>
+
+<!-- Операторы без отчётов -->
+{% if idle_ops %}
+<div>
+    <div class="text-xs text-slate-500 mb-2">Без переписок ({{ idle_ops | length }})</div>
+    <div class="flex flex-wrap gap-2">
+        {% for op in idle_ops %}
+        <a href="/admin/operator/{{ op.id }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-full text-sm text-slate-700 hover:border-slate-300 hover:text-slate-900 transition-colors">
+            {{ op.name }}
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}

@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+
+{% block title %}{{ s.title }} — Успешные и неуспешные — Analis{% endblock %}
+
+{% block content %}
+{% from "_outcome_cell.html" import outcome_cell, plural with context %}
+{% include "_outcome_styles.html" %}
+{# Страница набора: итоги, разбор ИИ (_set_report.html), состав таблицей с исходом у каждой переписки,
+   добавление переписок (только владелец). #}
+<style>
+    .st-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+    .st-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px; font-size: 14px; color: var(--muted); text-decoration: none; }
+    .st-back:hover { color: var(--ink); }
+    .st-top h1 { overflow-wrap: anywhere; }
+    .st-meta { margin-top: 8px; font-size: 15px; color: var(--muted); }
+    .st-actions { display: flex; align-items: center; gap: 10px; flex: none; padding-top: 30px; }
+    .st-rename { position: relative; }
+    .st-rename > summary { list-style: none; }
+    .st-rename > summary::-webkit-details-marker { display: none; }
+    .st-rename-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: 380px; padding: 16px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); }
+    .st-rename-pop form { display: flex; gap: 8px; }
+    .btn-del { color: #8A1F17; }
+    .btn-del:hover { background: #FBECEA; border-color: #F1C7C2; }
+
+    .st-kpis .kpi-label { display: flex; align-items: center; gap: 8px; }
+    .st-hint { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+
+    /* Состав — таблица как на «Внимание» */
+    .st-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 8px 0 12px; }
+    .st-list-head h2 { margin: 0; font-size: 22px; font-weight: 700; }
+    .st-table td { font-size: 16px; }
+    .st-table td .btn-secondary { font-size: 14px; }
+    .st-table .st-name { font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+    .st-table .st-name:hover { color: var(--primary); text-decoration: underline; }
+    .st-table .st-oc { min-width: 440px; }
+    .st-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+    .st-remove { font-size: 14px; color: var(--muted); }
+    .st-remove:hover { color: #8A1F17; }
+    .st-empty { padding: 28px 24px; font-size: 15px; color: var(--muted); }
+
+    /* Добавить переписки */
+    .st-add > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; list-style: none; }
+    .st-add > summary::-webkit-details-marker { display: none; }
+    .st-add > summary .cmp-h2 { margin: 0; }
+    .st-chev { flex: none; color: var(--muted); transition: transform .15s; }
+    .st-add[open] .st-chev { transform: rotate(180deg); }
+    .st-pick-bar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+    .st-pick-bar .field { width: auto; min-width: 220px; }
+    .st-pick-list { margin-top: 14px; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+    .st-pick { display: grid; grid-template-columns: 20px minmax(0, 1fr) 200px 110px; gap: 14px; align-items: center; padding: 11px 16px; cursor: pointer; font-size: 15px; }
+    .st-pick + .st-pick { border-top: 1px solid #F0EEE9; }
+    .st-pick:hover { background: #FAF9F6; }
+    .st-pick[hidden] { display: none; }
+    .st-pick input { width: 16px; height: 16px; accent-color: var(--ink); }
+    .st-pick-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .st-pick-op, .st-pick-date { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .st-pick-empty { padding: 14px 16px; font-size: 14px; color: var(--muted); }
+    .st-pick-foot { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 14px; }
+    .st-pick-foot .btn-primary[disabled] { opacity: .45; cursor: not-allowed; transform: none; }
+</style>
+
+{% set n_existing = (existing if existing is defined else request.query_params.get('existing')) | int %}
+{% set n_stage1 = (stage1 if stage1 is defined else request.query_params.get('stage1')) | int %}
+{% set n_foreign = (foreign if foreign is defined else request.query_params.get('foreign')) | int %}
+{% set room = set_max - (rows | length) %}
+
+<div class="py-8 cmp">
+    <div class="st-top">
+        <div class="min-w-0">
+            {% set sl = sellers if sellers is defined else [] %}{% if can_see_seller_base(current_user) %}<a href="{% if sl | length == 1 %}/sellers/{{ sl[0][0] }}#outcomes{% else %}/sellers{% endif %}" class="st-back cmp-noprint"><i data-lucide="arrow-left" class="w-4 h-4"></i>{% if sl | length == 1 %}{{ sl[0][1] }}{% else %}Продажники{% endif %}</a>{% endif %}
+            <h1 class="page-title">{{ s.title }}</h1>
+            <div class="st-meta">
+                Создал {% if s.owner_id is none %}удалённый пользователь{% else %}{{ s.owner_name or '—' }}{% endif %}{% if s.created_at %} · {{ (s.created_at or '')[:10] | dt }}{% endif %}
+                {% if not can_edit %} · менять состав может только тот, кто создал набор{% endif %}
+            </div>
+        </div>
+        <div class="st-actions cmp-noprint">
+            <details class="st-rename">
+                <summary class="btn-secondary"><i data-lucide="pencil" class="w-4 h-4"></i><span>Переименовать</span></summary>
+                <div class="st-rename-pop">
+                    <form method="post" action="/compare/sets/{{ s.id }}/rename">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="text" class="field field-sm" name="title" value="{{ s.title }}" maxlength="{{ title_max | default(80) }}" required aria-label="Название набора">
+                        <button type="submit" class="btn-primary">Сохранить</button>
+                    </form>
+                </div>
+            </details>
+            <form method="post" action="/compare/sets/{{ s.id }}/delete" class="inline" data-confirm="Набор и его разборы удалятся. Сами переписки останутся." data-confirm-title="Удалить набор «{{ s.title }}»?" data-confirm-ok="Удалить" data-confirm-danger="1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn-secondary btn-del"><i data-lucide="trash-2" class="w-4 h-4"></i><span>Удалить</span></button>
+            </form>
+        </div>
+    </div>
+
+    <div class="cmp-stack">
+        {% if error %}<div class="cmp-note">{{ error }}</div>{% endif %}
+        {% if notice %}<div class="cmp-note">{{ notice }}</div>{% endif %}
+        {% if n_existing %}<div class="cmp-note">{{ plural(n_existing, 'переписка уже была загружена', 'переписки уже были загружены', 'переписок уже были загружены') }} — {{ 'добавлена' if n_existing % 10 == 1 and n_existing % 100 != 11 else 'добавлены' }} в набор без повторной загрузки.</div>{% endif %}
+        {% if n_stage1 %}<div class="cmp-note">{{ plural(n_stage1, 'переписка загружена', 'переписки загружены', 'переписок загружены') }} ранее как набивщик — в набор не {{ 'пошла' if n_stage1 % 10 == 1 and n_stage1 % 100 != 11 else 'пошли' }}: в наборе только переписки продажника.</div>{% endif %}
+        {% if n_foreign %}<div class="cmp-note">{{ plural(n_foreign, 'переписка загружена', 'переписки загружены', 'переписок загружены') }} к этому оператору другим пользователем — в набор не {{ 'пошла' if n_foreign % 10 == 1 and n_foreign % 100 != 11 else 'пошли' }}.</div>{% endif %}
+
+        <div>
+            <div class="kpi-row st-kpis" aria-label="Состав по исходу">
+                {% for num, label, dot in [(counts.ok, 'Успешных', 'win'), (counts.fail, 'Неуспешных', 'lose'), (counts.other, 'Не идут в разбор', '')] %}
+                <div class="kpi">
+                    <div class="kpi-num">{{ num }}</div>
+                    <div class="kpi-label"><span class="oc-dot {{ dot }}" aria-hidden="true"></span>{{ label }}</div>
+                </div>
+                {% endfor %}
+                <div class="kpi">
+                    <div class="kpi-num">{{ rows | length }}<span> из {{ set_max }}</span></div>
+                    <div class="kpi-label">Переписок в наборе</div>
+                </div>
+            </div>
+            <p class="st-hint">В разбор идут успешные и неуспешные переписки: «Пока не ясно» и переписки без исхода ИИ не учитывает. Для разбора нужно 4–{{ set_max }} переписок, среди них и успешные, и неуспешные.</p>
+        </div>
+
+        {% if report_ready %}{% include "_set_report.html" %}{% endif %}
+
+        <section>
+            <div class="st-list-head"><h2>Состав набора</h2>{% if rows %}<span class="cmp-muted">{{ plural(rows | length, 'переписка', 'переписки', 'переписок') }}</span>{% endif %}</div>
+            <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                {% if rows %}
+                <div class="overflow-x-auto">
+                <table class="w-full text-sm data-table st-table">
+                    <thead>
+                        <tr class="border-b bg-slate-50">
+                            <th class="px-5 py-3 text-left">Оператор</th>
+                            <th class="px-5 py-3 text-left">Собеседник</th>
+                            <th class="px-5 py-3 text-left">Исход и причина</th>
+                            <th class="px-5 py-3 text-left">Дата</th>
+                            <th class="px-5 py-3"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y">
+                        {% for r in rows %}
+                        <tr class="align-top">
+                            <td class="px-5 py-4 font-semibold whitespace-nowrap">{{ r.operator_name or '—' }}</td>
+                            <td class="px-5 py-4"><a href="/analysis/{{ r.id }}" class="st-name">{{ r.client_name or 'Без имени' }}</a></td>
+                            <td class="px-5 py-4 st-oc">{{ outcome_cell(r, back, csrf_token) }}</td>
+                            <td class="px-5 py-4 whitespace-nowrap text-slate-600">{{ (r.created_at or '')[:10] | dt }}</td>
+                            <td class="px-5 py-4">
+                                <div class="st-acts">
+                                    <a href="/analysis/{{ r.id }}" class="btn-secondary text-xs py-1.5 whitespace-nowrap"><span>Открыть разбор</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
+                                    {% if can_edit %}
+                                    <form method="post" action="/compare/sets/{{ s.id }}/remove" class="inline cmp-noprint">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="aid" value="{{ r.id }}">
+                                        <button type="submit" class="cmp-link st-remove" title="Убрать из набора — сама переписка останется">Убрать из набора</button>
+                                    </form>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                </div>
+                {% else %}
+                <p class="st-empty">В наборе пока нет переписок.{% if can_edit %} Добавьте уже загруженные ниже или загрузите новые файлы.{% endif %}</p>
+                {% endif %}
+            </div>
+        </section>
+
+        {% if can_edit %}
+        <details class="cmp-card st-add cmp-noprint" id="st-add"{% if not rows %} open{% endif %}>
+            <summary>
+                <span><span class="cmp-h2">Добавить переписки</span><span class="cmp-muted" style="display: block; margin-top: 4px">Из уже загруженных переписок продажника{% if room > 0 %} — можно добавить ещё {{ room }}{% endif %}.</span></span>
+                <i data-lucide="chevron-down" class="w-4 h-4 st-chev"></i>
+            </summary>
+            {% if room <= 0 %}
+            <p class="cmp-note" style="margin: 16px 0 0">В наборе уже {{ set_max }} переписок — уберите лишние, чтобы добавить новые.</p>
+            {% elif not picker %}
+            <p class="cmp-muted" style="margin: 16px 0 0">Добавлять нечего: все загруженные переписки продажника уже в наборе. <a href="/upload?to_set={{ s.id }}" class="cmp-link">Загрузить новые файлы</a></p>
+            {% else %}
+            {% set pick_ops = [] %}{% for r in picker %}{% if (r.operator_id, r.operator_name or 'Без имени') not in pick_ops %}{% set _ = pick_ops.append((r.operator_id, r.operator_name or 'Без имени')) %}{% endif %}{% endfor %}
+            <form method="post" action="/compare/sets/{{ s.id }}/add" id="st-pick-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="st-pick-bar">
+                    <div>
+                        <label class="field-label" for="st-pick-op">Оператор</label>
+                        <select class="field field-sm" id="st-pick-op">
+                            <option value="">Все операторы</option>
+                            {% for oid, oname in pick_ops | sort(attribute='1') %}<option value="{{ oid }}">{{ oname }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="field-label" for="st-pick-q">Собеседник</label>
+                        <input type="search" class="field field-sm" id="st-pick-q" placeholder="Поиск по имени" autocomplete="off">
+                    </div>
+                </div>
+                <div class="st-pick-list" role="group" aria-label="Переписки для добавления">
+                    {% for r in picker %}
+                    <label class="st-pick" data-op="{{ r.operator_id }}" data-name="{{ (r.client_name or '') | lower }}">
+                        <input type="checkbox" name="ids" value="{{ r.id }}">
+                        <span class="st-pick-name">{{ r.client_name or 'Без имени' }}</span>
+                        <span class="st-pick-op">{{ r.operator_name or '—' }}</span>
+                        <span class="st-pick-date">{{ (r.created_at or '')[:10] | dt }}</span>
+                    </label>
+                    {% endfor %}
+                    <div class="st-pick-empty" id="st-pick-none" hidden>Никого не нашлось — измените поиск или оператора.</div>
+                </div>
+                <div class="st-pick-foot">
+                    <button type="submit" class="btn-primary" id="st-pick-go" disabled>Добавить</button>
+                    <span class="cmp-muted" id="st-pick-count" data-room="{{ room }}">Отметьте переписки — можно добавить ещё {{ room }}</span>
+                    <a href="/upload?to_set={{ s.id }}" class="cmp-link" style="margin-left: auto"><i data-lucide="upload" class="w-4 h-4" style="display: inline; vertical-align: -3px"></i> Загрузить новые файлы</a>
+                </div>
+            </form>
+            {% endif %}
+        </details>
+        {% endif %}
+    </div>
+</div>
+
+{% if can_edit %}
+<script>
+(function () {
+    // Добавить переписки: фильтр по оператору и поиск по имени; счётчик отмеченных
+    var form = document.getElementById('st-pick-form');
+    if (!form) return;
+    var op = document.getElementById('st-pick-op'), q = document.getElementById('st-pick-q');
+    var none = document.getElementById('st-pick-none'), go = document.getElementById('st-pick-go');
+    var cnt = document.getElementById('st-pick-count'), room = parseInt(cnt.getAttribute('data-room'), 10) || 0;
+    var items = Array.prototype.slice.call(form.querySelectorAll('.st-pick'));
+    function filter() {
+        var o = op.value, s = q.value.trim().toLowerCase(), shown = 0;
+        items.forEach(function (el) {
+            var ok = (!o || el.getAttribute('data-op') === o) && (!s || el.getAttribute('data-name').indexOf(s) >= 0);
+            el.hidden = !ok;
+            if (ok) shown++;
+        });
+        none.hidden = shown > 0;
+    }
+    function count() {
+        var n = form.querySelectorAll('input[name="ids"]:checked').length;
+        go.disabled = n === 0;
+        go.textContent = n ? 'Добавить (' + n + ')' : 'Добавить';
+        cnt.textContent = !n ? 'Отметьте переписки — можно добавить ещё ' + room
+            : n > room ? 'Отмечено ' + n + ', а места осталось на ' + room + ' — добавятся первые ' + room
+            : 'Отмечено ' + n + ' из ' + room + ' возможных';
+    }
+    op.addEventListener('change', filter);
+    q.addEventListener('input', filter);
+    form.addEventListener('change', function (e) { if (e.target.name === 'ids') count(); });
+    filter(); count();
+})();
+</script>
+{% endif %}
+{% endblock %}

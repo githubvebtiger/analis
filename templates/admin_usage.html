@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+
+{% macro usd(v, digits=2) -%}
+{%- if v is none -%}—{%- else -%}${{ "%.*f" | format(digits, v) }}{%- endif -%}
+{%- endmacro %}
+{% macro tok(n) -%}
+{%- if n >= 1000000 -%}{{ "%.1f" | format(n / 1000000) }} млн{%- elif n >= 1000 -%}{{ (n / 1000) | round | int }} тыс.{%- else -%}{{ n }}{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="py-8">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-2">
+        <div>
+            <h1 class="page-title">Расходы ИИ</h1>
+            <p class="page-lede">Вызовы API Anthropic: сколько токенов ушло и сколько это стоит. Модель сейчас — {{ model }}.</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <a href="/admin/regen" class="btn-secondary"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Перегенерация</span></a>
+            <a href="/admin" class="btn-secondary"><i data-lucide="arrow-left" class="w-4 h-4"></i><span>Админка</span></a>
+        </div>
+    </div>
+    <p class="text-sm text-slate-500 mb-8">Учёт ведётся с 03.11.2026, когда его включили: более ранних вызовов в данных нет.
+        Вызовы, оборванные по таймауту, считаются с нулём токенов (API не успел сообщить расход), поэтому итоги могут быть немного занижены.
+        {% if not model_priced %}Для модели {{ model }} цена неизвестна — стоимость показана как «—», токены считаются.{% endif %}</p>
+
+    {% set bq = request.query_params.get('budget') %}
+    {% if bq == 'saved' %}<div class="alert alert-ok mb-4"><i data-lucide="check-circle" class="w-4 h-4 mt-0.5"></i><span>Бюджет сохранён.</span></div>
+    {% elif bq == 'cleared' %}<div class="alert alert-ok mb-4"><i data-lucide="check-circle" class="w-4 h-4 mt-0.5"></i><span>Бюджет снят: лимита на месяц нет.</span></div>
+    {% elif bq == 'error' %}<div class="alert alert-error mb-4"><i data-lucide="alert-circle" class="w-4 h-4 mt-0.5"></i><span>Не удалось сохранить: введите сумму в долларах больше нуля, например 50 или 12,5.</span></div>
+    {% endif %}
+    {% set bst = budget %}
+    {% include "_budget_banner.html" %}
+
+    {# Месячный бюджет: прогресс и форма. Только предупреждения — вызовы не блокируются #}
+    <section class="budget-box mb-10">
+        <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+            <div class="min-w-0 flex-1 max-w-xl">
+                <h2 class="font-semibold mb-1">Бюджет на месяц</h2>
+                {% if budget %}
+                <p class="text-sm text-slate-700">Потрачено <b class="num-col">${{ '%.2f' | format(budget.spent) }}</b> из <b class="num-col">${{ '%.2f' | format(budget.limit) }}</b> в этом месяце · {{ '%.0f' | format(budget.pct) }}%</p>
+                <div class="budget-track mt-2" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ budget.bar }}" aria-label="Израсходовано бюджета">
+                    <div class="budget-fill {{ budget.level }}" style="width: {{ budget.bar }}%"></div>
+                    <span class="budget-mark" style="left: 80%" title="80% — порог предупреждения"></span>
+                </div>
+                <p class="text-xs text-slate-500 mt-2">С 80% — жёлтое предупреждение в админке, со 100% — красное и строка в подтверждениях платных кнопок. Вызовы ИИ не блокируются.</p>
+                {% else %}
+                <p class="text-sm text-slate-600">Бюджет не задан. Задайте сумму — админка предупредит, когда расходы за месяц подойдут к ней.</p>
+                {% endif %}
+            </div>
+            <form method="post" action="/admin/usage/budget" class="flex items-end gap-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div>
+                    <label for="f-budget" class="field-label">Бюджет, $ в месяц</label>
+                    <input type="text" inputmode="decimal" id="f-budget" name="budget" class="field field-sm w-36" placeholder="например, 50"
+                           value="{{ ('%.2f' | format(budget_limit)).rstrip('0').rstrip('.') if budget_limit else '' }}">
+                </div>
+                <button type="submit" class="btn-primary">Сохранить</button>
+            </form>
+        </div>
+        {% if budget_limit %}<p class="text-xs text-slate-500 mt-3">Чтобы снять лимит, очистите поле и сохраните.</p>{% endif %}
+    </section>
+
+    <div class="kpi-row mb-10">
+        <div class="kpi">
+            <div class="kpi-num">{{ usd(r.this_month.cost) }}</div>
+            <div class="kpi-label">Этот месяц ({{ r.month_label }})</div>
+            <div class="kpi-note">{{ r.this_month.calls }} вызовов · {{ tok(r.this_month.tokens) }} токенов{% if r.this_month.errors %} · ошибок {{ r.this_month.errors }}{% endif %}</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-num">{{ usd(r.prev_month.cost) }}</div>
+            <div class="kpi-label">Прошлый месяц ({{ r.prev_label }})</div>
+            <div class="kpi-note">{{ r.prev_month.calls }} вызовов · {{ tok(r.prev_month.tokens) }} токенов</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-num">{{ usd(avg_chat, 3) }}</div>
+            <div class="kpi-label">Средний разбор переписки</div>
+            <div class="kpi-note">по {{ n_chat }} разборам</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-num">{{ usd(avg_group, 3) }}</div>
+            <div class="kpi-label">Средняя сводка группы</div>
+            <div class="kpi-note">по {{ n_group }} сводкам</div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-10">
+        <section>
+            <h2 class="font-semibold mb-3">По назначению <span class="text-sm font-normal text-slate-500">· 30 дней</span></h2>
+            <table class="data-table w-full text-sm">
+                <thead><tr class="text-left border-b border-slate-200">
+                    <th class="py-2 pr-3">Назначение</th><th class="py-2 pr-3 text-right">Вызовов</th>
+                    <th class="py-2 pr-3 text-right">Токенов</th>
+                    <th class="py-2 pr-3 text-right" title="Какая часть входных токенов прочитана из кэша — такие токены в 10–20 раз дешевле. Низкая доля у частых вызовов значит, что кэш пишется впустую">Из кэша</th>
+                    <th class="py-2 text-right">Стоимость</th>
+                </tr></thead>
+                <tbody>
+                {% for p in r.by_purpose %}
+                <tr class="border-b border-slate-100">
+                    <td class="py-2 pr-3">{{ p.label }}</td>
+                    <td class="py-2 pr-3 text-right num-col">{{ p.calls }}{% if p.errors %} <span class="text-xs text-red-700">({{ p.errors }} ош.)</span>{% endif %}</td>
+                    <td class="py-2 pr-3 text-right num-col">{{ tok(p.tokens) }}</td>
+                    <td class="py-2 pr-3 text-right num-col">{% if p.cache_pct is defined and p.cache_pct is not none %}{{ p.cache_pct }}%{% else %}—{% endif %}</td>
+                    <td class="py-2 text-right num-col">{{ usd(p.cost) }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="py-3 text-slate-500">Вызовов пока не было.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </section>
+        <section>
+            <h2 class="font-semibold mb-3">По операторам <span class="text-sm font-normal text-slate-500">· 30 дней</span></h2>
+            <table class="data-table w-full text-sm">
+                <thead><tr class="text-left border-b border-slate-200">
+                    <th class="py-2 pr-3">Оператор</th><th class="py-2 pr-3 text-right">Вызовов</th>
+                    <th class="py-2 pr-3 text-right">Токенов</th><th class="py-2 text-right">Стоимость</th>
+                </tr></thead>
+                <tbody>
+                {% for o in r.by_operator %}
+                <tr class="border-b border-slate-100">
+                    <td class="py-2 pr-3">{% if o.name and o.name != '—' %}{{ o.name }}{% else %}<span class="text-slate-500" title="Вызовы ИИ, не привязанные к оператору: например, вопросы к ИИ или разбор команды">без оператора</span>{% endif %}</td>
+                    <td class="py-2 pr-3 text-right num-col">{{ o.calls }}</td>
+                    <td class="py-2 pr-3 text-right num-col">{{ tok(o.tokens) }}</td>
+                    <td class="py-2 text-right num-col">{{ usd(o.cost) }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4" class="py-3 text-slate-500">Вызовов пока не было.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    </div>
+
+    <section>
+        {% set active_days = r.days | selectattr('calls') | list %}
+        <h2 class="font-semibold mb-3">По дням <span class="text-sm font-normal text-slate-500">· последние 30 дней{% if active_days | length < r.days | length %}, дни без вызовов не показаны{% endif %}</span></h2>
+        <table class="data-table w-full text-sm">
+            <thead><tr class="text-left border-b border-slate-200">
+                <th class="py-2 pr-3 w-28">День</th><th class="py-2 pr-3 text-right w-24">Вызовов</th>
+                <th class="py-2 pr-3 text-right w-28">Токенов</th><th class="py-2 pr-3 text-right w-24">Стоимость</th><th class="py-2"></th>
+            </tr></thead>
+            <tbody>
+            {% for d in active_days %}
+            <tr class="border-b border-slate-100">
+                <td class="py-1.5 pr-3 num-col">{{ d.date[8:10] }}.{{ d.date[5:7] }}</td>
+                <td class="py-1.5 pr-3 text-right num-col">{{ d.calls or '' }}</td>
+                <td class="py-1.5 pr-3 text-right num-col">{{ tok(d.tokens) if d.calls else '' }}</td>
+                <td class="py-1.5 pr-3 text-right num-col">{{ usd(d.cost) if d.calls else '' }}</td>
+                <td class="py-1.5"><div class="usage-bar" style="width: {{ d.pct }}%"></div></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="py-3 text-slate-500">За 30 дней вызовов не было.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+</div>
+<style>
+    .usage-bar { height: 10px; min-width: 0; background: var(--primary); border-radius: 3px; }
+    .budget-box { padding: 20px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+    .budget-track { position: relative; height: 10px; background: #EFEDE7; border-radius: 5px; overflow: hidden; }
+    .budget-fill { height: 100%; background: var(--primary); border-radius: 5px; }
+    .budget-fill.warn { background: #C98A12; }
+    .budget-fill.over { background: var(--danger); }
+    .budget-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(23,25,30,.35); }
+</style>
+{% endblock %}
