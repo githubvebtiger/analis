@@ -180,6 +180,9 @@
     .sb-tip { cursor: help; border-bottom: 1px dotted currentColor; }
     /* Заголовки разделов с пояснением и счётом «лучше/хуже» */
     .sb-h2-lede { margin: 4px 0 0; font-size: 15px; color: var(--muted); max-width: 60rem; }
+    /* ссылка «Как у других — сравнить» в заголовке раздела (страница сравнения приёмов) */
+    .sb-h2-link { flex: none; font-size: 14px; font-weight: 600; color: var(--primary); text-decoration: none; white-space: nowrap; }
+    .sb-h2-link:hover { text-decoration: underline; }
     .sb-tally { display: flex; gap: 8px; }
     tr.sb-row-anchor, .sb-chip { scroll-margin-top: 136px; }
     tr.sb-row-anchor:target td { background: var(--tint-amber); }
@@ -613,7 +616,8 @@
     {# Библиотека лучших приёмов (п.15 плана): как это выглядит в живой переписке — топ по каждой сильной стороне #}
     {% if p.plays %}
     <section class="sb-card sb-plays mb-8" id="plays">
-        <div class="sb-h2"><div><h2>Лучшие приёмы</h2><p class="sb-h2-lede">Примеры из своих же переписок: по каждой сильной стороне — лучшие разборы с цитатой. По ним учатся остальные и сам продажник.</p></div></div>
+        <div class="sb-h2"><div><h2>Лучшие приёмы</h2><p class="sb-h2-lede">Примеры из своих же переписок: по каждой сильной стороне — лучшие разборы с цитатой. По ним учатся остальные и сам продажник.</p></div>
+        <a class="sb-h2-link" href="/sellers/compare?a={{ p.operator_id }}">Как у других — сравнить →</a></div>
         {% for pl in p.plays %}
         <div class="sb-plays-item">
             <div class="sb-plays-h">{{ pl.title }} <span class="sb-plan-nums">в {{ pl.n }} {{ fmt.plural(pl.n, 'переписке', 'переписках', 'переписках') }}</span></div>

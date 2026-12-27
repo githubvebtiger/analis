@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Сравнение приёмов — Analis{% endblock %}
+{% block content %}
+{% import "_macros.html" as fmt %}
+<style>
+    .vs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    @media (max-width: 1100px) { .vs-grid { grid-template-columns: minmax(0, 1fr); } }
+    .vs-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 22px; }
+    .vs-name { font-size: 19px; font-weight: 700; color: var(--ink); margin: 0; }
+    .vs-meta { font-size: 14px; color: var(--muted); margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
+    .vs-ex { padding: 8px 0; border-top: 1px solid var(--bg-soft); }
+    .vs-ex:first-of-type { border-top: 0; }
+    .vs-who { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .vs-who b { color: var(--t-main); font-weight: 600; }
+    .vs-q { margin: 3px 0; font-size: 15px; color: var(--t-main); overflow-wrap: anywhere; }
+    .vs-why { font-size: 13px; color: var(--t-soft); }
+    .vs-link { font-size: 13px; color: var(--primary); text-decoration: none; }
+    .vs-link:hover { text-decoration: underline; }
+    .vs-note { font-size: 15px; color: var(--muted); margin: 0; }
+    .vs-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 20px; }
+</style>
+<div class="py-8">
+    {% set tab = 'vs' %}{% include "_sellers_tabs.html" %}
+    <div class="min-w-0 max-w-3xl mb-6">
+        <h1 class="page-title">Сравнение приёмов</h1>
+        <p class="page-lede">Как один и тот же приём выглядит у двух продажников: лучшие переписки по выбранной
+        сильной стороне рядом — с цитатами и оценками. Обучение через чужой успех: «как у Nox закрывают сомнения,
+        а у Misty?»</p>
+    </div>
+
+    {% if not ops %}
+    <div class="cmp-card"><p class="vs-note">Ещё нет продажников с готовой разметкой — сначала загрузите переписки
+    этапа 2 и соберите базу (кнопка «Собрать базу» на странице «Продажники»).</p></div>
+    {% else %}
+    <form method="get" action="/sellers/compare" class="vs-form">
+        <div>
+            <label for="vs-a" class="field-label">Продажник</label>
+            <select id="vs-a" name="a" class="field field-sm">
+                {% for o in ops %}<option value="{{ o.operator_id }}"{% if vs and vs.sides[0]['operator_id'] == o.operator_id %} selected{% endif %}>{{ o.name }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="vs-b" class="field-label">С кем сравнить</label>
+            <select id="vs-b" name="b" class="field field-sm">
+                {% for o in ops %}{% if not vs or o.operator_id != vs.sides[0]['operator_id'] %}<option value="{{ o.operator_id }}"{% if vs and vs.sides[1]['operator_id'] == o.operator_id %} selected{% endif %}>{{ o.name }}</option>{% endif %}{% endfor %}
+            </select>
+        </div>
+        {% if vs and vs.options %}
+        <div>
+            <label for="vs-code" class="field-label">Приём</label>
+            <select id="vs-code" name="code" class="field field-sm">
+                {% for o in vs.options %}<option value="{{ o.code }}"{% if vs.item and o.code == vs.item['code'] %} selected{% endif %}>{{ o.title }} ({{ o.n_a }} · {{ o.n_b }})</option>{% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <button type="submit" class="btn-secondary"><i data-lucide="users" class="w-4 h-4"></i><span>Показать</span></button>
+    </form>
+
+    {% if vs and vs.item %}
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
+        <div class="min-w-0">
+            <h2 class="text-lg font-semibold">{{ vs.item.title }}</h2>
+            <p class="page-lede">Лучшие разборы по этому приёму: сначала с более высокой оценкой ИИ, купившиеся
+            первыми. Счёт — во скольких переписках продажника приём засчитан.</p>
+        </div>
+    </div>
+    <div class="vs-grid">
+        {% for side in vs.sides %}
+        <div class="vs-card">
+            <h2 class="vs-name">{{ side.operator_name }}</h2>
+            <p class="vs-meta">приём засчитан в {{ side.n }} {{ fmt.plural(side.n, 'переписке', 'переписках', 'переписках') }}
+            {% if side.n > 3 %}· показаны лучшие 3{% endif %}</p>
+            {% if not side.examples %}
+            <p class="vs-note">По этому приёму пока ни одной засчитанной переписки — нечего показать.
+            {% if side.operator_id != a %}<a class="vs-link" href="/sellers/{{ side.operator_id }}">Его страница →</a>{% endif %}</p>
+            {% endif %}
+            {% for e in side.examples %}
+            <div class="vs-ex">
+                <div class="vs-who">
+                    <b>{{ e.client_name }}</b>{% if e.batch_label %} · {{ e.batch_label }}{% endif %}
+                    {% if e.score %} · оценка {{ e.score }} из 10{% endif %}
+                    {% if e.outcome_label %} · {{ e.outcome_label }}{% endif %}
+                </div>
+                {% if e.quote %}
+                <div class="vs-q" title="{{ e.quote }}">
+                    {%- if e.quote_by == 'seller' %}<b>Продажник:</b> {% elif e.quote_by == 'client' %}<b>Клиент:</b> {% endif %}«{{ e.quote }}»</div>
+                {% endif %}
+                {% if e.why %}<div class="vs-why" title="{{ e.why }}">Почему засчитано: {{ e.why | sentence }}</div>{% endif %}
+                {% if e.can_open %}<a class="vs-link" href="/analysis/{{ e.id }}#a{{ e.id }}">Открыть разбор →</a>{% endif %}
+            </div>
+            {% endfor %}
+            <a class="vs-link" href="/sellers/{{ side.operator_id }}">Страница {{ side.operator_name }} →</a>
+        </div>
+        {% endfor %}
+    </div>
+    {% elif vs %}
+    <div class="cmp-card"><p class="vs-note">У {{ vs.sides[0]['operator_name'] }} и {{ vs.sides[1]['operator_name'] }}
+    пока нет ни одной засчитанной сильной стороны — сравнивать нечего. Разметьте переписки на страницах продажников.</p></div>
+    {% else %}
+    <div class="cmp-card"><p class="vs-note">Не получилось построить сравнение — выберите двух продажников с разметкой
+    и приём, у которого был повод хотя бы у одного.</p></div>
+    {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

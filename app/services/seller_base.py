@@ -750,6 +750,66 @@ def build_page(operator_id: int, a_batch: str = None, b_batch: str = None, code:
 
 MAX_GOALS = 2         # личный план: не больше двух пунктов «над чем работать» (п.14)
 PLAYS_MAX_ITEMS = 3   # библиотека приёмов: не больше трёх сильных сторон с примерами (п.15)
+VS_MAX_EXAMPLES = 3   # сравнение приёмов: столько лучших переписок на продажника (п.15+)
+
+
+def compare_operators() -> List[dict]:
+    """Продажники с готовой разметкой — для выбора на странице «Сравнение приёмов»."""
+    seen: Dict[int, str] = {}
+    for c in _load(None):
+        if c["data"] and c["tag_state"]["code"] == "done":
+            seen.setdefault(c["operator_id"], c["operator_name"])
+    return [{"operator_id": k, "name": v} for k, v in sorted(seen.items())]
+
+
+def compare_plays(operator_a: int, operator_b: int, code: str = None, viewer: dict = None) -> Optional[dict]:
+    """Сравнение приёмов между продажниками (п.15+): лучшие переписки двух продажников
+    по одной и той же сильной стороне рядом. Порядок — как в «Лучших приёмах» страницы
+    продажника: оценка ИИ, купившиеся первыми."""
+    from app.db import get_transcripts
+    from app.services.seller_tags import quote_author
+    from app.web import _can_access_analysis
+    chats = {op: _load(op) for op in (operator_a, operator_b)}
+    if not chats[operator_a] or not chats[operator_b]:
+        return None
+    labels = {op: {u["batch_id"]: u["label"] for u in _uploads(chats[op])} for op in (operator_a, operator_b)}
+
+    def _yes(op: int, code: str) -> List[dict]:
+        return [c for c in chats[op] if c["data"] and c["items"][code]["state"] == "yes"]
+
+    def _key(c: dict):
+        d = c["data"] or {}
+        sc = d.get("overall") if isinstance(d.get("overall"), (int, float)) else 0
+        return (sc, 1 if (c["outcome"] or {}).get("outcome") == "bought" else 0, c["id"])
+
+    options = []
+    for it in T.ITEMS:
+        if it["kind"] != "strength":
+            continue
+        na, nb = len(_yes(operator_a, it["code"])), len(_yes(operator_b, it["code"]))
+        if na or nb:
+            options.append({"code": it["code"], "title": it["title"], "n_a": na, "n_b": nb})
+    if not code or code not in T.BY_CODE or T.BY_CODE[code]["kind"] != "strength":
+        code = options[0]["code"] if options else None
+    texts = get_transcripts([c["id"] for c in chats[operator_a] + chats[operator_b] if c["data"]])
+    sides = []
+    for op in (operator_a, operator_b):
+        ex = sorted(_yes(op, code), key=_key, reverse=True) if code else []
+        sides.append({
+            "operator_id": op, "operator_name": chats[op][0]["operator_name"], "n": len(ex),
+            "examples": [{"id": c["id"], "client_name": c["client_name"], "at": c["created_at"],
+                          "batch_label": labels[op].get(c["batch_id"]),
+                          "score": (c["data"] or {}).get("overall"),
+                          "outcome_label": (c["outcome"] or {}).get("label") or "",
+                          "quote": (c["items"][code].get("quote") or "") if code else "",
+                          "quote_by": (quote_author(c["items"][code].get("quote") or "", texts.get(c["id"]) or "", c["client_name"])
+                                       if code and c["items"][code].get("quote") else None),
+                          "why": (c["items"][code].get("why") or "") if code else "",
+                          "can_open": bool(viewer) and _can_access_analysis(viewer, c["row"])}
+                         for c in ex[:VS_MAX_EXAMPLES]],
+        })
+    item = T.BY_CODE[code] if code else None
+    return {"item": item, "options": options, "sides": sides, "same_op": operator_a == operator_b}
 
 ALL_COLS_MAX = 4      # «Все загрузки таблицей»: столько последних загрузок отдельно, ранние — одним столбцом
 

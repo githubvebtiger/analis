@@ -238,6 +238,36 @@ def test_plays_library_examples(monkeypatch):
     assert "Лучшие приёмы" in t and 'id="plays"' in t and "цитата s_warm" in t
 
 
+def test_sellers_compare(monkeypatch):
+    """Сравнение приёмов между продажниками: два продажника, их лучшие переписки по одному
+    пункту рядом — с цитатами, счётчиками и вкладкой на странице."""
+    from app import db
+    from app.services import seller_base as B
+    ops, ids = [], []
+    for k in range(2):
+        op, batch = None, f"{_uniq('cv')}k"
+        for i in range(2):
+            aid = _seller_chat(operator_id=op, batch=batch, created_at=f"2026-12-0{k * 2 + i + 1}T10:00:00")
+            op = op or db.get_analysis_by_id(aid)["operator_id"]
+            _done_tag(db, aid, s_warm="yes")
+            ids.append(aid)
+        ops.append(op)
+    _only(monkeypatch, set(ops))
+    assert {o["operator_id"] for o in B.compare_operators()} == set(ops)
+    vs = B.compare_plays(ops[0], ops[1])
+    assert vs and vs["item"]["code"] == "s_warm"
+    assert [s["n"] for s in vs["sides"]] == [2, 2]
+    assert {e["id"] for e in vs["sides"][0]["examples"]} == set(ids[:2])
+    assert all(e["quote"] == "цитата s_warm" for s in vs["sides"] for e in s["examples"])
+    # страница: вкладка активна, оба продажника, цитаты; ссылка из «Лучших приёмов» ведёт сюда
+    main = _admin()["client"]
+    t = main.get(f"/sellers/compare?a={ops[0]}&b={ops[1]}").text
+    assert "Сравнение приёмов" in t and 'href="/sellers/compare" aria-current="page"' in t
+    assert "цитата s_warm" in t and f"/sellers/{ops[0]}" in t and f"/sellers/{ops[1]}" in t
+    p = main.get(f"/sellers/{ops[0]}").text
+    assert f'/sellers/compare?a={ops[0]}' in p
+
+
 def test_clean_drops_codes_nobody_had():
     from app.services import team_notes as TN
     m = {"rows": {"error": [{"code": "e_legend", "kind": "error", "n_with": 2, "few": False},

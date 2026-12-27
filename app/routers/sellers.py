@@ -93,6 +93,26 @@ async def team_note(request: Request):
     return RedirectResponse(url=f"/sellers/team?tn={res}", status_code=303)
 
 
+@router.get("/sellers/compare", response_class=HTMLResponse)
+async def sellers_compare(request: Request, a: int = 0, b: int = 0, code: str = ""):
+    """«Сравнение приёмов» между двумя продажниками (п.15+): лучшие переписки по одному
+    пункту рядом. Пункт — любая сильная сторона, где был повод хотя бы у одного."""
+    user, deny = _gate(request)
+    if deny:
+        return deny
+    ops = await run_in_threadpool(B.compare_operators)
+    # значения по умолчанию: первые два продажника с разметкой
+    if not a:
+        a = ops[0]["operator_id"] if ops else 0
+    if not b or b == a:
+        b = next((o["operator_id"] for o in ops if o["operator_id"] != a), 0)
+    page = await run_in_threadpool(B.compare_plays, a, b, code or None, viewer=user) if a and b else None
+    return _render("seller_vs.html", {
+        "request": request, "current_user": user, "ops": ops, "vs": page,
+        "a": a, "b": b, "code": code, "T": T,
+    })
+
+
 @router.post("/sellers/backfill")
 async def sellers_backfill(request: Request):
     user, deny = _gate(request)
