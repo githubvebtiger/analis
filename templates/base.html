@@ -37,10 +37,11 @@
             --t-main: #33373F;          /* основной текст на карточках */
             --t-soft: #4A4F59;          /* вторичный текст */
             --t-faint: #6B7280;         /* третьестепенный текст */
-            --tint-red: #FCE7E5; --tint-red-mid: #F5C2BC; --tint-red-ink: #8A1F17;
-            --tint-green: #E3F2EC; --tint-green-ink: #0F4F3C;
-            --tint-blue: #EEF1FC; --tint-blue-ink: #1A3399;
-            --tint-amber: #FBEFD9; --tint-amber-ink: #6B3F00;
+            --line-mid: #D0CCC2;        /* полоса у цитат, контуры «похоже»: заметнее --line */
+            --tint-red: #FCE7E5; --tint-red-mid: #F5C2BC; --tint-red-strong: #EE9E95; --tint-red-ink: #8A1F17;
+            --tint-green: #E3F2EC; --tint-green-mid: #BFE0CB; --tint-green-ink: #0F4F3C;
+            --tint-blue: #EEF1FC; --tint-blue-mid: #C9D3F5; --tint-blue-ink: #1A3399;
+            --tint-amber: #FBEFD9; --tint-amber-mid: #F1E2C4; --tint-amber-ink: #6B3F00;
         }
 
         /* Тёмная тема (переключатель в шапке, выбор хранится в localStorage «analis-theme») */
@@ -57,12 +58,12 @@
             --danger: #F0796F;
             --win: #45B189; --win-ink: #7ED4B4; --win-bg: #17322A;
             --lose: #E07468; --lose-ink: #F0A49B; --lose-bg: #35201E;
-            --bg-soft: #232830; --bg-faint: #20252B;
+            --bg-soft: #232830; --bg-faint: #20252B; --line-mid: #434B57;
             --t-main: #CDD2D8; --t-soft: #A7AEB8; --t-faint: #8B93A0;
-            --tint-red: #3A1E1B; --tint-red-mid: #6E3B36; --tint-red-ink: #F0A49B;
-            --tint-green: #17322A; --tint-green-ink: #7ED4B4;
-            --tint-blue: #1A2547; --tint-blue-ink: #8FA6FF;
-            --tint-amber: #36291A; --tint-amber-ink: #E8B45C;
+            --tint-red: #3A1E1B; --tint-red-mid: #6E3B36; --tint-red-strong: #8A4640; --tint-red-ink: #F0A49B;
+            --tint-green: #17322A; --tint-green-mid: #215442; --tint-green-ink: #7ED4B4;
+            --tint-blue: #1A2547; --tint-blue-mid: #33437A; --tint-blue-ink: #8FA6FF;
+            --tint-amber: #36291A; --tint-amber-mid: #594526; --tint-amber-ink: #E8B45C;
             --shadow: 0 1px 2px rgba(0,0,0,.25), 0 8px 24px -12px rgba(0,0,0,.45);
             --shadow-pop: 0 16px 44px rgba(0,0,0,.55);
         }
@@ -111,11 +112,24 @@
         html[data-theme="dark"] .rp-pstep.s-achieved { background: var(--win); color: #0E1219; }
         html[data-theme="dark"] .rp-pstep.s-failed { background: var(--lose); color: #0E1219; }
         /* Ячейки-пилюли баз продажника: тёмный текст на тёмных подложках — на светлый */
-        html[data-theme="dark"] .sb-hc.win.l1 { color: var(--win-ink); }
-        html[data-theme="dark"] .sb-hc.win.l2 { background: #215442; color: #BFE9D6; }
-        html[data-theme="dark"] .sb-hc.win.l3 { background: #96CBA9; color: #163D27; }
-        html[data-theme="dark"] .sb-hc.lose.l2 { color: #FFE3DF; }
-        html[data-theme="dark"] .sb-hc.lose.l3 { background: #8A4640; color: #FFE3DF; }
+        html[data-theme="dark"] .sb-hc.win.l1, html[data-theme="dark"] .tm-hc.win.l1 { color: var(--win-ink); }
+        html[data-theme="dark"] .sb-hc.win.l2, html[data-theme="dark"] .tm-hc.win.l2 { background: #215442; color: #BFE9D6; }
+        html[data-theme="dark"] .sb-hc.win.l3, html[data-theme="dark"] .tm-hc.win.l3 { background: #96CBA9; color: #163D27; }
+        html[data-theme="dark"] .sb-hc.lose.l2, html[data-theme="dark"] .tm-hc.lose.l2 { color: #FFE3DF; }
+        html[data-theme="dark"] .sb-hc.lose.l3, html[data-theme="dark"] .tm-hc.lose.l3 { background: #8A4640; color: #FFE3DF; }
+        /* Цвета, прибитые на страницах к светлой теме: на тёмном фоне текст сливался */
+        html[data-theme="dark"] .op-m-v, html[data-theme="dark"] .rp-win, html[data-theme="dark"] .rp-fail { color: var(--ink); }
+        html[data-theme="dark"] .ai-report, html[data-theme="dark"] .info-pop { color: var(--t-main); }
+        html[data-theme="dark"] .rp-win > b, html[data-theme="dark"] .tm-arw.win { color: var(--win); }
+        html[data-theme="dark"] .rp-fail > b { color: var(--lose); }
+        html[data-theme="dark"] .rp-signal-client b, html[data-theme="dark"] .qa-rep.client .qa-rep-who { color: var(--tint-amber-ink); }
+        html[data-theme="dark"] .rp-to-full, html[data-theme="dark"] .st-more { color: var(--primary); }
+        html[data-theme="dark"] .tm-keep p, html[data-theme="dark"] .tm-keep-n { color: var(--win-ink); }
+        html[data-theme="dark"] .ph-dot.d-achieved, html[data-theme="dark"] .ph-dot.d-failed { color: #0E1219; }
+        html[data-theme="dark"] thead tr.border-b { border-color: var(--line); }
+        html[data-theme="dark"] .tm-hc .tm-arw { color: inherit; }
+        html[data-theme="dark"] .cmp-mark, html[data-theme="dark"] .cmp-win-tag { color: #0E1219; }
+        html[data-theme="dark"] .cmp { --b: #E0A458; --b-tint: #36291A; --b-line: #594526; }
         html[data-theme="dark"] .sb-chip { background: var(--bg-soft); }
         html[data-theme="dark"] .sb-seg.on { background: var(--bg-soft); color: var(--ink); border-color: var(--bg-soft); }
         html[data-theme="dark"] .sb-pt-ev.client { border-left-color: #6C8AFF; }
@@ -219,7 +233,7 @@
             color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
             transition: background .12s ease, border-color .12s ease, transform .12s ease;
         }
-        .btn-secondary:hover { background: var(--bg-soft); border-color: var(--line-strong); transform: translateY(-1px); }
+        .btn-secondary:hover { background: var(--bg-faint); border-color: var(--line-strong); transform: translateY(-1px); }
         .btn-primary:focus-visible, .btn-secondary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .btn-danger {
             display: inline-flex; align-items: center; gap: .375rem; white-space: nowrap;
@@ -245,7 +259,7 @@
         .app-dialog-title { font-size: 16px; font-weight: 650; line-height: 1.35; margin: 6px 0 6px; letter-spacing: -0.01em; }
         .app-dialog-text { font-size: 14px; line-height: 1.55; color: var(--muted); white-space: pre-line; }
         .app-dialog-note { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--tint-amber); color: var(--tint-amber-ink); font-size: 13px; line-height: 1.45; }
-        .app-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px 18px; border-top: 1px solid var(--line); background: var(--bg-soft);
+        .app-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px 18px; border-top: 1px solid var(--line); background: var(--bg-faint);
             border-radius: 0 0 16px 16px; }
         .app-dialog .btn-ok-danger { background: var(--danger); }
         /* Промежуточная переписка (ещё идёт): ИИ не снижает оценку за отсутствие финала */

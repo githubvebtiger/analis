@@ -14,7 +14,7 @@
     .tm-h3 { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 24px 0 10px; }
     .tm-train { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
     @media (max-width: 1100px) { .tm-train { grid-template-columns: minmax(0, 1fr); } }
-    .tm-tc { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; background: #FDFCFA; }
+    .tm-tc { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; background: var(--bg-faint); }
     .tm-tc-head { display: flex; align-items: flex-start; gap: 10px; }
     .tm-num { flex: none; width: 26px; height: 26px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700;
               display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
@@ -46,7 +46,7 @@
     .tm-scroll { overflow-x: auto; }
     .tm-t { width: 100%; border-collapse: collapse; font-size: 15px; table-layout: fixed; }
     .tm-t col.c-item { width: 320px; } .tm-t col.c-op { width: 108px; } .tm-t col.c-team { width: 120px; } .tm-t col.c-n { width: 96px; }
-    .tm-t thead th { padding: 12px 6px; background: var(--bg-soft); border-bottom: 1px solid var(--line); font-weight: 600; color: var(--ink);
+    .tm-t thead th { padding: 12px 6px; background: var(--bg-faint); border-bottom: 1px solid var(--line); font-weight: 600; color: var(--ink);
                      text-align: center; vertical-align: bottom; font-size: 14px; }
     .tm-t thead th:first-child { text-align: left; padding-left: 20px; }
     .tm-t thead th a { color: var(--ink); text-decoration: none; } .tm-t thead th a:hover { text-decoration: underline; }
@@ -66,8 +66,8 @@
     .tm-hc { display: inline-block; min-width: 70px; padding: 6px 8px; border-radius: 8px; font-size: 14px; color: var(--t-soft); text-decoration: none; }
     a.tm-hc:hover { box-shadow: inset 0 0 0 1px var(--t-faint); }
     .tm-hc.na { color: var(--muted); } .tm-hc.l0 { color: var(--muted); background: var(--bg-soft); }
-    .tm-hc.lose.l1 { background: var(--tint-red); color: var(--lose-ink); } .tm-hc.lose.l2 { background: var(--tint-red-mid); color: #6B241D; font-weight: 600; } .tm-hc.lose.l3 { background: var(--tint-red-mid); color: #5A1A14; font-weight: 600; }
-    .tm-hc.win.l1 { background: var(--tint-green); color: #24573A; } .tm-hc.win.l2 { background: var(--tint-green); color: #1D4A31; font-weight: 600; } .tm-hc.win.l3 { background: #96CBA9; color: #163D27; font-weight: 600; }
+    .tm-hc.lose.l1 { background: var(--tint-red); color: var(--lose-ink); } .tm-hc.lose.l2 { background: var(--tint-red-mid); color: #6B241D; font-weight: 600; } .tm-hc.lose.l3 { background: var(--tint-red-strong); color: #5A1A14; font-weight: 600; }
+    .tm-hc.win.l1 { background: var(--tint-green); color: #24573A; } .tm-hc.win.l2 { background: var(--tint-green-mid); color: #1D4A31; font-weight: 600; } .tm-hc.win.l3 { background: #96CBA9; color: #163D27; font-weight: 600; }
     .tm-key { display: inline-block; width: 14px; height: 14px; min-width: 0; padding: 0; border-radius: 4px; vertical-align: -2px; margin-right: 4px; }
     /* Стрелка динамики по загрузкам (п.11): у цифры продажника — «исправляется» / «ухудшается» */
     .tm-arw { margin-left: 4px; font-weight: 700; font-size: 13px; }

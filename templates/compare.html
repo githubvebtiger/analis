@@ -7,7 +7,7 @@
 {# Сравнение двух переписок одной роли: вывод ИИ (главное) и таблица уже посчитанных данных (по желанию).
    У сторон свои цвета — А синий, Б охра — одни и те же во всех блоках страницы. #}
 <style>
-    .cmp { --a: var(--primary); --a-tint: var(--tint-blue); --a-line: var(--tint-blue); --b: #96560F; --b-tint: #FBF1E0; --b-line: #EBD3A8; }
+    .cmp { --a: var(--primary); --a-tint: var(--tint-blue); --a-line: var(--tint-blue-mid); --b: #96560F; --b-tint: #FBF1E0; --b-line: #EBD3A8; }
     .cmp-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 24px 28px; }
     .cmp-eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
     .cmp-h2 { margin: 0 0 14px; font-size: 18px; font-weight: 700; }
@@ -26,7 +26,7 @@
     .cmp-pick-side { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
     .cmp-pick-side.a { border-top: 3px solid var(--a); } .cmp-pick-side.b { border-top: 3px solid var(--b); }
     .cmp-pick-head { display: flex; align-items: center; gap: 10px; font-weight: 600; }
-    .cmp-roles { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
+    .cmp-roles { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-faint); }
     .cmp-roles button { font: inherit; font-size: 14px; font-weight: 500; padding: 6px 14px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
     .cmp-roles button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(15,23,42,.08); }
     .cmp-pick-foot { display: flex; align-items: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
@@ -54,14 +54,14 @@
     .cmp-cta { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 
     .cmp-row-h { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 11px 28px; font-size: 14px; font-weight: 700;
-                 background: var(--bg-soft); border-top: 1px solid var(--bg-soft); border-bottom: 1px solid var(--bg-soft); }
+                 background: var(--bg-faint); border-top: 1px solid var(--bg-soft); border-bottom: 1px solid var(--bg-soft); }
     .cmp-row-h.plus { color: var(--win-ink); } .cmp-row-h.minus { color: var(--lose-ink); } .cmp-row-h.learn { color: var(--ink); }
     .cmp-row-h .cmp-muted { font-weight: 400; font-size: 13px; }
     .cmp-cell { padding: 16px 28px 24px; min-width: 0; overflow-wrap: anywhere; }
     .cmp-cell-h { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
     .cmp-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
     .cmp-points li { font-size: 15px; line-height: 1.5; }
-    .cmp-quote { display: block; margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg-soft); border-radius: 0 8px 8px 0; font-size: 14px; color: var(--t-main); overflow-wrap: anywhere; }
+    .cmp-quote { display: block; margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg-faint); border-radius: 0 8px 8px 0; font-size: 14px; color: var(--t-main); overflow-wrap: anywhere; }
     .cmp-cell.a .cmp-quote { border-left-color: var(--a-line); } .cmp-cell.b .cmp-quote { border-left-color: var(--b-line); }
     .cmp-learn-list { margin: 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 8px; font-size: 15px; line-height: 1.5; }
     .cmp-none { font-size: 14px; color: var(--muted); }
@@ -84,7 +84,7 @@
     .cmp-data > summary::-webkit-details-marker { display: none; }
     .cmp-data .chev { transition: transform .15s; } .cmp-data[open] .chev { transform: rotate(180deg); }
     .cmp-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; margin-top: 16px; }
-    .cmp-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 8px 14px; background: var(--bg-soft); }
+    .cmp-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 8px 14px; background: var(--bg-faint); }
     .cmp-table th:first-child { border-radius: 10px 0 0 10px; } .cmp-table th:last-child { border-radius: 0 10px 10px 0; }
     .cmp-table td { padding: 9px 14px; border-top: 1px solid var(--bg-soft); }
     .cmp-table tr.grp td { padding-top: 18px; border-top: 0; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -98,12 +98,12 @@
     .cmp-hist-list { margin-top: 16px; font-size: 14px; }
     .cmp-hist-row { display: grid; grid-template-columns: 132px 96px minmax(0, 1fr) minmax(0, 1fr) 168px; gap: 14px; align-items: center; padding: 11px 12px; }
     .cmp-hist-list.by .cmp-hist-row { grid-template-columns: 132px 96px minmax(0, 1fr) minmax(0, 1fr) 150px 136px; }
-    .cmp-hist-head { padding-top: 8px; padding-bottom: 8px; font-weight: 600; color: var(--muted); background: var(--bg-soft); border-radius: 10px; }
+    .cmp-hist-head { padding-top: 8px; padding-bottom: 8px; font-weight: 600; color: var(--muted); background: var(--bg-faint); border-radius: 10px; }
     a.cmp-hist-row { color: inherit; text-decoration: none; border-top: 1px solid var(--bg-soft); border-radius: 10px; }
     .cmp-hist-head + a.cmp-hist-row { border-top-color: transparent; }
-    a.cmp-hist-row:hover { background: var(--bg-soft); }
+    a.cmp-hist-row:hover { background: var(--bg-faint); }
     a.cmp-hist-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-    a.cmp-hist-row[aria-current="page"] { background: var(--bg-soft); }
+    a.cmp-hist-row[aria-current="page"] { background: var(--bg-faint); }
     a.cmp-hist-row[hidden] { display: none; }
     .cmp-hist-when { color: var(--muted); font-variant-numeric: tabular-nums; }
     .cmp-hist-who { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
@@ -117,7 +117,7 @@
     .cmp-res.run { background: var(--tint-blue); color: var(--primary); } .cmp-res.err { background: var(--tint-red); color: var(--lose-ink); }
 
     .cmp-busy { display: flex; align-items: center; gap: 12px; color: var(--primary); background: var(--tint-blue); border-radius: 12px; padding: 14px 18px; font-size: 15px; font-weight: 500; }
-    .cmp-spinner { width: 16px; height: 16px; border-radius: 9999px; flex: none; border: 2px solid var(--tint-blue); border-top-color: var(--primary); animation: cmp-spin .8s linear infinite; }
+    .cmp-spinner { width: 16px; height: 16px; border-radius: 9999px; flex: none; border: 2px solid var(--tint-blue-mid); border-top-color: var(--primary); animation: cmp-spin .8s linear infinite; }
     @keyframes cmp-spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .cmp-spinner { animation: none; } }
     .cmp-error { font-size: 14px; color: var(--lose-ink); background: var(--tint-red); border-radius: 12px; padding: 12px 16px; }
