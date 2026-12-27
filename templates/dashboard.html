@@ -566,13 +566,13 @@
             {%- endfor -%}
         {%- endif -%}
         {%- set ms = d.missed_signals if d.missed_signals is sequence and d.missed_signals is not string else [] -%}
-        {%- if ms -%}{%- set _ = parts.append('упущено сигналов клиента: ' ~ ms|length ~ '.') -%}{%- endif -%}
+        {%- if ms -%}{%- set _ = parts.append('Упущено сигналов клиента: ' ~ ms|length ~ '.') -%}{%- endif -%}
         {%- set rec = d.recommendations if d.recommendations is sequence and d.recommendations is not string else [] -%}
         {%- if rec -%}
             {%- if rec[0] is string -%}{%- set _ = parts.append('Совет ИИ: ' ~ rec[0]) -%}
             {%- elif rec[0] is mapping and rec[0].suggested -%}{%- set _ = parts.append('Как написать лучше: ' ~ rec[0].suggested) -%}{%- endif -%}
         {%- endif -%}
-        {{- parts|join(' ') -}}
+        {{- parts|join('\n') -}}
     {%- endif -%}
 {%- endmacro %}
 {% set ph_glyph = {'achieved': '✓', 'partial': '◐', 'failed': '✕', 'not_reached': '–'} %}

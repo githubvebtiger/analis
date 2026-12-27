@@ -13,7 +13,7 @@
                  ('no', 'Ошибки нет' if err else 'Не сделал'), ('na', 'Повода не было')) %}
 {% set state_t = {'yes': yes_t, 'no': no_t, 'na': 'повода не было', 'disputed': 'под вопросом'} %}
 {% set n_app = (by.get('yes', []) | length) + (by.get('no', []) | length) %}
-<div id="drill" class="sb-card sb-dr mb-8" style="scroll-margin-top: 126px">
+<div id="drill" class="sb-card sb-dr mb-8">
     <div class="sb-dr-head">
         <div>
             <div class="sb-dr-kicker">{{ 'Ошибка' if err else 'Сильная сторона' }} · {{ d.label }}</div>

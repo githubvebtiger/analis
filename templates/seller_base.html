@@ -17,7 +17,7 @@
     .sb-card h3 { font-size: 16px; font-weight: 600; margin: 16px 0 4px; }
     .sb-card p, .sb-card li { font-size: 16px; line-height: 1.55; color: var(--t-main); }
     .sb-card ul.sb-list { margin: 0; padding-left: 20px; list-style: disc; }
-    .sb-h2 { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 12px; scroll-margin-top: 136px; }
+    .sb-h2 { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 12px; scroll-margin-top: calc(83px + var(--sb-nav-h, 53px)); }
     .sb-h2 h2 { margin: 0; font-size: 22px; font-weight: 700; }
     .sb-flag { font-size: 14px; color: var(--muted); }
     .sb-table td, .sb-table th { font-size: 15px; }
@@ -42,6 +42,7 @@
     .sb-plays-c { padding: 16px 18px; border: 1px solid var(--bg-soft); border-radius: 14px; background: var(--bg-faint); }
     .sb-plays-h { display: flex; gap: 12px; }
     .sb-plays-ok { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: 1px; border-radius: 9999px; background: var(--win-bg); color: var(--win-ink); }
+    .sb-plays-ok.lose { background: var(--lose-bg); color: var(--lose-ink); font-size: 13px; font-weight: 700; }
     .sb-plays-n { margin-top: 2px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
     .sb-plays-c .sb-pt-ev { margin-top: 12px; padding: 10px 14px; }
     .sb-plays-c .sb-pt-ev-h { flex-wrap: wrap; align-items: center; gap: 4px 10px; }
@@ -53,6 +54,13 @@
     .sb-plays-d > summary { display: inline-block; list-style: none; cursor: pointer; font-size: 14px; color: var(--primary); }
     .sb-plays-d > summary::-webkit-details-marker { display: none; }
     .sb-plays-d > summary:hover { text-decoration: underline; }
+    /* Сравнение с лидером: счёт «у вас / у лидера» и низ карточки */
+    .sb-vs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+    .sb-vs span { padding: 2px 10px; border-radius: 9999px; background: var(--bg-soft); color: var(--t-main); font-size: 14px; overflow-wrap: anywhere; }
+    .sb-vs .top { background: var(--win-bg); color: var(--win-ink); }
+    .sb-plays-f { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; margin-top: 10px; }
+    .sb-plays-f .sb-plays-d { margin-top: 0; } .sb-plays-f .sb-plays-d[open] { flex-basis: 100%; }
+    .sb-plays-f .sb-h2-link { margin-left: auto; }
     .sb-plays-d[open] > summary .o, .sb-plays-d:not([open]) > summary .c { display: none; }
     /* Личный план (п.14): цели со статусом авто-проверки */
     .sb-plan-list { margin: 0; padding: 0; list-style: none; }
@@ -148,11 +156,11 @@
     .sb-note-sub { margin-top: 2px; font-size: 15px; color: var(--muted); }
     .sb-lead { font-size: 17px !important; line-height: 1.6 !important; color: var(--ink) !important; max-width: 72rem; margin: 0 0 18px; }
     /* навигация по разделам — под плитками; при прокрутке остаётся под шапкой сайта (65px) */
-    .sb-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 10px 0; }
+    .sb-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; padding: 10px 0; }
     @media (min-width: 900px) { .sb-nav { position: sticky; top: 65px; z-index: 20; background: var(--bg); } }
-    .sb-nav a { padding: 6px 14px; border: 1px solid var(--line); border-radius: 9999px; background: var(--surface); font-size: 14px; color: var(--t-main); text-decoration: none; }
+    .sb-nav a { padding: 6px 10px; border: 1px solid var(--line); border-radius: 9999px; background: var(--surface); font-size: 14px; color: var(--t-main); text-decoration: none; }
     .sb-nav a:hover { border-color: var(--line-mid); color: var(--ink); }
-    #note { scroll-margin-top: 126px; }
+    #note, #drill, #plan { scroll-margin-top: calc(73px + var(--sb-nav-h, 53px)); }
     /* пункт вывода ИИ: совет в две строки, пример из переписки — по нажатию */
     .sb-pt-d > summary { list-style: none; cursor: pointer; } .sb-pt-d > summary::-webkit-details-marker { display: none; }
     .sb-pt-p { display: block; margin: 3px 0 0; font-size: 15px; line-height: 1.55; color: var(--t-soft); }
@@ -193,7 +201,7 @@
     .sb-h2-link { flex: none; font-size: 14px; font-weight: 600; color: var(--primary); text-decoration: none; white-space: nowrap; }
     .sb-h2-link:hover { text-decoration: underline; }
     .sb-tally { display: flex; gap: 8px; }
-    tr.sb-row-anchor, .sb-chip { scroll-margin-top: 136px; }
+    tr.sb-row-anchor, .sb-chip { scroll-margin-top: calc(140px + var(--sb-nav-h, 53px)); }     /* + закреплённая шапка таблицы */
     tr.sb-row-anchor:target td { background: var(--tint-amber); }
     /* Доля переписок — полоска + «2 из 5» */
     .sb-cell { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -619,20 +627,19 @@
     {% endmacro %}
     {{ items_table('Ошибки', p.error_rows, 'lose', 'В скольких переписках была ошибка — из тех, где она могла случиться. Нажмите на цифры, чтобы открыть переписки.') }}
     {% if p.month_errors %}
-    <div class="sb-card mb-8 p-4" id="month-errors">
-        <div class="font-semibold mb-2">Топ-ошибки за месяц</div>
-        <div class="text-sm text-slate-600 mb-2">Сколько раз ошибка встречалась в переписках за последние 30 дней — из тех, где она могла случиться.</div>
+    <div class="sb-h2" id="month-errors"><div><h2>Топ-ошибки за месяц</h2><p class="sb-h2-lede">Что чаще всего встречалось в переписках за последние 30 дней — из тех, где ошибка могла случиться. Нажмите на название — перейдёте к строке в таблице «Ошибки».</p></div></div>
+    <section class="sb-card mb-8">
+        <div class="sb-plays-g" style="--n: {{ p.month_errors | length }}">
         {% for me in p.month_errors %}
-        <div class="flex items-center justify-between gap-3 py-1 border-b border-slate-100 last:border-0">
-            <a class="sb-pt-title" href="/sellers/{{ p.operator_id }}?code={{ me.code }}#row-{{ me.code }}">{{ me.title }}</a>
-            <span class="sb-plays-n">{{ me.yes }} из {{ me.of }}
-                {% if me.prev_yes is not none %}
-                    {% if me.prev_yes %}<span class="ml-2">в прошлый месяц: {{ me.prev_yes }} из {{ me.prev_of }}</span>{% else %}<span class="ml-2 text-slate-400">в прошлый месяц не было</span>{% endif %}
-                {% endif %}
-            </span>
-        </div>
+            <div class="sb-plays-c">
+                <div class="sb-plays-h"><span class="sb-plays-ok lose">{{ loop.index }}</span><div class="min-w-0">
+                    <a class="sb-pt-title" href="#row-{{ me.code }}">{{ me.title }}</a>
+                    <div class="sb-plays-n">в {{ me.yes }} из {{ me.of }} {{ fmt.plural(me.of, 'переписки', 'переписок', 'переписок') }}</div>
+                    {% if me.prev_yes is not none %}<div class="sb-plays-n">{% if me.prev_yes %}за 30 дней до этого — в {{ me.prev_yes }} из {{ me.prev_of }}{% else %}за 30 дней до этого не было{% endif %}</div>{% endif %}</div></div>
+            </div>
         {% endfor %}
-    </div>
+        </div>
+    </section>
     {% endif %}
     {% if p.drill and p.drill.code.startswith('e_') %}{% include "_seller_drill.html" %}{% endif %}
     {{ items_table('Сильные стороны', p.strength_rows, 'win', 'В скольких переписках продажник это сделал — из тех, где это было уместно. Нажмите на цифры, чтобы открыть переписки.') }}
@@ -673,20 +680,23 @@
     {# «Как у лучших» — по сильным сторонам, где другие продажники явно впереди:
        счёт «у тебя / у лидера», пример из переписки лидера и ссылка на сравнение #}
     {% if p.others %}
-    <div class="sb-h2" id="others"><div><h2>Как у лучших</h2><p class="sb-h2-lede">Приёмы, где другие продажники заметно впереди. Пример — из переписки лидера; нажмите, чтобы открыть разбор или сравнить целиком.</p></div></div>
+    <div class="sb-h2" id="others"><div><h2>Как у лучших</h2><p class="sb-h2-lede">Приёмы, где другие продажники впереди: в скольких переписках приём есть у вас и у лидера. Пример — из переписки лидера.</p></div></div>
     <section class="sb-card mb-8">
+        <div class="sb-plays-g" style="--n: {{ p.others | length }}">
         {% for o in p.others %}
-        <div class="mb-6 last:mb-0">
-            <div class="font-semibold mb-2">
-                <a class="sb-pt-title" href="#row-{{ o.code }}">{{ o.title }}</a>
-                <span class="sb-plays-n ml-2">у вас {{ o.n_me }}, у «{{ o.top_name }}» {{ o.n_top }}</span>
-                {% if o.example %}<a class="sb-h2-link ml-2" href="/sellers/compare?a={{ p.operator_id }}&b={{ o.top_op }}&code={{ o.code }}">Сравнить →</a>{% endif %}
+            <div class="sb-plays-c">
+                <div class="min-w-0">
+                    <a class="sb-pt-title" href="#row-{{ o.code }}">{{ o.title }}</a>
+                    <div class="sb-vs"><span>у вас <b>{{ o.n_me }}</b></span><span class="top">у «{{ o.top_name }}» <b>{{ o.n_top }}</b></span></div></div>
+                {{ play_ex(o.example) }}
+                <div class="sb-plays-f">
+                    {% if o.example.why %}<details class="sb-plays-d"><summary><span class="o">почему засчитано ▸</span><span class="c">свернуть ▴</span></summary>
+                        <div class="sb-plays-why">Почему засчитано у лидера: {{ o.example.why | sentence }}</div></details>{% endif %}
+                    <a class="sb-h2-link" href="/sellers/compare?a={{ p.operator_id }}&b={{ o.top_op }}&code={{ o.code }}">Сравнить →</a>
+                </div>
             </div>
-            {% if o.example %}{{ play_ex(o.example) }}
-                {% if o.example.why %}<div class="sb-plays-why">Почему засчитано у лидера: {{ o.example.why | sentence }}</div>{% endif %}
-            {% endif %}
-        </div>
         {% endfor %}
+        </div>
     </section>
     {% endif %}
 
@@ -955,11 +965,28 @@
 {# Подтверждение data-confirm — общий обработчик в base.html; своих скриптов не добавлять, иначе спросит дважды #}
 <script>
 (function () {
+    // Высота меню разделов: на узком экране оно в две строки — отступ якорей считаем от настоящей (--sb-nav-h)
+    var nav = document.querySelector('.sb-nav');
+    if (!nav) return;
+    function measure() { document.documentElement.style.setProperty('--sb-nav-h', (getComputedStyle(nav).position === 'sticky' ? nav.offsetHeight : 0) + 'px'); }
+    measure();
+    window.addEventListener('resize', measure, { passive: true });
+    if (window.ResizeObserver) new ResizeObserver(measure).observe(nav);     // шрифт догрузился — меню стало другой высоты
+})();
+</script>
+<script>
+(function () {
     function openTarget() {
         var id = decodeURIComponent(location.hash.slice(1));
         var el = id && document.getElementById(id);
         var d = el && el.closest('details');
         if (d && !d.open) { d.open = true; el.scrollIntoView({block: 'center'}); }
+        else if (el && el.matches('tr.sb-row-anchor')) {
+            // scroll-margin первых строк обрезается обёрткой таблицы — ставим строку под меню и шапку сами
+            var nav = document.querySelector('.sb-nav'), head = el.closest('table').tHead;
+            var edge = nav && getComputedStyle(nav).position === 'sticky' ? 65 + nav.offsetHeight : 65;
+            window.scrollBy(0, el.getBoundingClientRect().top - edge - (head ? head.offsetHeight : 0) - 8);
+        }
     }
     window.addEventListener('hashchange', openTarget);
     // повторный клик по той же ссылке hashchange не вызывает — раскрываем и по клику
@@ -968,6 +995,7 @@
         if (a) setTimeout(openTarget, 0);
     });
     openTarget();
+    window.addEventListener('load', openTarget);     // браузер сам прыгает к якорю в конце загрузки
 })();
 </script>
 {% endblock %}

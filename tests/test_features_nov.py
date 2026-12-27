@@ -359,7 +359,7 @@ def test_chance_tooltip_explains_number():
     assert "Ф2 · доверие и цели — пройдена" in page
     assert "Ф3 · возражения — частично" in page
     assert "Ф4 · желание купить — не дошли" in page
-    assert "упущено сигналов клиента: 1" in page
+    assert "Упущено сигналов клиента: 1" in page
     assert "Как написать лучше: давайте посчитаем выгоду" in page
     # Набивщик: без фаз — «шанс продолжения», фазы в подсказку не попадают
     aid1 = _chat(op, u["id"], _uniq("ШансКл1"), data={"continuation_chance": 4, "overall": 6}, stage=1)
