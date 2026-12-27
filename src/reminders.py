@@ -14,24 +14,18 @@
 """
 from __future__ import annotations
 
-import re
 from datetime import date, datetime, timedelta
 from itertools import groupby
 from statistics import median
 from typing import Dict, List, Optional
 
-from .daily_rounds import MAX_SPAN_DAYS, _dates, _is_operator
 from .empty_mark import is_empty_mark
-from .transcript_msgs import parse_messages
+from .timeline import CUT_MARK, timeline
 
-_TS = re.compile(r"^(\d{1,2})\.(\d{1,2})\s+(\d{1,2}):(\d{2})$")
 GAP_MIN_MINUTES = 60      # разрыв от прошлого сообщения оператора, с которого сообщение — напоминание
 FIRST_MIN = 24 * 60       # норма для первого напоминания серии, минут
 NEXT_MIN = 48 * 60        # норма для второго и дальше
 EARLY_ERR = 2             # столько ранних напоминаний подряд — ошибка
-# Метка пропуска середины длинной переписки (app/services/llm_analysis.py): parse_messages клеит её
-# к тексту предыдущего сообщения; через пропуск цепочку напоминаний не тянем
-CUT_MARK = "[...середина переписки опущена"
 TEXT_LEN = 80             # сколько символов текста напоминания показываем
 # (верхняя граница медианы разрыва в минутах, код, подпись); больше последней — «реже»
 FREQ = ((12 * 60, "many_per_day", "несколько раз в день"),
@@ -71,27 +65,8 @@ def reminders(transcript: Optional[str], ref: Optional[date] = None) -> Optional
     {items: [{at, label: '16.10 14:05', gap_min, gap_label: '1 д 3 ч', text, streak_pos, early}],
      n, freq: many_per_day|daily|day_and_half|every_2_3|rare|'', freq_label,
      errors: [{code: 'too_early', label, when: ['16.10 14:05', ...], when_text: '16.10: 14:05, 18:00; 17.10: 09:00'}], max_streak}"""
-    raw = []
-    for ts, author, text in parse_messages(transcript or ""):
-        m = _TS.match(ts.strip())
-        if m:
-            raw.append(((int(m.group(1)), int(m.group(2))), int(m.group(3)), int(m.group(4)),
-                        _is_operator(author), text))
-    if not raw:
-        return None
-    dates = _dates([x[0] for x in raw], ref or date.today())
-    seq = []
-    for (_, hh, mm, is_op, text), d in zip(raw, dates):
-        if d is None:
-            continue
-        try:
-            seq.append((datetime(d.year, d.month, d.day, hh, mm), is_op, text))
-        except ValueError:          # 25:70 и прочий мусор — сообщение без времени
-            continue
-    if not seq:
-        return None
-    days = [at.date() for at, _, _ in seq]
-    if (max(days) - min(days)).days >= MAX_SPAN_DAYS:
+    seq = timeline(transcript, ref)
+    if seq is None:
         return None
 
     items: List[Dict] = []

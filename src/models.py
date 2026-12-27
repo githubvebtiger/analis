@@ -83,7 +83,7 @@ class ChatMetrics:
     # text ratio
     chars_operator: int
     chars_client: int
-    ratio_operator_over_client: float  # may be inf if client=0
+    ratio_operator_over_client: Optional[float]  # None — у собеседника нет текста
 
 @dataclass
 class ClientProfile:

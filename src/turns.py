@@ -1,16 +1,35 @@
 from __future__ import annotations
+import logging
+import math
 import os
 from datetime import datetime, timedelta
 from typing import List, Tuple, Optional
 
 from .models import RawMessage, Turn, ParsedChat
 
+logger = logging.getLogger("analis.turns")
+
+
+def _gap_hours(raw: Optional[str], default: float = 2.0) -> float:
+    """SESSION_GAP_HOURS из .env: «2», «2.5», «2,5». Опечатка не роняет сайт — берём 2 часа и пишем в журнал."""
+    if raw is None or not raw.strip():
+        return default
+    try:
+        v = float(raw.strip().replace(",", "."))
+    except ValueError:
+        v = math.nan
+    if not math.isfinite(v):
+        logger.warning("SESSION_GAP_HOURS=%r — не число, беру %s ч", raw, default)
+        return default
+    return v
+
+
 # Порог сессии: паузы дольше него — это не «время ответа», а промежуток между
 # сессиями переписки (клиент молчал днями). Такие интервалы искажают медиану/
 # макс (напр. 439 ч ≈ 18 дней) и по методичке исключаются из расчёта времени
 # ответа. Значение настраивается через env SESSION_GAP_HOURS (0 — не фильтровать).
 # Каноническое значение методички — 2 часа.
-DEFAULT_SESSION_GAP_SECONDS = float(os.environ.get("SESSION_GAP_HOURS", "2")) * 3600
+DEFAULT_SESSION_GAP_SECONDS = _gap_hours(os.environ.get("SESSION_GAP_HOURS")) * 3600
 
 def group_into_turns(messages: List[RawMessage]) -> List[Turn]:
     """Группирует сообщения в тёрны. Строго по автору подряд.

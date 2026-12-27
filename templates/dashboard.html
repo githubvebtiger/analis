@@ -507,6 +507,10 @@
     .rp-day.quiet { background: #F7F6F2; } .rp-day.quiet b { font-weight: 400; color: var(--muted); }
     .rp-day.gap { flex-direction: row; padding: 0 10px; border-style: dashed; background: #F7F6F2; font-size: 12px; color: var(--muted); }
     .rp-days-bad { color: #8A1F17; }
+    @media (min-width: 1100px) { .rp-two-num { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } }
+    .rp-two-num .rp-mini th, .rp-two-num .rp-mini td { padding-left: 10px; padding-right: 10px; }
+    .rp-two-num .rp-mini td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 130px; }
+    .rp-missed { font-size: 15px; line-height: 1.5; color: var(--ink); background: #F7F6F2; border-radius: 10px; padding: 10px 14px; }
     .rp-days-lost { flex-basis: 100%; font-size: 13px; color: var(--muted); }
     .rp-days-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 2px; font-size: 13px; color: var(--muted); }
     .rp-days-legend .rp-day { min-width: 30px; height: 26px; margin-left: 8px; } .rp-days-legend .rp-day:first-child { margin-left: 0; }
@@ -663,8 +667,8 @@
                         {% if ns_t.script %}
                         <span class="n n2">{% if r.script %}{% set scr_pct = ((1 - r.script.own) * 100) | round | int %}<span title="{{ scr_pct }}% текста оператора — заготовки из скриптов почти дословно, своего текста {{ 100 - scr_pct }}%.{% if r.script.copied >= 0.6 %} Один из скриптов перенесён почти целиком: {{ (r.script.copied * 100) | round | int }}%.{% endif %}{% if r.script.flag %} Шлёт заготовки, мало пишет от себя.{% endif %}"{% if r.script.flag %} class="flag"{% endif %}>{{ scr_pct }}%</span>{% else %}—{% endif %}</span>
                         {% endif %}
-                        <span class="n n2">{{ r.msg_count or '—' }}</span>
-                        <span class="n n2">{{ fmt.dur(m.median_response_seconds) }}</span>
+                        <span class="n n2"{% if r.msg_missed %} title="В файле заявлено {{ (r.msg_count or 0) + r.msg_missed }}, распознано {{ r.msg_count or 0 }}"{% endif %}>{{ r.msg_count or '—' }}{% if r.msg_missed %}*{% endif %}</span>
+                        <span class="n n2"{% if r.late and r.late.n %} title="Медиана считается по ответам в пределах 2 часов. Ещё {{ '≈' if r.late.approx }}{{ r.late.n }} из {{ r.late.total }} {{ fmt.plural(r.late.total, 'ответа', 'ответов', 'ответов') }} — позже 2 часов"{% endif %}>{{ fmt.dur(m.median_response_seconds) }}</span>
                         <span class="n n2">{% if m.chars_client %}{{ m.ratio_operator_over_client | ratio }}×{% elif m.chars_operator %}∞{% else %}—{% endif %}</span>
                     </button>
                     {% endfor %}
@@ -741,11 +745,16 @@
                 <summary>
                     <span style="font-size: 18px; font-weight: 700">Цифры: время ответа, объём текста, ответы по дням</span>
                     <span style="display: inline-flex; align-items: center; gap: 10px; font-size: 15px; color: #4A4F59">
-                        <span class="num">медиана ответа {{ fmt.dur(analysis.avg_median_response) }}{% if analysis.avg_ratio is not none %} · {% if analysis.avg_ratio < 1 %}оператор пишет меньше клиента ({{ analysis.avg_ratio | ratio }}×){% else %}оператор пишет в {{ analysis.avg_ratio | ratio }} раза больше клиента{% endif %}{% endif %}</span>
+                        <span class="num">медиана ответа {{ fmt.dur(analysis.avg_median_response) }}{% if analysis.late_n %} · позже 2 часов — {{ '≈' if analysis.late_approx }}{{ analysis.late_n }} из {{ analysis.late_total }} {{ fmt.plural(analysis.late_total, 'ответа', 'ответов', 'ответов') }}{% endif %}{% if analysis.avg_ratio is not none %} · {% if analysis.avg_ratio < 1 %}оператор пишет меньше клиента ({{ analysis.avg_ratio | ratio }}×){% else %}оператор пишет в {{ analysis.avg_ratio | ratio }} раза больше клиента{% endif %}{% endif %}</span>
                         <span class="chev" aria-hidden="true"><i data-lucide="chevron-down" class="w-4 h-4"></i></span>
                     </span>
                 </summary>
                 <div style="margin-top: 18px; display: flex; flex-direction: column; gap: 24px">
+                    {% if analysis.missed %}
+                    <div class="rp-missed"><b>Файл прочитан не полностью.</b> Не распознано:
+                        {% for r in analysis.missed %}{{ r.chat.client_name or 'клиент' }} — {{ r.msg_missed }} {{ fmt.plural(r.msg_missed, 'сообщение', 'сообщения', 'сообщений') }} из {{ (r.msg_count or 0) + r.msg_missed }}{{ '; ' if not loop.last else '.' }}{% endfor %}
+                        {{ 'Его' if analysis.missed_n == 1 else 'Их' }} текст мог пропасть или попасть в соседнее сообщение.</div>
+                    {% endif %}
                     {% if is_group and ns_t.max_med %}
                     <div>
                         <h3 class="rp-h3">Медиана времени ответа по перепискам</h3>
@@ -761,22 +770,22 @@
                         </div>
                     </div>
                     {% endif %}
-                    <div class="rp-two" style="gap: 24px">
+                    <div class="rp-two rp-two-num" style="gap: 24px">
                         <div>
                             <h3 class="rp-h3" style="margin-bottom: 4px">Время ответа оператора</h3>
                             <div class="rp-mini-note">
-                                <span>Медиана, минимум и максимум; паузы дольше 2 часов не считаются</span>
-                                {{ info_tip('<b>Время ответа.</b> Медиана интервала «конец реплики клиента → начало ответа оператора». Медиана, а не среднее — распределение скошено долгими паузами. Паузы дольше 2 часов считаются перерывом между сессиями и в расчёт не входят.<a href="/methodology" class="pop-link">Методичка, разд. 1 →</a>') }}
+                                <span>По ответам в пределах 2 часов; остальные — в столбце «Позже 2 ч»</span>
+                                {{ info_tip('<b>Время ответа.</b> Медиана интервала «конец реплики клиента → начало ответа оператора». Медиана, а не среднее — распределение скошено долгими паузами. Паузы дольше 2 часов считаются перерывом между сессиями и в расчёт не входят, их число — в столбце «Позже 2 ч». Туда попадают и ночи, и перерывы на несколько дней, поэтому сам по себе поздний ответ — не ошибка.<a href="/methodology" class="pop-link">Методичка, разд. 1 →</a>') }}
                             </div>
                             <div class="rp-mini">
                                 <table>
-                                    <thead><tr><th>Собеседник</th><th>Медиана</th><th>Мин</th><th>Макс</th><th>Ответов</th></tr></thead>
+                                    <thead><tr><th>Собеседник</th><th>Медиана</th><th>Мин</th><th>Макс</th><th title="Ответы в пределах 2 часов: по ним посчитана медиана">Ответов</th><th title="Сколько ответов оператор дал позже 2 часов — из всех его ответов">Позже 2 ч</th></tr></thead>
                                     <tbody>
                                         {% for r in results %}
-                                        {% set m = r.metrics or {} %}<tr><td>{{ r.chat.client_name or '—' }}</td><td>{{ fmt.dur(m.median_response_seconds) }}</td><td>{{ fmt.dur(m.min_response_seconds) }}</td><td>{{ fmt.dur(m.max_response_seconds) }}</td><td>{{ m.n_response if m.n_response is not none else '—' }}</td></tr>
+                                        {% set m = r.metrics or {} %}<tr><td>{{ r.chat.client_name or '—' }}</td><td>{{ fmt.dur(m.median_response_seconds) }}</td><td>{{ fmt.dur(m.min_response_seconds) }}</td><td>{{ fmt.dur(m.max_response_seconds) }}</td><td>{{ m.n_response if m.n_response is not none else '—' }}</td><td{% if r.late and r.late.approx %} title="Приблизительно: в сохранённом тексте не все сообщения файла"{% endif %}>{% if r.late and r.late.total %}{{ '≈' if r.late.approx }}{{ r.late.n }} из {{ r.late.total }}{% else %}—{% endif %}</td></tr>
                                         {% endfor %}
                                         {% if is_group %}
-                                        <tr class="total"><td title="Медиана — медиана медиан по перепискам; минимум, максимум и ответы — средние">По загрузке</td><td>{{ fmt.dur(analysis.avg_median_response) }}</td><td>{{ fmt.dur(analysis.avg_min_response | default(none)) }}</td><td>{{ fmt.dur(analysis.avg_max_response | default(none)) }}</td><td>{{ (analysis.avg_n | default(0)) | round(0) | int }}</td></tr>
+                                        <tr class="total"><td title="Медиана — медиана медиан по перепискам; минимум и максимум — средние; ответы — сумма">По загрузке</td><td>{{ fmt.dur(analysis.avg_median_response) }}</td><td>{{ fmt.dur(analysis.avg_min_response | default(none)) }}</td><td>{{ fmt.dur(analysis.avg_max_response | default(none)) }}</td><td>{{ analysis.total_n | default(0) }}</td><td>{% if analysis.late_total %}{{ '≈' if analysis.late_approx }}{{ analysis.late_n }} из {{ analysis.late_total }}{% else %}—{% endif %}</td></tr>
                                         {% endif %}
                                     </tbody>
                                 </table>

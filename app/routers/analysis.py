@@ -131,6 +131,8 @@ async def view_analysis(request: Request, analysis_id: str):
             # только если в строке одна переписка
             if len(fa_results) == 1:
                 nr["msg_count"] = a.get("parsed_messages")
+                # Сколько сообщений из заявленных в файле распознать не удалось (до 5% — файл всё равно принимаем)
+                nr["msg_missed"] = max(0, (a.get("declared_messages") or 0) - (a.get("parsed_messages") or 0))
             results.append(_attach_ai(nr, a.get("id"), a.get("stage") or 2, with_script=need_script,
                                       llm=_llm_from_row(a), has_transcript=a.get("id") in with_text,
                                       interim=bool(a.get("interim")), interim_at=a.get("interim_at"),
@@ -148,7 +150,8 @@ async def view_analysis(request: Request, analysis_id: str):
             if (r.get("metrics") or {}).get("min_response_seconds") is not None]
     maxs = [(r.get("metrics") or {}).get("max_response_seconds") for r in results
             if (r.get("metrics") or {}).get("max_response_seconds") is not None]
-    n_res = len(results) or 1
+    late = [r["late"] for r in results if r.get("late")]
+    missed = [r for r in results if r.get("msg_missed")]
     unique_clients = len({((r.get("chat") or {}).get("client_name") or "").strip()
                           for r in results if (r.get("chat") or {}).get("client_name")})
     analysis = {
@@ -157,11 +160,15 @@ async def view_analysis(request: Request, analysis_id: str):
         "avg_median_response": statistics.median(medians) if medians else None,
         "avg_min_response": (sum(mins) / len(mins)) if mins else None,
         "avg_max_response": (sum(maxs) / len(maxs)) if maxs else None,
-        "avg_n": (total_n / n_res),
         "total_op_chars": op_chars,
         "total_cl_chars": cl_chars,
         "avg_ratio": (op_chars / cl_chars) if cl_chars else None,
         "total_n": total_n,
+        "late_n": sum(x["n"] for x in late),
+        "late_total": sum(x["total"] for x in late),
+        "late_approx": any(x["approx"] for x in late),
+        "missed": missed,
+        "missed_n": sum(r["msg_missed"] for r in missed),
         "declared_messages": declared_total,
         "parsed_messages": parsed_total,
         "client_profiles": {},

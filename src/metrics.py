@@ -23,7 +23,7 @@ def compute_chat_metrics(chat: ParsedChat) -> ChatMetrics:
 
     chars_op = chat.total_chars_operator
     chars_cl = chat.total_chars_client
-    ratio = (chars_op / chars_cl) if chars_cl > 0 else float("inf")
+    ratio = (chars_op / chars_cl) if chars_cl > 0 else None   # собеседник без текста: делить не на что
 
     return ChatMetrics(
         chat_id=chat.chat_id,

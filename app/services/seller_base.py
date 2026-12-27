@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import re
 from statistics import median
 from typing import Dict, List, Optional
@@ -76,7 +77,7 @@ def chat_items(row: dict, tag: Optional[dict], overrides: Optional[dict], rem: O
 
 
 def _avg(xs, nd=1):
-    xs = [float(x) for x in xs if isinstance(x, (int, float))]
+    xs = [float(x) for x in xs if isinstance(x, (int, float)) and math.isfinite(x)]   # в старых строках бывает Infinity
     return round(sum(xs) / len(xs), nd) if xs else None
 
 

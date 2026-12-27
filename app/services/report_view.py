@@ -22,6 +22,7 @@ from app.services import llm_usage
 from app.services.ai_jobs import _UNSET, _chat_script, _llm_from_row, _summary_ready, _summary_usable
 from app.groups import batch_key, scope_uploader
 from src.daily_rounds import daily_rounds
+from src.late_replies import late_replies
 from src.reminders import reminders as reminders_of
 from app.services.point_refs import group_refs
 from app.services.qa_answer import render_answer
@@ -204,10 +205,12 @@ def attach_daily(results: list, rows: list) -> None:
     Считаем по сохранённому тексту; год для дат — по дню загрузки (или обновления текста).
     daily["lost"] — сколько сообщений файла в тексте нет (в старых текстах нет голосовых, фото,
     стикеров): по ним день может выглядеть днём без ответа. Сбой счёта отчёт не роняет.
+    r["late"] — ответы позже 2 часов (src/late_replies): в медиану они не входят; иначе None.
     r["reminders"] — напоминания о себе (src/reminders), только этап 2; иначе None."""
     for r in results:
         r["daily"] = None
         r["reminders"] = None
+        r["late"] = None
     try:
         refs = {}
         stages = {}
@@ -235,6 +238,10 @@ def attach_daily(results: list, rows: list) -> None:
             r["daily"] = d
         except Exception:
             logger.exception("daily rounds failed for analysis %s", aid)
+        try:
+            r["late"] = late_replies(texts[aid], refs.get(aid), (r.get("metrics") or {}).get("n_response"))
+        except Exception:
+            logger.exception("late replies failed for analysis %s", aid)
         if stages.get(aid, 2) in (2, "2"):
             try:
                 r["reminders"] = reminders_of(texts[aid], refs.get(aid))
