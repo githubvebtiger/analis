@@ -112,7 +112,7 @@ def test_dead_running_note_is_reclaimed(monkeypatch):
     _done_tag(db, a1, s_warm="yes")
     assert db.claim_seller_note(op, batch)
     assert N.maybe_start(op, batch) == "busy"                                  # живая запись — не трогаем
-    monkeypatch.setattr(db, "_seller_dead", lambda owner, pulse: True)       # процесс умер во время записи
+    monkeypatch.setattr("app.db.sellers._seller_dead", lambda owner, pulse: True)       # процесс умер во время записи
     assert N.maybe_start(op, batch) == "started" and len(calls) == 1
     assert db.get_seller_notes(op)[batch]["status"] == "done"
 
