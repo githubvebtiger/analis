@@ -36,6 +36,22 @@ def get_client_names(operator_id: int) -> List[str]:
     return [r["name"] for r in rows if r["name"]]
 
 
+def recent_transcript_chats(operator_id: int, limit: int = 80) -> List[dict]:
+    """Последние переписки оператора с сохранённым текстом (по всем загрузкам) —
+    для ловли перекрытий при загрузке: тот же диалог из другого экспорта считается дважды.
+    → [{"analysis_id", "batch_id", "client_name", "created_at", "transcript"}], свежие первыми."""
+    with _db() as conn:
+        rows = conn.execute("""
+            SELECT a.id AS analysis_id, a.batch_id, a.created_at, cl.name AS client_name,
+                   json_extract(c.raw_data, '$.transcript') AS transcript
+            FROM analyses a JOIN chats c ON a.chat_id = c.id JOIN clients cl ON c.client_id = cl.id
+            WHERE a.operator_id = ? AND c.raw_data IS NOT NULL AND json_valid(c.raw_data)
+              AND json_type(c.raw_data, '$.transcript') = 'text'
+            ORDER BY a.created_at DESC, a.id DESC LIMIT ?
+        """, (operator_id, limit)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def get_chat_transcript(analysis_id: int) -> Optional[str]:
     """Достать сохранённый транскрипт переписки для качественного разбора.
 

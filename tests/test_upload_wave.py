@@ -23,15 +23,14 @@ def _csrf(client):
     return {"X-CSRF-Token": client.cookies.get("csrf_token")}
 
 
-def _tg_json(path: Path, client_name: str, operator_name: str, dates=None):
-    """Telegram JSON: 4 сообщения, два автора, даты по умолчанию — один день."""
-    dates = dates or ["2026-01-10T10:00:00", "2026-01-10T10:01:00",
-                      "2026-01-10T10:05:00", "2026-01-10T10:06:00"]
+def _tg_json(path: Path, client_name: str, operator_name: str, dates=None, texts=None):
+    """Telegram JSON: сообщения, два автора, даты по умолчанию — один день."""
+    texts = texts or ["Привет, что по SOL?", "Здравствуйте, сейчас скину",
+                      "Дорого, денег нет", "Понял, до связи"]
+    dates = dates or [f"2026-01-10T{10 + i // 60:02d}:{i % 60:02d}:00" for i in range(len(texts))]
     msgs = [
-        {"id": 1, "type": "message", "from": client_name, "date": dates[0], "text": "Привет, что по SOL?"},
-        {"id": 2, "type": "message", "from": operator_name, "date": dates[1], "text": "Здравствуйте, сейчас скину"},
-        {"id": 3, "type": "message", "from": client_name, "date": dates[2], "text": "Дорого, денег нет"},
-        {"id": 4, "type": "message", "from": operator_name, "date": dates[3], "text": "Понял, до связи"},
+        {"id": i + 1, "type": "message", "from": (client_name if i % 2 == 0 else operator_name),
+         "date": dates[i], "text": texts[i]} for i in range(len(texts))
     ]
     data = {"name": f"Чат с {client_name}", "type": "personal_chat", "messages": msgs}
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -186,6 +185,41 @@ def test_preview_endpoint(client, test_operator, temp_pdf_file, monkeypatch):
     r3 = guest.post("/upload/preview", files=[("files", ("x.pdf", b"%PDF-1.4", "application/pdf"))],
                     headers={"X-CSRF-Token": guest.cookies.get("csrf_token")})
     assert r3.status_code == 401
+
+def test_preview_overlap_between_uploads(client, test_operator, tmp_path, monkeypatch):
+    """Тот же диалог из другого экспорта (другой файл → другой хэш) — превью помечает
+    перекрытие до сохранения: иначе переписка считается дважды в базе и динамике."""
+    monkeypatch.setenv("AI_AUTO_BLOCKS", "0")
+    c = login_client(client, test_operator["name"], test_operator["password"])
+    p = _tg_json(tmp_path / "chat.json", "Пётр Клиентов", test_operator["name"])
+    r = c.post("/analyze", files=[("files", (p.name, p.read_bytes(), "application/json"))],
+               headers=_csrf(c), follow_redirects=False,
+               data={"operator_name": test_operator["name"], "stage": "2", "client_names": "Пётр Клиентов"})
+    assert r.status_code == 303
+    # Другой экспорт того же диалога (контент слегка иной → другой хэш файла):
+    # все прежние сообщения + два новых — перекрытие должно пойматься
+    p2 = _tg_json(tmp_path / "novyi_export.json", "Пётр Клиентов", test_operator["name"],
+                  texts=["Привет, что по SOL?", "Здравствуйте, сейчас скину", "Дорого, денег нет",
+                         "Понял, до связи", "Хорошо, тогда я подумаю", "Давайте на связи в среду"])
+    r2 = c.post("/upload/preview", files=[("files", (p2.name, p2.read_bytes(), "application/json"))],
+                headers=_csrf(c),
+                data={"operator_name": test_operator["name"], "stage": "2", "client_names": "Пётр Клиентов"})
+    assert r2.status_code == 200, r2.text
+    item = r2.json()["files"][0]
+    assert item["duplicate"] is False          # контент другой — файл не «тот же самый»
+    assert item["overlap"], item
+    assert item["overlap"]["ratio"] == 0.67    # 4 из 6 совпавших сообщений
+    assert "Пётр Клиентов" in item["overlap"]["label"]
+    # Другой диалог — другого клиента — перекрытия нет
+    p3 = _tg_json(tmp_path / "other.json", "Сидор Сидоров", test_operator["name"],
+                  texts=["Ещё вопрос по договорённости", "Да, уточню детали позже",
+                         "Спасибо большое за помощь", "Обращайтесь всегда"])
+    r3 = c.post("/upload/preview", files=[("files", ("other.json", p3.read_bytes(), "application/json"))],
+                headers=_csrf(c),
+                data={"operator_name": test_operator["name"], "stage": "2", "client_names": "Сидор Сидоров"})
+    assert r3.status_code == 200, r3.text
+    assert r3.json()["files"][0]["overlap"] is None
+
 
 def test_upload_progress_indicator(client, test_operator):
     """П.28: на странице загрузки есть плашка хода разбора и текст «Разбор идёт»."""

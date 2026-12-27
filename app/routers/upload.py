@@ -47,6 +47,51 @@ MAX_UPLOAD_SIZE = 25 * 1024 * 1024  # 25 MB
 MAX_UPLOAD_FILES = 10
 
 
+def _norm_msg(t) -> str:
+    return " ".join((t or "").split()).lower().strip()
+
+
+# Перекрытие с уже загруженным: сравнение только сообщений от 8 символов («привет» повторяется везде)
+OVERLAP_MIN_MSGS = 4        # меньше сравнимых сообщений — молчим
+OVERLAP_MIN_RATIO = 0.5     # меньше половины совпало — это не тот же диалог
+
+
+def _overlap_with_existing(operator_id: int, chat, client_name: str):
+    """Тот же диалог из другого экспорта: перекрытие двух загрузок считается дважды
+    (в динамике и в базе продажника). Сверяем нормализованные тексты сообщений
+    с последними переписками этого оператора с сохранённым текстом.
+    → {"label": "…", "ratio": 0.87} или None."""
+    import difflib
+    from src.vk_parser import _name_key
+    from app.db import recent_transcript_chats
+    from app.services.reprocess import messages_from_transcript
+    new = {_norm_msg(m.text) for m in chat.messages if len(_norm_msg(m.text)) >= 8}
+    if len(new) < OVERLAP_MIN_MSGS:
+        return None
+    nk = _name_key(client_name or "")
+    best_row, best_ratio = None, 0.0
+    for row in recent_transcript_chats(operator_id):
+        rnk = _name_key(row.get("client_name") or "")
+        if nk and rnk and difflib.SequenceMatcher(None, nk, rnk).ratio() < 0.6:
+            continue                      # похожий клиент — иначе сравнение бессмысленно
+        try:
+            old, _, _ = messages_from_transcript(row.get("transcript") or "")
+        except Exception:
+            continue
+        old = {_norm_msg(m.text) for m in old if len(_norm_msg(m.text)) >= 8}
+        if not old:
+            continue
+        ratio = len(new & old) / len(new)
+        if ratio > best_ratio:
+            best_row, best_ratio = row, ratio
+    if not best_row or best_ratio < OVERLAP_MIN_RATIO:
+        return None
+    title = get_batch_titles([best_row.get("batch_id") or 0]).get(best_row.get("batch_id")) or ""
+    when = (best_row.get("created_at") or "")[:10]
+    label = " · ".join(x for x in (best_row.get("client_name") or "клиент", title or when) if x)
+    return {"label": label, "ratio": round(best_ratio, 2)}
+
+
 def _refresh_duplicates(dups: list, uploader_id) -> list:
     """Повторная загрузка уже загруженного файла: обновить текст переписки, если сборка текста
     с тех пор изменилась (например, раньше в текст не попадали голосовые, фото, стикеры).
@@ -485,7 +530,7 @@ async def upload_preview(request: Request):
     for i, f in enumerate(files[:MAX_UPLOAD_FILES]):
         name = fix_mojibake(f.filename)
         item = {"name": name, "status": "ok", "parsed": None, "declared": None,
-                "missed": None, "old": False, "duplicate": False, "reason": ""}
+                "missed": None, "old": False, "duplicate": False, "overlap": None, "reason": ""}
         try:
             content = await f.read()
             if len(content) > MAX_UPLOAD_SIZE:
@@ -508,6 +553,10 @@ async def upload_preview(request: Request):
                     dts = [m.dt for m in chat.messages if m.dt and m.dt.year > 1971]
                     if dts and (max(dts) - min(dts)) > timedelta(days=730):
                         item["old"] = True
+                    # Перекрытие с уже загруженным (тот же диалог из другого экспорта — другой хэш файла)
+                    if op and not item["duplicate"]:
+                        item["overlap"] = await run_in_threadpool(
+                            _overlap_with_existing, int(op["id"]), chat, cname or chat.client_name)
                 except UploadFileError as e:
                     item.update(status="error", reason=upload_reason(e))
                 except Exception as e:
