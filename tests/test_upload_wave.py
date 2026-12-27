@@ -186,3 +186,10 @@ def test_preview_endpoint(client, test_operator, temp_pdf_file, monkeypatch):
     r3 = guest.post("/upload/preview", files=[("files", ("x.pdf", b"%PDF-1.4", "application/pdf"))],
                     headers={"X-CSRF-Token": guest.cookies.get("csrf_token")})
     assert r3.status_code == 401
+
+def test_upload_progress_indicator(client, test_operator):
+    """П.28: на странице загрузки есть плашка хода разбора и текст «Разбор идёт»."""
+    c = login_client(client, test_operator["name"], test_operator["password"])
+    page = c.get("/upload").text
+    assert 'id="upload-progress"' in page
+    assert "Разбор идёт" in page and "не закрывайте вкладку" in page

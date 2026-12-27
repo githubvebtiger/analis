@@ -194,7 +194,9 @@ def test_page_shows_reference_points_team_and_critical():
         assert s in t, s
     assert "чем в первой загрузке" not in t and "прошлой загрузке" not in t
     lst = main.get("/sellers").text
-    card = lst[lst.index(f'href="/sellers/{op}"'):]
+    # Ищем карточку после сетки: сверху могут идти алерт-плашки («Нужна встреча 1-на-1») с той же ссылкой
+    card = lst[lst.index('class="sl-grid"'):]
+    card = card[card.index(f'href="/sellers/{op}"'):]
     card = card[:card.index("</article>")]
     assert "прошлой загрузке" not in card
     assert ">Критично · 1&nbsp;из&nbsp;1</span>" in card and "· 1 случай в загрузке 2. Критичная ошибка" in card

@@ -3,6 +3,7 @@ import json
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from app.db.chats import HAS_TEXT_SQL
 from app.db.connection import _db
 from app.db.feedback import detach_ai_feedback
 from app.db.uploads import _prune_batch_titles
@@ -290,6 +291,27 @@ def delete_batch(analysis_id: int) -> int:
             cur.execute("DELETE FROM chats WHERE id = ?", (cid,))
         _prune_batch_titles(conn)
     return len(ids)
+
+
+def get_transcript_rows(uploaded_by: int = None) -> List[Dict]:
+    """Переписки с сохранённым текстом — для витрины «Брошенные чаты» (п.10 плана: чьё последнее слово).
+    Транскрипт целиком (Python его разбирает), новые первыми."""
+    sql = f"""
+        SELECT a.id, a.operator_id, o.name AS operator_name, cl.name AS client_name,
+               COALESCE(a.stage, 2) AS stage, a.created_at, a.uploaded_by, COALESCE(a.interim, 0) AS interim,
+               json_extract(c.raw_data, '$.transcript') AS transcript
+        FROM analyses a
+        JOIN chats c ON a.chat_id = c.id
+        JOIN clients cl ON c.client_id = cl.id
+        LEFT JOIN operators o ON a.operator_id = o.id
+        WHERE {HAS_TEXT_SQL}"""
+    args: list = []
+    if uploaded_by is not None:
+        sql += " AND a.uploaded_by = ?"
+        args.append(uploaded_by)
+    with _db() as conn:
+        rows = conn.execute(sql + " ORDER BY a.created_at DESC, a.id DESC", args).fetchall()
+    return [dict(r) for r in rows]
 
 
 def get_attention_rows(uploaded_by: int = None) -> List[Dict]:

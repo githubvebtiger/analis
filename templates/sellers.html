@@ -40,6 +40,15 @@
     .sl-it a:hover { background: #F4F3EF; }
     .sl-it .t { font-size: 15px; line-height: 1.35; }
     .sl-pill.maybe { background: transparent; box-shadow: inset 0 0 0 1px #CFCBC2; color: #4A4F59; }
+    /* Алерт руководителю (п.12): твёрдое ухудшение — «нужна встреча 1-на-1» */
+    .sl-alert { padding: 18px 24px; margin-bottom: 20px; }
+    .sl-alert h2 { margin: 0; font-size: 17px; font-weight: 700; color: var(--lose-ink); display: flex; align-items: center; gap: 8px; }
+    .sl-alert .rows { margin-top: 10px; display: grid; gap: 8px; }
+    .sl-alert .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; font-size: 15px; }
+    .sl-alert .row a { font-weight: 700; color: var(--ink); text-decoration: none; }
+    .sl-alert .row a:hover { text-decoration: underline; }
+    .sl-alert .why { color: #4A4F59; }
+    .sl-alert .todo { font-size: 13px; font-weight: 600; color: var(--lose-ink); white-space: nowrap; }
 </style>
 <div class="py-8">
     {% set tab = 'sellers' %}{% include "_sellers_tabs.html" %}
@@ -57,6 +66,21 @@
         {% endif %}
     </div>
     {% if bf_note %}<div class="cmp-note mb-4">{{ bf_note }}</div>{% endif %}
+    {% set alerted = sellers | selectattr('alert') | list %}
+    {% if alerted %}
+    <div class="cmp-card sl-alert">
+        <h2><i data-lucide="user-round-x" class="w-4 h-4"></i>Нужна встреча 1-на-1</h2>
+        <div class="rows">
+            {% for s in alerted %}
+            <div class="row">
+                <a href="/sellers/{{ s.operator_id }}">{{ s.name }}</a>
+                <span class="why">{{ s.alert.item }} — {{ s.alert.label|lower }} по загрузкам</span>
+                <span class="todo">разобрать на встрече</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
     {% if sellers %}
     <div class="sl-grid">
     {% for s in sellers %}{% set tops = s.get('tops') or ([s.top] if s.top else []) %}{% set tally = s.get('tally') %}{% set f4 = s.get('f4') %}{% set rem = s.get('rem') %}{% set chance = s.get('chance') %}{% set nl = s.get('n_last') or 0 %}

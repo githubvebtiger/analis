@@ -16,6 +16,10 @@
     .up-file:has(input:checked) .up-file-mark { color: #8A4B00; font-weight: 500; }
     .up-file-mark input { width: 16px; height: 16px; accent-color: var(--primary); }
     .up-files-empty { margin-top: 10px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 12px; font-size: 13px; color: var(--muted); }
+    /* Индикация хода разбора (п.28): при отправке формы видно, что работа идёт */
+    .up-spin { animation: up-spin 1.4s linear infinite; }
+    @keyframes up-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .up-spin { animation: none; } }
 </style>
 <div class="max-w-4xl mx-auto py-12">
     
@@ -138,6 +142,12 @@
                     <div class="field-hint" style="margin-top: 2px">Отметьте переписки, которые ещё не доведены до конца. Им ИИ не снизит оценку за то, что финала пока не было, а остальное оценит как обычно. Отметку можно поменять в отчёте.</div>
                     <ul id="file-list" class="up-files" aria-labelledby="file-list-label" hidden></ul>
                     <div id="file-list-empty" class="up-files-empty">Список появится, когда выберете файлы.</div>
+                </div>
+
+                {# П.28: индикация хода разбора — при отправке видно, что работа идёт #}
+                <div id="upload-progress" class="alert alert-info hidden" role="status">
+                    <i data-lucide="loader" id="up-spin-ic" class="w-4 h-4 mt-px flex-shrink-0 up-spin"></i>
+                    <span id="upload-progress-text">Идёт разбор…</span>
                 </div>
 
                 {# П.22: превью разбора до подтверждения — файлы читаются, но в базу ничего не пишется #}
@@ -347,6 +357,17 @@
                     if (text) text.textContent = 'Анализируем переписки...';
                     btn.disabled = true;
                     btn.style.opacity = '0.7';
+                    // П.28: плашка хода — разбор и вызовы ИИ могут идти минуты, страница не зависла
+                    const prog = document.getElementById('upload-progress');
+                    const ptxt = document.getElementById('upload-progress-text');
+                    const n = fileInput ? fileInput.files.length : 0;
+                    if (prog && ptxt) {
+                        const word = n === 1 ? 'переписка' : (n >= 2 && n <= 4 ? 'переписки' : 'переписок');
+                        ptxt.textContent = 'Разбор идёт: читаю ' + n + ' ' + word +
+                            ', считаю метрики и вызываются ИИ. Это может занять несколько минут — не закрывайте вкладку.';
+                        prog.classList.remove('hidden');
+                        prog.scrollIntoView({ block: 'center' });
+                    }
                 });
             })();
         </script>

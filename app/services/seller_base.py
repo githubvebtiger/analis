@@ -505,12 +505,23 @@ def _team_matrix() -> dict:
         if c["operator_id"] not in hidden:
             by.setdefault(c["operator_id"], []).append(c)
     sellers = []
+    trends: Dict[int, Dict[str, dict]] = {}      # п.11: динамика пункта по загрузкам продажника
     for op, cs in by.items():
         ups = _uploads(cs)
         _, (a, b) = P.near_windows(upload_sizes(ups), len(ups) - 1)
         pooled = [c for u in ups[a:b + 1] for c in u["chats"]]
         sellers.append({"operator_id": op, "name": cs[0]["operator_name"], "last_at": ups[-1]["at"] or "",
                         "span": _span(a, b), "n": len(pooled), "stats": upload_stats(pooled), "chats": pooled})
+        # Твёрдые статусы (как на странице продажника): «исправляется», «стало хуже»… — только win/lose
+        if len(ups) >= 2:
+            sizes = upload_sizes(ups)
+            trends[op] = {}
+            for it in T.ITEMS:
+                st = (P.item_progress(it["kind"], [u["stats"]["items"][it["code"]] for u in ups],
+                                      len(ups) - 1, critical=it["code"] in T.CRITICAL,
+                                      sizes=sizes).get("status") or {})
+                if st.get("tone") in ("win", "lose"):
+                    trends[op][it["code"]] = {"label": st.get("label"), "tone": st["tone"]}
     latest = max((x["last_at"] for x in sellers), default="")
     try:
         since = (datetime.fromisoformat(latest[:10]) - timedelta(days=TEAM_DAYS)).isoformat()
@@ -526,7 +537,8 @@ def _team_matrix() -> dict:
     rows: Dict[str, List[dict]] = {"error": [], "strength": []}
     for it in T.ITEMS:
         code = it["code"]
-        cells = [dict(operator_id=x["operator_id"], **{k: x["stats"]["items"][code][k] for k in ("yes", "applicable", "pct")})
+        cells = [dict(operator_id=x["operator_id"], trend=(trends.get(x["operator_id"]) or {}).get(code),
+                      **{k: x["stats"]["items"][code][k] for k in ("yes", "applicable", "pct")})
                  for x in ops]
         t = team["items"][code] if team else {"yes": 0, "applicable": 0, "pct": None}
         n_with = sum(1 for c in cells if c["yes"])
@@ -776,12 +788,72 @@ def build_list() -> List[dict]:
                             "chance": tb["chance"] if _scales_ok(tb["scale"], last["scale"], "chance") else None}
         st = {s: sum(1 for c in cs if c["tag_state"]["code"] == s)
               for s in ("done", "running", "error", "none", "interrupted", "stale_text", "analysis_newer", "no_messages")}
+        # Алерт руководителю (п.12): твёрдое ухудшение по загрузкам — «нужна встреча 1-на-1»
+        alert = next(({"item": f["title"], "label": f["status"]["label"]}
+                      for f in focus if f["status"]["tone"] == "lose"), None)
         out.append({"operator_id": op, "name": cs[0]["operator_name"], "uploads": len(ups), "chats": len(cs),
                     "last_at": ups[-1]["at"],
                     "overall": last["overall"], "top": top, "tops": tops[:3], "tagging": st,
                     "n_last": last["n"], "chance": last["chance"],
                     "f4": last["reach_f4_pct"], "rem": last["reminders_pct"],
                     "focus": focus, "near": near_block(ups, len(ups) - 1),
-                    "tally": tally, "team": team_cmp, "last_label": ups[-1]["label"]})
+                    "tally": tally, "team": team_cmp, "alert": alert, "last_label": ups[-1]["label"]})
     out.sort(key=lambda x: x["name"].lower())
     return out
+
+
+# ── Тег → исход (п.9 плана): доли исходов там, где тег есть, против остальных ────
+
+TAG_OUTCOME_MIN = 3          # переписок с тегом «да» — меньше не показываем долю
+TAG_OUTCOME_TOP = 8          # столько строк в блоке
+_TAG_DECIDED = ("bought", "refused", "ghosted")   # «пока не ясно» в доли не входит
+
+
+def tag_outcome_stats(rows: List[dict]) -> dict:
+    """rows — строки get_outcome_rows с e = effective(row). Для каждого пункта справочника: доля покупок
+    и отказов/пропаж среди переписок, где пункт «есть» (ручная отметка > код > ИИ, как chat_items), против
+    переписок без него и против общего фона. Считается при открытии страницы — ИИ не зовётся.
+    → {"n": ..., "base": {"buy": %, "fail": %, "n": ...} или None, "items": [...]}.
+    В items: yes_fail/yes_buy — проценты при «есть», delta — yes_fail минус фон (>0 — с тегом хуже)."""
+    from app.db import get_seller_overrides, get_seller_rows, get_seller_tags
+    ok = [r for r in rows if r["e"]["state"] == "ok"]
+    decided = [r for r in ok if r["e"]["outcome"] in _TAG_DECIDED]
+    n = len(decided)
+    base = None
+    if n:
+        fb = sum(1 for r in decided if r["e"]["outcome"] == "bought")
+        base = {"buy": round(100 * fb / n), "fail": round(100 * (n - fb) / n), "n": n}
+    if len(ok) < TAG_OUTCOME_MIN * 2 or not base:
+        return {"n": len(ok), "base": base, "items": []}
+    ids = [r["id"] for r in ok]
+    tags, ovs = get_seller_tags(ids), get_seller_overrides(ids)
+    qual = {s["id"]: s for s in get_seller_rows()}
+    buckets: Dict[str, Dict[str, List[int]]] = {}          # code → yes/no → [buy, fail, unclear]
+    for r in ok:
+        q = qual.get(r["id"]) or {}
+        items = chat_items(q, tags.get(r["id"]), ovs.get(r["id"]), None)
+        oc = r["e"]["outcome"]
+        for c, it in items.items():
+            if it["state"] not in ("yes", "no"):
+                continue
+            b = buckets.setdefault(c, {"yes": [0, 0, 0], "no": [0, 0, 0]})
+            b[it["state"]][0 if oc == "bought" else 2 if oc == "unclear" else 1] += 1
+    out = []
+    for c, b in buckets.items():
+        it = T.BY_CODE.get(c)
+        if not it:
+            continue
+        yb, yf, yu = b["yes"]
+        if yb + yf + yu < TAG_OUTCOME_MIN or not (yb + yf):
+            continue                                        # нет ни одной определённой — доли не о чем
+        nb, nf, nu = b["no"]
+        yes_fail = round(100 * yf / (yb + yf))
+        yes_buy = round(100 * yb / (yb + yf))
+        entry = {"code": c, "title": it["title"], "kind": it["kind"], "section": it["section"],
+                 "n_yes": yb + yf + yu, "n_no": nb + nf + nu,
+                 "yes_fail": yes_fail, "yes_buy": yes_buy,
+                 "no_fail": round(100 * nf / (nb + nf)) if nb + nf else None,
+                 "delta": yes_fail - base["fail"]}
+        out.append(entry)
+    out.sort(key=lambda x: -abs(x["delta"]))
+    return {"n": len(ok), "base": base, "items": out[:TAG_OUTCOME_TOP], "total": len(out)}

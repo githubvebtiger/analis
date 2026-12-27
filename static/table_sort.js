@@ -2,6 +2,8 @@
 // th[data-sort]: "num" — по числу из data-v ячейки, "key" — по строке из data-v (даты ISO), "text" — по тексту.
 // Пустые значения всегда в конце.
 document.querySelectorAll('table.js-sort').forEach(function (table) {
+    if (table.dataset.sortReady) return;    // скрипт может загрузиться дважды (base + страница) — второй раз не привязываем
+    table.dataset.sortReady = '1';
     var ths = table.querySelectorAll('th[data-sort]');
     ths.forEach(function (th) {
         th.setAttribute('aria-sort', 'none');

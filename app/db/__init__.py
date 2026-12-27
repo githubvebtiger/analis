@@ -76,7 +76,7 @@ from app.db.feedback import (  # noqa: E402,F401
 from app.db.analyses import (  # noqa: E402,F401
     save_analysis, INTERIM_CHANGED_SRC, interim_changed, set_interim, set_batch_stage, get_all_analyses, get_regen_rows,
     get_refresh_rows, get_analysis_by_id, get_analyses_for_operator, get_analyses_for_batch,
-    get_analyses_for_uploader, delete_analysis, delete_batch, get_attention_rows,
+    get_analyses_for_uploader, delete_analysis, delete_batch, get_attention_rows, get_transcript_rows,
 )
 from app.db.agent_links import (  # noqa: E402,F401
     add_agent_link, find_agent_link, list_agent_links, revoke_agent_link, touch_agent_link, get_agent_rows,

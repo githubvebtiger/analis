@@ -14,9 +14,9 @@ from starlette.concurrency import run_in_threadpool
 from app.config import BASE_DIR
 from app.db import (
     get_analyses_for_uploader, get_attention_rows, get_batch_titles, get_batch_curated, get_operator_overall_stats,
-    get_overall_stats_all, get_search_corpus, get_search_groups, get_upload_rows,
+    get_overall_stats_all, get_search_corpus, get_search_groups, get_transcript_rows, get_upload_rows,
 )
-from app.services import analyses_filter as afilter, attention as attn, export_csv
+from app.services import analyses_filter as afilter, attention as attn, dropped as drp, export_csv
 from app.services.ai_feedback import strip_hidden_chat
 from app.services.chat_search import search_chats
 from app.services.llm_analysis import _normalize_recs, _strip_leaks
@@ -284,8 +284,13 @@ def _attention_ctx(current_user: dict, op: str, stage: str) -> dict:
     # Сколько переписок с готовым разбором попало под фильтры — для подписи и пустого состояния
     n_with_ai = sum(1 for r in rows if (op_id is None or r.get("operator_id") == op_id)
                     and (st is None or int(r.get("stage") or 2) == st) and attn.ai_data(r) is not None)
+    # Брошенные чаты (п.10): последнее слово за собеседником — по сохранённому тексту
+    dropped = drp.dropped_rows(get_transcript_rows(_uploader_filter(current_user)))
+    if op_id is not None:
+        dropped = [r for r in dropped if r.get("operator_id") == op_id]
     return {"items": items, "ops": ops, "op": op_id, "stage": st, "n_with_ai": n_with_ai,
-            "low_chance": attn.LOW_CHANCE, "low_overall": attn.LOW_OVERALL}
+            "low_chance": attn.LOW_CHANCE, "low_overall": attn.LOW_OVERALL,
+            "dropped": dropped}
 
 
 @router.get("/attention", response_class=HTMLResponse)

@@ -69,6 +69,9 @@
     .tm-hc.lose.l1 { background: #FBE3E0; color: #7A2E26; } .tm-hc.lose.l2 { background: #F5C2BC; color: #6B241D; font-weight: 600; } .tm-hc.lose.l3 { background: #EE9E95; color: #5A1A14; font-weight: 600; }
     .tm-hc.win.l1 { background: #E1F1E6; color: #24573A; } .tm-hc.win.l2 { background: #BFE0CB; color: #1D4A31; font-weight: 600; } .tm-hc.win.l3 { background: #96CBA9; color: #163D27; font-weight: 600; }
     .tm-key { display: inline-block; width: 14px; height: 14px; min-width: 0; padding: 0; border-radius: 4px; vertical-align: -2px; margin-right: 4px; }
+    /* Стрелка динамики по загрузкам (п.11): у цифры продажника — «исправляется» / «ухудшается» */
+    .tm-arw { margin-left: 4px; font-weight: 700; font-size: 13px; }
+    .tm-arw.win { color: #1D6B45; } .tm-arw.lose { color: #8A1F17; }
     .tm-quiet { border-top: 1px solid var(--line); padding: 14px 20px; }
     .tm-quiet summary { cursor: pointer; font-size: 15px; color: #4A4F59; }
     .tm-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -156,7 +159,7 @@
             {%- if r.few %}<span class="tm-few" title="Повод был меньше чем в 5 переписках команды — выводов не делаем">мало данных</span>{% endif %}</td>
         {% for c in r.cells %}{% set op = m.ops[loop.index0] %}
         <td>{% if c.applicable %}<a class="tm-hc {{ heat(c.yes, c.applicable, kind) }}" href="/sellers/{{ op.operator_id }}#row-{{ r.code }}"
-               title="{{ op.name }}, {{ op.span }}: в {{ c.yes }} из {{ c.applicable }}. Нажмите — откроется его база">{{ c.yes }} из {{ c.applicable }}</a>
+               title="{{ op.name }}, {{ op.span }}: в {{ c.yes }} из {{ c.applicable }}{% if c.trend %} · {{ c.trend.label }}{% endif %}. Нажмите — откроется его база">{{ c.yes }} из {{ c.applicable }}{% if c.trend %}<span class="tm-arw {{ c.trend.tone }}" aria-hidden="true">{{ '↑' if c.trend.tone == 'win' else '↓' }}</span>{% endif %}</a>
             {%- else %}<span class="tm-hc na" title="{{ op.name }}: повода не было">—</span>{% endif %}</td>
         {% endfor %}
         <td class="tm-team">{% if r.team.applicable %}{{ r.team.yes }} из {{ r.team.applicable }}<small>{{ r.team.pct }}%</small>{% else %}<span class="tm-hc na">—</span>{% endif %}</td>
@@ -168,7 +171,7 @@
     {% set some = rows | selectattr('group', 'equalto', 'some') | list %}
     {% set none_ = rows | selectattr('group', 'equalto', 'none') | list %}
     <div class="tm-h2"><div><h2>{{ title }}</h2><p>{{ lede }}</p></div>
-        <div class="tm-legend"><span>Цвет:</span><span><i class="tm-hc tm-key {{ kind }} l3"></i>почти всегда</span><span><i class="tm-hc tm-key {{ kind }} l2"></i>часто</span><span><i class="tm-hc tm-key {{ kind }} l1"></i>иногда</span><span><i class="tm-hc tm-key l0"></i>ни разу</span><span>«—» — повода не было</span></div></div>
+        <div class="tm-legend"><span>Цвет:</span><span><i class="tm-hc tm-key {{ kind }} l3"></i>почти всегда</span><span><i class="tm-hc tm-key {{ kind }} l2"></i>часто</span><span><i class="tm-hc tm-key {{ kind }} l1"></i>иногда</span><span><i class="tm-hc tm-key l0"></i>ни разу</span><span>«—» — повода не было</span><span><span class="tm-arw lose">↓</span> / <span class="tm-arw win">↑</span> — по загрузкам исправляется или ухудшается</span></div></div>
     <div class="tm-box">
         {% if common or some %}
         <div class="tm-scroll"><table class="tm-t">

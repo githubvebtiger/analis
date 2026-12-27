@@ -127,6 +127,49 @@ def test_untagged_seller_not_counted_and_critical_never_few(monkeypatch):
     assert goals["few"] and goals["group"] == "some"
 
 
+def test_matrix_trend_arrows(monkeypatch):
+    """Пункт 11: динамика по загрузкам — у продажника с 2+ загрузками у ячейки матрицы есть статус-стрелка.
+    Твёрдый статус — от 6 переписок с поводом с каждой стороны (иначе «мало данных», стрелки нет)."""
+    from app import db
+    from app.services import seller_base as B
+    ops = []
+    for who, (day1, s1), (day2, s2) in ((0, ("01", "yes"), ("10", "no")),     # исправляется
+                                        (1, ("01", "no"), ("10", "yes"))):    # и обратная — появилась и держится
+        op = None
+        # суффикс обязателен: time_ns на Windows грубый, два вызова подряд могут дать одинаковое число
+        for batch, day, state in ((f"{_uniq('tt')}a", day1, s1), (f"{_uniq('tt')}b", day2, s2)):
+            for i in range(6):
+                aid = _seller_chat(operator_id=op, batch=batch, created_at=f"2026-12-{day}T1{i}:00:00")
+                op = op or db.get_analysis_by_id(aid)["operator_id"]
+                _done_tag(db, aid, e_legend=state)
+        ops.append(op)
+    _only(monkeypatch, set(ops))
+    m = B.team_matrix()
+    r = next(x for x in m["rows"]["error"] if x["code"] == "e_legend")
+    by_op = {c["operator_id"]: c for c in r["cells"]}
+    assert by_op[ops[0]]["trend"]["tone"] == "win" and by_op[ops[0]]["trend"]["label"]
+    assert by_op[ops[1]]["trend"]["tone"] == "lose"
+
+
+def test_alert_needs_one_on_one(monkeypatch):
+    """Пункт 12: твёрдое ухудшение по загрузкам — алерт «Нужна встреча 1-на-1» на странице продажников."""
+    from app import db
+    from app.services import seller_base as B
+    from app.services import seller_taxonomy as T
+    op = None
+    for batch, day, state in ((f"{_uniq('al')}a", "01", "no"), (f"{_uniq('al')}b", "10", "yes")):
+        for i in range(6):                                 # ошибка появилась во второй загрузке и держится
+            aid = _seller_chat(operator_id=op, batch=batch, created_at=f"2026-12-{day}T1{i}:00:00")
+            op = op or db.get_analysis_by_id(aid)["operator_id"]
+            _done_tag(db, aid, e_goals=state)
+    _only(monkeypatch, {op})
+    s = next(x for x in B.build_list() if x["operator_id"] == op)
+    assert s["alert"] and s["alert"]["item"] == T.BY_CODE["e_goals"]["title"]
+    assert s["alert"]["label"]
+    t = _admin()["client"].get("/sellers").text
+    assert "Нужна встреча 1-на-1" in t and s["name"] in t and "разобрать на встрече" in t
+
+
 def test_clean_drops_codes_nobody_had():
     from app.services import team_notes as TN
     m = {"rows": {"error": [{"code": "e_legend", "kind": "error", "n_with": 2, "few": False},

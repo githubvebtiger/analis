@@ -70,6 +70,19 @@
     .rs-table .oc-quote { padding: 4px 12px; font-size: 15px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
     .rs-table .oc-edit > summary { font-size: 14px; }
     .rs-empty { padding: 28px 24px; font-size: 15px; color: var(--muted); }
+
+    /* Тег → исход (п.9): доли исходов там, где пункт есть, против фона */
+    .tt-card { padding: 22px 26px; }
+    .tt-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+    .tt-sub { margin-top: 4px; font-size: 14px; color: var(--muted); }
+    .tt-rows { margin-top: 14px; display: grid; gap: 10px; }
+    .tt-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; font-size: 15px; }
+    .tt-tag { font-weight: 600; color: var(--ink); }
+    .tt-nums { color: #4A4F59; font-variant-numeric: tabular-nums; }
+    .tt-delta { padding: 2px 10px; border-radius: 9999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+    .tt-delta.bad { background: #FDECEC; color: #B03A2E; }
+    .tt-delta.good { background: #E9F6EE; color: #1E7B4B; }
+    .tt-delta.flat { background: #F1EFEA; color: var(--muted); }
 </style>
 
 {% macro chats_word(n) -%}
@@ -124,6 +137,30 @@
         </div>
 
         {% if oc_note %}<div class="cmp-note">{{ oc_note }}</div>{% endif %}
+        {% set ts = tag_stats or {} %}
+        {% set tt_items = ts["items"] or [] %}
+        {% if tt_items %}
+        <div class="cmp-card tt-card">
+            <div class="tt-title">Тег → исход</div>
+            <div class="tt-sub">
+                {% if ts["base"] %}Фон: {{ ts["base"]["n"] }} {{ chats_word(ts["base"]["n"]) }} с определённым исходом — купили {{ ts["base"]["buy"] }}%, отказались или пропали {{ ts["base"]["fail"] }}%.
+                {% else %}Исходов пока мало — доли не считаем.{% endif %}
+                {% if ts["total"] and ts["total"] > tt_items | length %} Показаны {{ tt_items | length }} самых заметных из {{ ts["total"] }}.{% endif %}
+            </div>
+            <div class="tt-rows">
+                {% for it in tt_items %}
+                <div class="tt-row">
+                    <span class="tt-tag">{{ it.title }}</span>
+                    <span class="tt-nums">когда есть ({{ it.n_yes }}): отказ/пропажа {{ it.yes_fail }}%, купили {{ it.yes_buy }}%</span>
+                    {% if it.no_fail is not none %}<span class="tt-nums cmp-muted">когда нет ({{ it.n_no }}): {{ it.no_fail }}%</span>{% endif %}
+                    {% if it.delta > 2 %}<span class="tt-delta bad">с этим тегом хуже на {{ it.delta }} п.п.</span>
+                    {% elif it.delta < -2 %}<span class="tt-delta good">с этим тегом лучше на {{ -it.delta }} п.п.</span>
+                    {% else %}<span class="tt-delta flat">как обычно</span>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
         {% if p %}
         {% set processed = p.done + p.failed %}
         <div class="cmp-card bf-card cmp-noprint" data-bf-state="{{ p.state }}" {% if p.state == 'running' %}data-bf-live{% endif %} aria-live="polite">
@@ -178,10 +215,10 @@
             <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
                 {% if table %}
                 <div class="overflow-x-auto">
-                <table class="w-full text-sm data-table rs-table">
+                <table class="w-full text-sm data-table rs-table js-sort">
                     <thead>
                         <tr class="border-b bg-slate-50">
-                            <th class="px-5 py-3 text-left rs-who">Переписка</th>
+                            <th class="px-5 py-3 text-left rs-who" data-sort="key">Переписка <span class="cmp-muted" style="font-weight:400">(по дате)</span></th>
                             <th class="px-5 py-3 text-left">Исход и причина</th>
                             <th class="px-5 py-3"></th>
                         </tr>
@@ -189,7 +226,7 @@
                     <tbody class="divide-y">
                         {% for r in table %}
                         <tr class="align-top">
-                            <td class="px-5 py-3 rs-who">
+                            <td class="px-5 py-3 rs-who" data-v="{{ r.created_at or '' }}">
                                 <a href="/analysis/{{ r.id }}" class="rs-name">{{ r.client_name or 'Без имени' }}</a>
                                 <div class="rs-meta"><b>{{ r.operator_name or '—' }}</b> · {{ (r.created_at or '')[:10] | dt }}</div>
                             </td>

@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from app import errors
 from app.db import get_analysis_by_id, get_outcome_rows, set_outcome_user
 from app.services import outcomes as O
+from app.services import seller_base as SB
 from app.web import (_budget_note, _can_access_analysis, _error_page, _qint, _render, _sees_all_reports,
                      can_see_seller_base, get_current_user)
 
@@ -104,6 +105,8 @@ async def reasons_page(request: Request, op: str = "", days: str = "", bf: str =
                     "nothing": errors.OUTCOME_BACKFILL_NOTHING}.get(bf, "") if sees_all else "",
         "oc_note": errors.OUTCOME_REDO_BUSY if oc == "busy" else "",
         "bf_progress": prog,
+        # «Тег → исход» (п.9): доли исходов там, где ошибка/сильная сторона есть, против фона
+        "tag_stats": SB.tag_outcome_stats(rows),
         "show": show, "reason": reason, "reason_label": codes.get(reason, ""), "table": table,
         "kind_n": {k: len(v) for k, v in kinds.items()},
         # Адрес страницы с теми же оператором и периодом — для вкладок и причин
