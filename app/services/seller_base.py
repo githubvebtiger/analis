@@ -271,6 +271,34 @@ def _own_quote(it: dict) -> str:
     return it.get("quote") or ""
 
 
+def month_error_top(ups: List[dict], days: int = 30, limit: int = 3) -> List[dict]:
+    """«Топ-ошибки за месяц этого месяца»: ошибки в загрузках за последние `days` дней,
+    для сравнения — предыдущий отрезок той же длины. Только там, где ошибка встречалась.
+    → [{"code", "title", "yes", "of", "prev_yes", "prev_of"}], по числу встреч."""
+    from datetime import datetime, timedelta
+    now = datetime.now()
+    cur_cut = (now - timedelta(days=days)).strftime("%Y-%m-%d")
+    prev_cut = (now - timedelta(days=2 * days)).strftime("%Y-%m-%d")
+    cur = [u for u in ups if (u["at"] or "")[:10] >= cur_cut]
+    prev = [u for u in ups if prev_cut <= (u["at"] or "")[:10] < cur_cut]
+    if not cur:
+        return []
+    out = []
+    for it in T.ITEMS:
+        if it["kind"] != "error":
+            continue
+        c = it["code"]
+        yes = sum(u["stats"]["items"][c]["yes"] for u in cur)
+        of = sum(u["stats"]["items"][c]["applicable"] for u in cur)
+        if not yes:
+            continue
+        p_yes = sum(u["stats"]["items"][c]["yes"] for u in prev) if prev else None
+        p_of = sum(u["stats"]["items"][c]["applicable"] for u in prev) if prev else None
+        out.append({"code": c, "title": it["title"], "yes": yes, "of": of, "prev_yes": p_yes, "prev_of": p_of})
+    out.sort(key=lambda r: (-r["yes"], r["code"]))
+    return out[:limit]
+
+
 def point_evidence(code, praise: bool, ups: List[dict], j: int) -> Optional[dict]:
     """Где это было — для пункта вывода ИИ: пример из переписки (клиент и цитата) и ссылка на загрузку.
     Ошибка в «над чем работать» и сильная сторона — сначала выбранная загрузка, иначе ближайшая прошлая;
@@ -734,6 +762,10 @@ def build_page(operator_id: int, a_batch: str = None, b_batch: str = None, code:
         "goals": goals, "goal_options": goal_options, "goals_full": len(goals) >= MAX_GOALS,
         # библиотека лучших приёмов (п.15): топ переписок по каждой сильной стороне, с цитатами
         "plays": plays,
+        # «как у лучших» — по сильным сторонам, где другие продажники явно впереди
+        "others": others_gap(operator_id, viewer),
+        # топ-ошибки за месяц — со сравнением с предыдущим месяцем
+        "month_errors": month_error_top(ups),
         # крупные числа карточек — выбранная загрузка; сравнение под ними — near
         "kpi": {k: {"b": b.get(k)} for k in ("overall", "chance")},
         "kpi_f4": {"b": b["reach_f4_pct"]}, "kpi_rem": {"b": b["reminders_pct"]},
@@ -811,6 +843,72 @@ def compare_plays(operator_a: int, operator_b: int, code: str = None, viewer: di
         })
     item = T.BY_CODE[code] if code else None
     return {"item": item, "options": options, "sides": sides, "same_op": operator_a == operator_b}
+
+
+GAP_MAX_ITEMS = 3          # «как у лучших»: столько пунктов отбора, чем отстали от лидера
+
+
+def others_gap(operator_id: int, viewer: dict = None, limit: int = GAP_MAX_ITEMS) -> List[dict]:
+    """«Как у лучших»: по каждой сильной стороне — сколько переписок с этим приёмом у этого
+    продажника и максимум у остальных. Берём, только где другие явно впереди (лидер ≥2 и больше,
+    чем у этого). Пример — лучшая переписка лидера (оценка ИИ, купившиеся первыми).
+    → [{"code", "title", "section", "n_me", "n_top", "top_name", "top_op", "example"}]."""
+    from app.db import get_transcripts
+    from app.services.seller_tags import quote_author
+    from app.web import _can_access_analysis
+    mine_done = [c for c in _load(operator_id) if c["data"] and c["tag_state"]["code"] == "done"]
+    by_op: Dict[int, List[dict]] = {}
+    for c in _load(None):
+        if c["operator_id"] != operator_id and c["data"] and c["tag_state"]["code"] == "done":
+            by_op.setdefault(c["operator_id"], []).append(c)
+    if not mine_done or not by_op:
+        return []
+
+    def _key(c):
+        d = c["data"] or {}
+        sc = d.get("overall") if isinstance(d.get("overall"), (int, float)) else 0
+        return (sc, 1 if (c["outcome"] or {}).get("outcome") == "bought" else 0, c["id"])
+
+    rows = []
+    for it in T.ITEMS:
+        if it["kind"] != "strength":
+            continue
+        n_me = sum(1 for c in mine_done if c["items"][it["code"]]["state"] == "yes")
+        for oid, cs in by_op.items():
+            n_top = sum(1 for c in cs if c["items"][it["code"]]["state"] == "yes")
+            if n_top >= 2 and n_top > n_me:
+                rows.append({"code": it["code"], "title": it["title"], "section": it["section"],
+                             "n_me": n_me, "n_top": n_top, "top_name": cs[0]["operator_name"], "top_op": oid})
+    chosen = {}
+    for r in sorted(rows, key=lambda x: (-x["n_top"], x["code"], x["top_name"])):
+        if r["code"] not in chosen:
+            chosen[r["code"]] = r                    # у одного пункта — самый сильный лидер
+    picks, ids = {}, []
+    for r in chosen.values():
+        cs = [c for c in by_op[r["top_op"]] if c["items"][r["code"]]["state"] == "yes"]
+        if cs:
+            cs.sort(key=_key, reverse=True)
+            picks[r["code"]] = cs[0]
+            ids.append(cs[0]["id"])
+    texts = get_transcripts(ids)
+    for r in chosen.values():
+        c = picks.get(r["code"])
+        if not c:
+            continue
+        itm = c["items"][r["code"]]
+        oc = (c["outcome"] or {}).get("outcome")
+        r["example"] = {"id": c["id"], "client_name": c["client_name"], "at": c["created_at"],
+                        "score": (c["data"] or {}).get("overall"),
+                        "outcome_label": (c["outcome"] or {}).get("label") or "",
+                        "outcome_tone": {"bought": "win", "refused": "lose", "ghosted": "lose"}.get(oc, "muted"),
+                        "quote": itm.get("quote") or "",
+                        "quote_by": quote_author(itm.get("quote") or "", texts.get(c["id"]) or "", c["client_name"])
+                        if itm.get("quote") else None,
+                        "why": itm.get("why") or "",
+                        "can_open": bool(viewer) and _can_access_analysis(viewer, c["row"])}
+    out = [r for r in chosen.values() if r.get("example")]
+    out.sort(key=lambda r: (-(r["n_top"] - r["n_me"]), -r["n_top"], r["code"]))
+    return out[:limit]
 
 ALL_COLS_MAX = 4      # «Все загрузки таблицей»: столько последних загрузок отдельно, ранние — одним столбцом
 

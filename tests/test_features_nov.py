@@ -343,6 +343,31 @@ def test_budget_form_banner_and_rights(clean_budget):
     assert 'data-budget="Бюджет месяца на ИИ превышен."' in page and "$6.00" not in page
 
 
+def test_chance_tooltip_explains_number():
+    """Подсказка у «шанса»: откуда число — фазы, упущенные сигналы, совет ИИ.
+    Для набивщика (этап 1) — «шанс продолжения», для продажника — «готовность купить»."""
+    op = ensure_operator(_uniq("ch_op"))
+    u = _user("operator", op)
+    data = {"continuation_chance": 7, "overall": 8.0, "phases": {
+        "overall": "итог", "reached": 3,
+        "f2": {"status": "achieved"}, "f3": {"status": "partial"}, "f4": {"status": "not_reached"}},
+        "missed_signals": [{"quote": "дорого", "suggested": "разобрать причину"}],
+        "recommendations": [{"kind": "rewrite", "original": "ну ок", "suggested": "давайте посчитаем выгоду"}]}
+    aid = _chat(op, u["id"], _uniq("ШансКл"), data=data, stage=2)
+    page = u["client"].get(f"/analysis/{aid}").text
+    assert "Оценка ИИ: готовность клиента купить" in page
+    assert "Ф2 · доверие и цели — пройдена" in page
+    assert "Ф3 · возражения — частично" in page
+    assert "Ф4 · желание купить — не дошли" in page
+    assert "упущено сигналов клиента: 1" in page
+    assert "Как написать лучше: давайте посчитаем выгоду" in page
+    # Набивщик: без фаз — «шанс продолжения», фазы в подсказку не попадают
+    aid1 = _chat(op, u["id"], _uniq("ШансКл1"), data={"continuation_chance": 4, "overall": 6}, stage=1)
+    page1 = u["client"].get(f"/analysis/{aid1}").text
+    assert "Оценка ИИ: шанс продолжения общения" in page1
+    assert "Ф2 · доверие и цели" not in page1
+
+
 # ── 6. Сброс пароля ──────────────────────────────────────────────────────────
 
 def test_admin_password_reset():

@@ -429,7 +429,7 @@
         {%- if k_maybe %} «Похоже» — разница есть, но переписок пока мало для твёрдого вывода.{% endif %}{% endif %}</p>
 
     <nav class="sb-nav" aria-label="Разделы страницы">
-        <a href="#note">Вывод ИИ</a><a href="#errors">Ошибки</a><a href="#strengths">Сильные стороны</a><a href="#criteria">Критерии и фазы</a>{% if oc is defined and oc %}<a href="#outcomes">Исходы и причины</a>{% endif %}<a href="#uploads">Загрузки</a>{% if p.plays %}<a href="#plays">Лучшие приёмы</a>{% endif %}{% if p.goals or p.goal_options %}<a href="#plan">Личный план</a>{% endif %}
+        <a href="#note">Вывод ИИ</a><a href="#errors">Ошибки</a>{% if p.month_errors %}<a href="#month-errors">Топ за месяц</a>{% endif %}<a href="#strengths">Сильные стороны</a><a href="#criteria">Критерии и фазы</a>{% if oc is defined and oc %}<a href="#outcomes">Исходы и причины</a>{% endif %}<a href="#uploads">Загрузки</a>{% if p.plays %}<a href="#plays">Лучшие приёмы</a>{% endif %}{% if p.others %}<a href="#others">Как у лучших</a>{% endif %}{% if p.goals or p.goal_options %}<a href="#plan">Личный план</a>{% endif %}
     </nav>
 
     {# Личный план (п.14 плана): до двух пунктов «над чем работать»; авто-проверка — «сейчас» против момента цели #}
@@ -618,6 +618,22 @@
     </div></div>
     {% endmacro %}
     {{ items_table('Ошибки', p.error_rows, 'lose', 'В скольких переписках была ошибка — из тех, где она могла случиться. Нажмите на цифры, чтобы открыть переписки.') }}
+    {% if p.month_errors %}
+    <div class="sb-card mb-8 p-4" id="month-errors">
+        <div class="font-semibold mb-2">Топ-ошибки за месяц</div>
+        <div class="text-sm text-slate-600 mb-2">Сколько раз ошибка встречалась в переписках за последние 30 дней — из тех, где она могла случиться.</div>
+        {% for me in p.month_errors %}
+        <div class="flex items-center justify-between gap-3 py-1 border-b border-slate-100 last:border-0">
+            <a class="sb-pt-title" href="/sellers/{{ p.operator_id }}?code={{ me.code }}#row-{{ me.code }}">{{ me.title }}</a>
+            <span class="sb-plays-n">{{ me.yes }} из {{ me.of }}
+                {% if me.prev_yes is not none %}
+                    {% if me.prev_yes %}<span class="ml-2">в прошлый месяц: {{ me.prev_yes }} из {{ me.prev_of }}</span>{% else %}<span class="ml-2 text-slate-400">в прошлый месяц не было</span>{% endif %}
+                {% endif %}
+            </span>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
     {% if p.drill and p.drill.code.startswith('e_') %}{% include "_seller_drill.html" %}{% endif %}
     {{ items_table('Сильные стороны', p.strength_rows, 'win', 'В скольких переписках продажник это сделал — из тех, где это было уместно. Нажмите на цифры, чтобы открыть переписки.') }}
     {% if p.drill and p.drill.code.startswith('s_') %}{% include "_seller_drill.html" %}{% endif %}
@@ -651,6 +667,26 @@
             </div>
         {% endfor %}
         </div>
+    </section>
+    {% endif %}
+
+    {# «Как у лучших» — по сильным сторонам, где другие продажники явно впереди:
+       счёт «у тебя / у лидера», пример из переписки лидера и ссылка на сравнение #}
+    {% if p.others %}
+    <div class="sb-h2" id="others"><div><h2>Как у лучших</h2><p class="sb-h2-lede">Приёмы, где другие продажники заметно впереди. Пример — из переписки лидера; нажмите, чтобы открыть разбор или сравнить целиком.</p></div></div>
+    <section class="sb-card mb-8">
+        {% for o in p.others %}
+        <div class="mb-6 last:mb-0">
+            <div class="font-semibold mb-2">
+                <a class="sb-pt-title" href="#row-{{ o.code }}">{{ o.title }}</a>
+                <span class="sb-plays-n ml-2">у вас {{ o.n_me }}, у «{{ o.top_name }}» {{ o.n_top }}</span>
+                {% if o.example %}<a class="sb-h2-link ml-2" href="/sellers/compare?a={{ p.operator_id }}&b={{ o.top_op }}&code={{ o.code }}">Сравнить →</a>{% endif %}
+            </div>
+            {% if o.example %}{{ play_ex(o.example) }}
+                {% if o.example.why %}<div class="sb-plays-why">Почему засчитано у лидера: {{ o.example.why | sentence }}</div>{% endif %}
+            {% endif %}
+        </div>
+        {% endfor %}
     </section>
     {% endif %}
 

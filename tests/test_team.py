@@ -268,6 +268,55 @@ def test_sellers_compare(monkeypatch):
     assert f'/sellers/compare?a={ops[0]}' in p
 
 
+def test_others_gap_and_month_errors(monkeypatch):
+    """«Как у лучших»: где другие продажники впереди — строка с примером лидера и ссылкой
+    на сравнение; «Топ-ошибки за месяц» — за 30 дней, с прошлым месяцем для сравнения."""
+    from app import db
+    from datetime import datetime, timedelta
+    from app.services import seller_base as B
+    now = datetime.now()
+    ops = []
+    for k, n_warm in enumerate((1, 2)):
+        op = None
+        # свежая загрузка (этот месяц) + у ops[0] ещё и месячной давности — для сравнения периодов
+        batches = [(_uniq("og"), (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S"))]
+        if k == 0:
+            batches.append((_uniq("old"), (now - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%S")))
+        for bix, (batch, at) in enumerate(batches):
+            for i in range(2):
+                aid = _seller_chat(operator_id=op, batch=batch, created_at=at)
+                op = op or db.get_analysis_by_id(aid)["operator_id"]
+                # в свежей загрузке — s_warm (для отставания); у ops[0] ещё e_legend:
+                # один раз в свежей (этот месяц) и дважды в давней (прошлый месяц)
+                kw = {}
+                if bix == 0:
+                    if i < n_warm:
+                        kw["s_warm"] = "yes"
+                    if k == 0 and i == 1:
+                        kw["e_legend"] = "yes"
+                elif k == 0:
+                    kw["e_legend"] = "yes"
+                _done_tag(db, aid, **kw)
+        ops.append(op)
+    _only(monkeypatch, set(ops))
+    gap = B.others_gap(ops[0], viewer=None)
+    assert gap, gap
+    r0 = gap[0]
+    assert r0["code"] == "s_warm" and r0["n_me"] == 1 and r0["n_top"] == 2
+    assert r0["top_op"] == ops[1] and r0["example"]["quote"] == "цитата s_warm"
+    assert r0["example"]["can_open"] is False            # viewer=None — открывать нельзя
+    assert B.others_gap(ops[1], viewer=None) == []      # ops[1] — лидер, отставать не от чего
+    # «Топ-ошибки за месяц»: e_legend — 1 раз из 2 в свежей загрузке, в прошлый месяц было 2 из 2
+    page = B.build_page(ops[0], viewer=None, with_team=False)
+    me = next((x for x in page["month_errors"] if x["code"] == "e_legend"), None)
+    assert me and me["yes"] == 1 and me["of"] == 2 and me["prev_yes"] == 2 and me["prev_of"] == 2
+    main = _admin()["client"]
+    t = main.get(f"/sellers/{ops[0]}").text
+    assert "Как у лучших" in t and 'id="others"' in t and "Топ-ошибки за месяц" in t
+    assert f"/sellers/compare?a={ops[0]}&b={ops[1]}&code=s_warm" in t
+    assert "Как у лучших" not in main.get(f"/sellers/{ops[1]}").text
+
+
 def test_clean_drops_codes_nobody_had():
     from app.services import team_notes as TN
     m = {"rows": {"error": [{"code": "e_legend", "kind": "error", "n_with": 2, "few": False},

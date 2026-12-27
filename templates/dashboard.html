@@ -553,6 +553,28 @@
 {% endfor %}
 {% set ph_titles = {'f2': 'Ф2 · доверие и цели', 'f3': 'Ф3 · возражения', 'f4': 'Ф4 · желание купить'} %}
 {% set ph_label = {'achieved': 'пройдена', 'partial': 'частично', 'failed': 'провал', 'not_reached': 'не дошли'} %}
+
+{# Почему у числа «шанс» такое значение: из разбора — фазы, упущенные сигналы клиента, совет ИИ #}
+{% macro ch_why(d, ch, stage2) -%}
+    {%- if d and ch is number -%}
+        {%- set parts = [] -%}
+        {%- set _ = parts.append(('Оценка ИИ: готовность клиента купить' if stage2 else 'Оценка ИИ: шанс продолжения общения') ~ ' по 10-балльной шкале, 0–10.') -%}
+        {%- if stage2 and d.phases -%}
+            {%- for k in ['f2', 'f3', 'f4'] -%}
+                {%- set st = ((d.phases.get(k)) or {}).get('status') -%}
+                {%- if st -%}{%- set _ = parts.append(ph_titles[k] ~ ' — ' ~ ph_label[st]) -%}{%- endif -%}
+            {%- endfor -%}
+        {%- endif -%}
+        {%- set ms = d.missed_signals if d.missed_signals is sequence and d.missed_signals is not string else [] -%}
+        {%- if ms -%}{%- set _ = parts.append('упущено сигналов клиента: ' ~ ms|length ~ '.') -%}{%- endif -%}
+        {%- set rec = d.recommendations if d.recommendations is sequence and d.recommendations is not string else [] -%}
+        {%- if rec -%}
+            {%- if rec[0] is string -%}{%- set _ = parts.append('Совет ИИ: ' ~ rec[0]) -%}
+            {%- elif rec[0] is mapping and rec[0].suggested -%}{%- set _ = parts.append('Как написать лучше: ' ~ rec[0].suggested) -%}{%- endif -%}
+        {%- endif -%}
+        {{- parts|join(' ') -}}
+    {%- endif -%}
+{%- endmacro %}
 {% set ph_glyph = {'achieved': '✓', 'partial': '◐', 'failed': '✕', 'not_reached': '–'} %}
 {% set cols = ('3.4fr' ~ (' 1.2fr' if cur_stage == 2 else '') ~ ' 1.3fr 0.7fr' ~ (' 0.7fr' if ns_t.script else '') ~ ' 0.8fr 0.9fr 0.8fr') %}
 {% set first_cn = (results[0].chat.client_name if results else 'клиент') or 'клиент' %}
@@ -656,7 +678,7 @@
                             {% endfor %}
                         </span>
                         {% endif %}
-                        <span class="rp-chance">
+                        <span class="rp-chance"{% set cw = ch_why(d, ch, cur_stage == 2) %}{% if cw %} title="{{ cw }}"{% endif %}>
                             {% if ch is number %}
                             <span class="rp-chance-bar"><span class="{{ 'c-hi' if ch >= 6 else ('c-mid' if ch >= 4 else 'c-lo') }}" style="width: {{ ch * 10 }}%"></span></span>
                             <b class="n">{{ ch }}</b>
