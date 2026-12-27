@@ -423,8 +423,25 @@ _SELLER_TABLES = """
     );
 """
 
+_AGENT_TABLES = """
+    -- Ссылки-пропуска для ИИ-агентов (services/agent_access.py): вместо ключа — его sha256
+    CREATE TABLE IF NOT EXISTS agent_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_hash TEXT NOT NULL UNIQUE,
+        title TEXT,
+        operator_id INTEGER,
+        with_texts INTEGER NOT NULL DEFAULT 0,
+        created_by INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        last_used_at TEXT,
+        uses INTEGER NOT NULL DEFAULT 0
+    );
+"""
+
 _TABLES = (_CORE_TABLES + _GROUP_AI_TABLES + _COMPARE_TABLES + _FEEDBACK_USAGE_TABLES + _REGEN_TABLES
-           + _SET_TABLES + _SELLER_TABLES)
+           + _SET_TABLES + _SELLER_TABLES + _AGENT_TABLES)
 
 # Колонки analyses, появившиеся позже самой таблицы, — в том порядке, в каком их добавляли
 _ANALYSES_COLUMNS = (

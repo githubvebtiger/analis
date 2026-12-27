@@ -27,14 +27,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 from app import jobs  # noqa: E402
 from app.config import BASE_DIR  # noqa: E402
 from app.db import clear_stale_llm_running, init_db  # noqa: E402
-from app.routers import admin, admin_ai, admin_feedback, ai, analysis, auth, browse, compare, outcome_sets, reasons, sellers, upload  # noqa: E402
+from app.routers import admin, admin_ai, admin_feedback, agents, ai, analysis, auth, browse, compare, outcome_sets, reasons, sellers, upload  # noqa: E402
 from app.security import csrf_ok  # noqa: E402
+from app.services.agent_access import MaskKeys, mask_key  # noqa: E402
 from app.services.demo_seed import _seed_accounts, _seed_demo_chats  # noqa: E402
 from app import errors  # noqa: E402
 from app.web import _error_page, _wants_json  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("analis")
+logging.getLogger("uvicorn.access").addFilter(MaskKeys())      # ключи пропусков ИИ-агентов — не в журнал
 
 
 app = FastAPI(title="Analis", description="Анализ переписок операторов")
@@ -57,7 +59,7 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(RequestValidationError)
 async def bad_form_handler(request: Request, exc: RequestValidationError):
     """Форма пришла не полностью или не того вида: вместо технического списка полей — понятный текст."""
-    logger.warning("неверный запрос %s %s: %s", request.method, request.url.path, exc.errors()[:3])
+    logger.warning("неверный запрос %s %s: %s", request.method, mask_key(request.url.path), exc.errors()[:3])
     # Кривой адрес (/analysis/abc) — это «страница не найдена», а не ошибка заполнения формы
     in_url = all((e.get("loc") or ("",))[0] in ("path", "query") for e in exc.errors()) and bool(exc.errors())
     code = 404 if in_url else 422
@@ -69,7 +71,7 @@ async def bad_form_handler(request: Request, exc: RequestValidationError):
 @app.exception_handler(Exception)
 async def crash_handler(request: Request, exc: Exception):
     """Необработанный сбой: подробности — в журнал, пользователю — страница с понятным текстом."""
-    logger.exception("сбой при обработке %s %s", request.method, request.url.path)
+    logger.exception("сбой при обработке %s %s", request.method, mask_key(request.url.path))
     title, text = errors.http_text(500)
     if _wants_json(request):
         return JSONResponse({"error": text}, status_code=500)
@@ -90,6 +92,8 @@ async def csrf_and_headers(request: Request, call_next):
     as_head = request.method == "HEAD"
     if as_head:
         request.scope["method"] = "GET"
+    if request.method != "GET" and request.url.path.startswith("/a/"):
+        return agents.read_only_page()
     if request.method not in ("GET", "HEAD", "OPTIONS", "TRACE") and request.url.path != "/health":
         # Кэшируем тело, иначе parse form в middleware съедает stream и Form() даёт 422.
         body = await request.body()
@@ -136,7 +140,7 @@ def on_startup():
 
 
 # Пути разных роутеров не пересекаются, кроме одного: /sellers/reasons (reasons) — раньше /sellers/{operator_id} (sellers)
-for _r in (auth, upload, analysis, ai, browse, compare, reasons, sellers, outcome_sets, admin, admin_ai, admin_feedback):
+for _r in (auth, upload, analysis, ai, browse, compare, reasons, sellers, outcome_sets, admin, admin_ai, admin_feedback, agents):
     app.include_router(_r.router)
 
 

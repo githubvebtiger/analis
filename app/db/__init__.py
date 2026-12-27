@@ -78,6 +78,9 @@ from app.db.analyses import (  # noqa: E402,F401
     get_refresh_rows, get_analysis_by_id, get_analyses_for_operator, get_analyses_for_batch,
     get_analyses_for_uploader, delete_analysis, delete_batch, get_attention_rows,
 )
+from app.db.agent_links import (  # noqa: E402,F401
+    add_agent_link, find_agent_link, list_agent_links, revoke_agent_link, touch_agent_link, get_agent_rows,
+)
 from app.db.stale import (  # noqa: E402,F401
     clear_stale_llm_running,
 )

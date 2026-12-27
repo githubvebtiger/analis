@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% import "_macros.html" as fmt %}
+
+{% block title %}Доступ для ИИ-агентов — Analis{% endblock %}
+{% block content %}
+<div class="py-8">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
+        <div>
+            <h1 class="page-title">Доступ для ИИ-агентов</h1>
+            <p class="page-lede">Агент открывает ссылку и сразу видит отчёты, пароль ему не нужен. Он может только смотреть.</p>
+        </div>
+        <a href="/admin" class="btn-secondary"><i data-lucide="arrow-left" class="w-4 h-4"></i><span>Админка</span></a>
+    </div>
+
+    {% if new_url %}
+    <div class="ag-new mb-8" id="ag-new">
+        <h2 class="font-semibold text-lg">Ссылка готова</h2>
+        <p class="text-sm text-slate-600 mt-1 mb-3">Скопируйте сейчас: второй раз она не покажется. Войти по ней сможет любой, у кого она есть.</p>
+        <div class="ag-copy">
+            <input type="text" readonly class="field" id="ag-url" value="{{ new_url }}" aria-label="Ссылка для ИИ-агента" onfocus="this.select()">
+            <button type="button" class="btn-primary text-sm" id="ag-btn">Скопировать</button>
+        </div>
+    </div>
+    {% elif error %}
+    <div class="alert alert-error mb-4">{{ error }}</div>
+    {% elif request.query_params.get('off') %}
+    <div class="alert alert-ok mb-4">Ссылка отключена, больше она не открывается.</div>
+    {% endif %}
+
+    <div class="mb-8 bg-white border border-slate-200 rounded-2xl p-7">
+        <h2 class="font-semibold text-lg mb-4">Новая ссылка</h2>
+        <form action="/admin/agents" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="ag-form">
+                <div><label class="field-label" for="ag-title">Для кого</label>
+                    <input type="text" id="ag-title" name="title" maxlength="{{ title_max }}" required placeholder="Например, ChatGPT" class="field"></div>
+                <div><label class="field-label" for="ag-op">Что видно</label>
+                    <select id="ag-op" name="operator_id" class="field">
+                        <option value="">все операторы</option>
+                        {% for o in operators %}<option value="{{ o.id }}">только {{ o.name }}</option>{% endfor %}
+                    </select></div>
+                <div><label class="field-label" for="ag-term">Срок</label>
+                    <select id="ag-term" name="term" class="field">
+                        {% for code, label, _ in terms %}<option value="{{ code }}"{% if code == default_term %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select></div>
+            </div>
+            <label class="ag-check"><input type="checkbox" name="with_texts" value="1">
+                <span><b>Показывать имена клиентов, тексты переписок и разборы ИИ</b><br>Без галочки агент видит только оценки, цифры и списки ошибок. С галочкой всё прочитанное уходит в сервис, где работает агент.</span></label>
+            <button type="submit" class="btn-primary text-sm">Создать ссылку</button>
+        </form>
+    </div>
+
+    <h2 class="font-semibold text-xl mb-3">Выданные ссылки</h2>
+    {% if links %}
+    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <table class="w-full data-table ag-table">
+            <thead class="bg-slate-50"><tr>
+                <th class="text-left px-6 py-3">Для кого</th><th class="text-left px-4 py-3">Что видно</th>
+                <th class="text-left px-4 py-3">Действует до</th><th class="text-left px-4 py-3">Открывали</th><th class="px-6 py-3"></th>
+            </tr></thead>
+            <tbody>
+                {% for x in links %}
+                <tr class="border-t border-slate-100{% if x.state != 'on' %} ag-off{% endif %}">
+                    <td class="px-6 py-4"><span class="font-medium">{{ x.title }}</span><span class="ag-sub">создана {{ x.created_at | dt }}</span></td>
+                    <td class="px-4 py-4">{% if x.operator_id is none %}все операторы{% else %}только {{ x.operator_name or 'удалённый оператор' }}{% endif %}<span class="ag-sub">{{ 'с именами и текстами' if x.with_texts else 'только цифры' }}</span></td>
+                    <td class="px-4 py-4">{% if x.state == 'on' %}{{ x.expires_at | dt }}{% elif x.state == 'revoked' %}отключена<span class="ag-sub">{{ x.revoked_at | dt }}</span>{% elif x.state == 'expired' %}срок вышел<span class="ag-sub">{{ x.expires_at | dt }}</span>{% else %}не работает<span class="ag-sub">{{ 'оператор удалён' if x.state == 'no_operator' else 'выдавший больше не главный администратор' }}</span>{% endif %}</td>
+                    <td class="px-4 py-4">{% if x.uses %}{{ x.last_used_at | dt }}<span class="ag-sub">{{ x.uses }} {{ fmt.plural(x.uses, 'страница', 'страницы', 'страниц') }} всего</span>{% else %}ещё нет{% endif %}</td>
+                    <td class="px-6 py-4 text-right">{% if x.state not in ('revoked', 'expired') %}
+                        <form action="/admin/agents/{{ x.id }}/revoke" method="post" class="inline" data-confirm-title="Отключить ссылку «{{ x.title }}»?" data-confirm-danger="1" data-confirm="Агент сразу потеряет доступ. Включить её обратно нельзя, но можно создать новую.">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="btn-danger">Отключить</button>
+                        </form>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-slate-600">Ссылок пока нет.</p>
+    {% endif %}
+</div>
+<style>
+    .ag-form { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; }
+    .ag-check { display: flex; gap: 10px; align-items: flex-start; margin: 20px 0; max-width: 78ch; font-size: 15px; line-height: 1.45; color: #4A4F59; cursor: pointer; }
+    .ag-check b { font-weight: 500; color: var(--ink); }
+    .ag-check input { width: 18px; height: 18px; margin-top: 2px; flex: none; accent-color: var(--primary); }
+    .ag-table { font-size: 15px; }
+    .ag-sub { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+    .ag-off td { color: var(--muted); }
+    .ag-new { padding: 24px 28px; border-radius: 16px; background: #E3F2EC; }
+    .ag-copy { display: flex; gap: 10px; }
+    .ag-copy .btn-primary { flex: none; }
+</style>
+{% if new_url %}
+<script>
+    // Обновление страницы не должно отправлять форму ещё раз и создавать вторую ссылку
+    history.replaceState(null, '', '/admin/agents');
+    document.getElementById('ag-btn').addEventListener('click', function () {
+        var f = document.getElementById('ag-url'), b = this, done = function (ok) { b.textContent = ok ? 'Скопировано' : 'Нажмите Ctrl+C'; };
+        f.focus(); f.select();
+        // На http navigator.clipboard недоступен — тогда старый способ
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(f.value).then(function () { done(true); }, function () { done(false); });
+        else done(document.execCommand('copy'));
+    });
+</script>
+{% endif %}
+{% endblock %}
