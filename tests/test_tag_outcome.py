@@ -1,4 +1,4 @@
-"""Пункт 9 плана — «Тег → исход»: seller_base.tag_outcome_stats (P(исход | тег)) и блок на странице причин."""
+"""Блок «Что было не так в отказах» на странице причин: seller_base.fail_patterns и фильтр переписок по пункту."""
 import json
 import time
 
@@ -44,62 +44,93 @@ def _rows(ids):
     return rows
 
 
-def test_tag_outcome_matrix():
-    op = ensure_operator(_uniq("to_op"))
-    uid = create_user(_uniq("to_user"), "testpass12345")
-    # «Дожимает после отказа» есть: 3 отказа + 1 покупка + 1 «пока не ясно» (в доли не входит)
-    yes = [_mk(op, uid, oc, {"e_pushes": {"state": "yes", "v": 1}})
-           for oc in ("refused", "refused", "refused", "bought", "unclear")]
-    # Тега нет (явный «no»): 3 покупки + 1 отказ
-    no = [_mk(op, uid, oc, {"e_pushes": {"state": "no", "v": 1}})
-          for oc in ("bought", "bought", "bought", "refused")]
-    # Переписка без исхода — в статистику не берётся
-    pend = _mk(op, uid, None, {"e_pushes": {"state": "yes", "v": 1}})
+ERR, STR = "e_pushes", "s_warm"
 
-    stats = SB.tag_outcome_stats(_rows(yes + no + [pend]))
-    assert stats["base"]["n"] == 8                       # «пока не ясно» и «без исхода» вне знаменателя
-    assert stats["base"]["fail"] == 50                   # 4 отказа из 8
-    push = next(i for i in stats["items"] if i["code"] == "e_pushes")
-    assert push["n_yes"] == 5 and push["n_no"] == 4
-    assert push["yes_fail"] == 75 and push["yes_buy"] == 25
-    assert push["no_fail"] == 25
-    assert push["delta"] == 25                           # с тегом хуже на 25 п.п.
-    assert push["title"] == T.BY_CODE["e_pushes"]["title"]
+
+def _res(err, strong):
+    return {ERR: {"state": err, "v": 1}, STR: {"state": strong, "v": 1}}
+
+
+def _seller():
+    return ensure_operator(_uniq("to_op")), create_user(_uniq("to_user"), "testpass12345")
+
+
+def _item(xs, code):
+    return next((x for x in xs if x["code"] == code), None)
+
+
+def test_few_buys_no_comparison():
+    """Одна покупка — не с чем сравнивать: только доли среди отказов; «пока не ясно», «без исхода» и неразмеченные не в счёт."""
+    op, uid = _seller()
+    bad = [_mk(op, uid, oc, _res("yes", "no")) for oc in ("refused", "refused", "ghosted")]
+    ok = [_mk(op, uid, "refused", _res("no", "yes")) for _ in range(2)]
+    rest = [_mk(op, uid, "bought", _res("no", "yes")), _mk(op, uid, "unclear", _res("yes", "no")),
+            _mk(op, uid, None, _res("yes", "no")), _mk(op, uid, "refused")]
+    p = SB.fail_patterns(_rows(bad + ok + rest))
+    assert (p["fail_n"], p["buy_n"], p["compare"]) == (5, 1, False)
+    e, m = _item(p["errors"], ERR), _item(p["missing"], STR)
+    for x in (e, m):                                     # ошибка была / сильной стороны не было — в тех же трёх
+        assert (x["n"], x["of"], x["pct"], x["buy"]) == (3, 5, 60, None) and x["ids"] == sorted(bad)
+    assert e["title"] == T.BY_CODE[ERR]["title"]
+
+
+def test_enough_buys_compares():
+    op, uid = _seller()
+    ids = [_mk(op, uid, "refused", _res("yes", "no")) for _ in range(4)] + [_mk(op, uid, "refused", _res("no", "no"))]
+    ids += [_mk(op, uid, "bought", _res("yes" if i == 0 else "no", "no")) for i in range(5)]
+    p = SB.fail_patterns(_rows(ids))
+    assert p["compare"] and _item(p["errors"], ERR)["buy"]["pct"] == 20 and _item(p["errors"], ERR)["pct"] == 80
+    assert _item(p["missing"], STR)["buy"]["pct"] == 100
 
 
 def test_manual_override_wins():
-    op = ensure_operator(_uniq("to_op2"))
-    uid = create_user(_uniq("to_user2"), "testpass12345")
-    from app.db import set_seller_override
-    aid = _mk(op, uid, "bought", {"e_pushes": {"state": "yes", "v": 1}})
-    set_seller_override(aid, "e_pushes", "no", uid)   # ручная отметка главнее ИИ
-    stats = SB.tag_outcome_stats(_rows([aid]))
-    # ручная отметка «нет» главнее ИИ — переписка ушла из buckets["yes"]
-    assert not any(i["code"] == "e_pushes" for i in stats["items"]) or \
-        all(i["code"] != "e_pushes" or i["n_yes"] == 0 for i in stats["items"])
+    op, uid = _seller()
+    ids = [_mk(op, uid, "refused", _res("yes", "yes")) for _ in range(5)]
+    set_seller_override(ids[0], ERR, "no", uid)          # ручная отметка главнее ИИ
+    x = _item(SB.fail_patterns(_rows(ids))["errors"], ERR)
+    assert x["n"] == 4 and ids[0] not in x["ids"]
+
+
+def test_reminders_counted_by_code(monkeypatch):
+    """Частые напоминания считает код — они тоже ошибка отказа; но переписка без разметки в счёт не идёт."""
+    import src.reminders
+    op, uid = _seller()
+    ids = [_mk(op, uid, "refused", _res("no", "yes")) for _ in range(5)]
+    raw = [_mk(op, uid, "refused"), _mk(op, uid, "bought")]
+    with get_conn() as conn:
+        conn.executemany("UPDATE analyses SET full_analysis_json = ? WHERE id = ?",
+                         [(json.dumps({"results": [{"metrics": {}}]}), i) for i in ids + raw])
+    monkeypatch.setattr(src.reminders, "reminders", lambda text, ref: {"errors": [{"label": "рано", "when": ["01.10"]}]})
+    p = SB.fail_patterns(_rows(ids + raw))
+    x = _item(p["errors"], "e_reminders")
+    assert (p["fail_n"], p["buy_n"]) == (5, 0) and (x["n"], x["of"]) == (5, 5)
 
 
 def test_not_enough_data():
-    op = ensure_operator(_uniq("to_op3"))
-    uid = create_user(_uniq("to_user3"), "testpass12345")
-    ids = [_mk(op, uid, oc, {"e_pushes": {"state": "yes", "v": 1}}) for oc in ("bought", "refused")]
-    stats = SB.tag_outcome_stats(_rows(ids))
-    assert stats["items"] == []                          # меньше порога — доли не показываем
+    op, uid = _seller()
+    assert SB.fail_patterns([]) is None
+    assert SB.fail_patterns(_rows([_mk(op, uid, "refused", _res("yes", "no")) for _ in range(4)])) is None
+    one = [_mk(op, uid, "refused", _res("yes" if i == 0 else "no", "yes")) for i in range(5)]
+    assert _item(SB.fail_patterns(_rows(one))["errors"], ERR) is None      # один случай — не «чаще всего»
 
 
-def test_reasons_page_renders_block():
-    """Страница причин отдаёт блок «Тег → исход» (та же страница, что и раньше)."""
-    op = ensure_operator(_uniq("to_op4"))
+def test_page_block_and_filter():
+    op = ensure_operator(_uniq("to_op"))
     name = _uniq("to_page")
     uid = create_user(name, "testpass12345", role="admin", operator_id=op)
     with get_conn() as conn:
         conn.execute("UPDATE users SET seller_base = 1 WHERE id = ?", (uid,))
-    yes = [_mk(op, uid, oc, {"e_pushes": {"state": "yes", "v": 1}})
-           for oc in ("refused", "refused", "refused", "bought")]
-    no = [_mk(op, uid, oc, {"e_pushes": {"state": "no", "v": 1}})
-          for oc in ("bought", "bought", "bought", "refused")]
-    client = login_client(TestClient(app), name, "testpass12345")
-    r = client.get("/sellers/reasons")
-    assert r.status_code == 200
-    assert "Тег → исход" in r.text
-    assert T.BY_CODE["e_pushes"]["title"] in r.text
+    bad = [_mk(op, uid, "refused", _res("yes", "yes")) for _ in range(3)]
+    ok = [_mk(op, uid, "refused", _res("no", "yes")) for _ in range(2)] + [_mk(op, uid, "bought", _res("no", "yes"))]
+    c = login_client(TestClient(app), name, "testpass12345")
+    r = c.get("/sellers/reasons")
+    assert r.status_code == 200 and "Что было не так в отказах" in r.text and "Размеченная покупка пока одна" in r.text
+    assert "3 из 5" in r.text and f"show=fail&tag={ERR}#list" in r.text
+    r = c.get(f"/sellers/reasons?show=fail&tag={ERR}")
+    table = r.text.split('id="list"')[1]
+    assert "Была ошибка" in table
+    assert all(f'href="/analysis/{i}" class="rs-name"' in table for i in bad)
+    assert not any(f'href="/analysis/{i}" class="rs-name"' in table for i in ok)
+    for q in ("tag=nope", f"show=buy&tag={ERR}"):        # чужой пункт или не та вкладка — без фильтра
+        r = c.get(f"/sellers/reasons?{q}")
+        assert r.status_code == 200 and "Была ошибка" not in r.text

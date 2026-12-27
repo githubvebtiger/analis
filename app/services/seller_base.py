@@ -644,6 +644,7 @@ def build_page(operator_id: int, a_batch: str = None, b_batch: str = None, code:
                         "batch_label": next((u["label"] for u in ups if u["batch_id"] == c["batch_id"]), None),
                         "score": (c["data"] or {}).get("overall"),
                         "outcome_label": (c["outcome"] or {}).get("label") or "",
+                        "outcome_tone": {"bought": "win", "refused": "lose", "ghosted": "lose"}.get((c["outcome"] or {}).get("outcome"), "muted"),
                         "quote": itm.get("quote") or "",
                         "quote_by": quote_author(itm.get("quote") or "", _ptexts.get(c["id"]) or "", c["client_name"])
                         if itm.get("quote") else None,
@@ -929,58 +930,51 @@ def build_list() -> List[dict]:
     return out
 
 
-# ── Тег → исход (п.9 плана): доли исходов там, где тег есть, против остальных ────
+# ── Что было не так в отказах: ошибки и сильные стороны, которых не хватило ────
 
-TAG_OUTCOME_MIN = 3          # переписок с тегом «да» — меньше не показываем долю
-TAG_OUTCOME_TOP = 8          # столько строк в блоке
-_TAG_DECIDED = ("bought", "refused", "ghosted")   # «пока не ясно» в доли не входит
+FAIL_MIN_CHATS = 5           # размеченных отказов (и поводов по пункту) — меньше долю не показываем
+FAIL_MIN_HITS = 2            # один случай — ещё не «чаще всего»
+FAIL_MIN_BUYS = 5            # столько размеченных покупок нужно, чтобы сравнивать отказы с удачными
+FAIL_TOP = 5                 # строк в колонке
 
 
-def tag_outcome_stats(rows: List[dict]) -> dict:
-    """rows — строки get_outcome_rows с e = effective(row). Для каждого пункта справочника: доля покупок
-    и отказов/пропаж среди переписок, где пункт «есть» (ручная отметка > код > ИИ, как chat_items), против
-    переписок без него и против общего фона. Считается при открытии страницы — ИИ не зовётся.
-    → {"n": ..., "base": {"buy": %, "fail": %, "n": ...} или None, "items": [...]}.
-    В items: yes_fail/yes_buy — проценты при «есть», delta — yes_fail минус фон (>0 — с тегом хуже)."""
-    from app.db import get_seller_overrides, get_seller_rows, get_seller_tags
-    ok = [r for r in rows if r["e"]["state"] == "ok"]
-    decided = [r for r in ok if r["e"]["outcome"] in _TAG_DECIDED]
-    n = len(decided)
-    base = None
-    if n:
-        fb = sum(1 for r in decided if r["e"]["outcome"] == "bought")
-        base = {"buy": round(100 * fb / n), "fail": round(100 * (n - fb) / n), "n": n}
-    if len(ok) < TAG_OUTCOME_MIN * 2 or not base:
-        return {"n": len(ok), "base": base, "items": []}
-    ids = [r["id"] for r in ok]
-    tags, ovs = get_seller_tags(ids), get_seller_overrides(ids)
-    qual = {s["id"]: s for s in get_seller_rows()}
-    buckets: Dict[str, Dict[str, List[int]]] = {}          # code → yes/no → [buy, fail, unclear]
-    for r in ok:
-        q = qual.get(r["id"]) or {}
-        items = chat_items(q, tags.get(r["id"]), ovs.get(r["id"]), None)
-        oc = r["e"]["outcome"]
-        for c, it in items.items():
-            if it["state"] not in ("yes", "no"):
-                continue
-            b = buckets.setdefault(c, {"yes": [0, 0, 0], "no": [0, 0, 0]})
-            b[it["state"]][0 if oc == "bought" else 2 if oc == "unclear" else 1] += 1
-    out = []
-    for c, b in buckets.items():
-        it = T.BY_CODE.get(c)
-        if not it:
+def fail_patterns(rows: List[dict]) -> Optional[dict]:
+    """rows — строки get_outcome_rows с e = effective(row). По размеченным перепискам, где отказались или пропали:
+    какие ошибки были и каких сильных сторон не было. Доля — среди переписок, где для пункта был повод (yes/no,
+    ручная отметка > код > ИИ, как chat_items). Покупок хватает — рядом та же доля у купивших, а порядок по разнице.
+    Считается при открытии страницы — ИИ не зовётся. None — размеченных отказов мало.
+    → {fail_n, buy_n, compare, errors, missing}; строка: {code, title, n, of, pct, ids, buy: {n, of, pct} | None}."""
+    sides = {r["id"]: "buy" if r["e"]["outcome"] == "bought" else "fail"
+             for r in rows if r["e"]["state"] == "ok" and r["e"]["outcome"] in ("bought", "refused", "ghosted")}
+    if not sides:
+        return None
+    seen: Dict[str, set] = {"fail": set(), "buy": set()}
+    states: Dict[str, Dict[str, Dict[str, set]]] = {}      # code → fail/buy → yes/no → id переписок
+    for chat in _load(None):
+        aid, side = chat["id"], sides.get(chat["id"])
+        got = {c: it for c, it in chat["items"].items() if it["state"] in ("yes", "no")}
+        if side and any(it["source"] != "code" for it in got.values()):      # одни напоминания (код) — ещё не разметка
+            seen[side].add(aid)
+            for c, it in got.items():
+                states.setdefault(c, {}).setdefault(side, {"yes": set(), "no": set()})[it["state"]].add(aid)
+    fail_n, buy_n = len(seen["fail"]), len(seen["buy"])
+    if fail_n < FAIL_MIN_CHATS:
+        return None
+    compare = buy_n >= FAIL_MIN_BUYS
+    out: Dict[str, List[dict]] = {"error": [], "strength": []}
+    for it in T.ITEMS:
+        bad = "yes" if it["kind"] == "error" else "no"       # ошибка была / сильной стороны не было
+
+        def share(side):
+            s = states.get(it["code"], {}).get(side) or {"yes": (), "no": ()}
+            n, of = len(s[bad]), len(s["yes"]) + len(s["no"])
+            return {"n": n, "of": of, "pct": round(100 * n / of) if of else None, "ids": sorted(s[bad])}
+        f, b = share("fail"), share("buy")
+        if f["n"] < FAIL_MIN_HITS or f["of"] < FAIL_MIN_CHATS:
             continue
-        yb, yf, yu = b["yes"]
-        if yb + yf + yu < TAG_OUTCOME_MIN or not (yb + yf):
-            continue                                        # нет ни одной определённой — доли не о чем
-        nb, nf, nu = b["no"]
-        yes_fail = round(100 * yf / (yb + yf))
-        yes_buy = round(100 * yb / (yb + yf))
-        entry = {"code": c, "title": it["title"], "kind": it["kind"], "section": it["section"],
-                 "n_yes": yb + yf + yu, "n_no": nb + nf + nu,
-                 "yes_fail": yes_fail, "yes_buy": yes_buy,
-                 "no_fail": round(100 * nf / (nb + nf)) if nb + nf else None,
-                 "delta": yes_fail - base["fail"]}
-        out.append(entry)
-    out.sort(key=lambda x: -abs(x["delta"]))
-    return {"n": len(ok), "base": base, "items": out[:TAG_OUTCOME_TOP], "total": len(out)}
+        out[it["kind"]].append(dict(f, code=it["code"], title=it["title"],
+                                    buy=b if compare and b["of"] >= FAIL_MIN_BUYS else None))
+    for xs in out.values():
+        xs.sort(key=lambda x: (-(x["pct"] - x["buy"]["pct"]) if x["buy"] else 0 if compare else -x["pct"], -x["pct"], -x["n"]))
+    return {"fail_n": fail_n, "buy_n": buy_n, "compare": compare,
+            "errors": out["error"][:FAIL_TOP], "missing": out["strength"][:FAIL_TOP]}

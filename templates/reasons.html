@@ -71,18 +71,12 @@
     .rs-table .oc-edit > summary { font-size: 14px; }
     .rs-empty { padding: 28px 24px; font-size: 15px; color: var(--muted); }
 
-    /* Тег → исход (п.9): доли исходов там, где пункт есть, против фона */
-    .tt-card { padding: 22px 26px; }
-    .tt-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
-    .tt-sub { margin-top: 4px; font-size: 14px; color: var(--muted); }
-    .tt-rows { margin-top: 14px; display: grid; gap: 10px; }
-    .tt-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; font-size: 15px; }
-    .tt-tag { font-weight: 600; color: var(--ink); }
-    .tt-nums { color: var(--t-soft); font-variant-numeric: tabular-nums; }
-    .tt-delta { padding: 2px 10px; border-radius: 9999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-    .tt-delta.bad { background: var(--tint-red); color: #B03A2E; }
-    .tt-delta.good { background: var(--tint-green); color: #1E7B4B; }
-    .tt-delta.flat { background: var(--bg-soft); color: var(--muted); }
+    /* Что было не так в отказах: две колонки как у причин; у пункта — доля отказов и, когда покупок хватает, доля купивших */
+    .fp-head h2 { margin: 0; font-size: 22px; font-weight: 700; }
+    .fp-head p { margin: 4px 0 14px; font-size: 15px; color: var(--muted); }
+    .fp-miss .rs-track { background: var(--tint-amber); } .fp-miss .rs-track .bar { background: #C08A2B; }
+    .fp-buy { display: block; margin-top: 4px; font-size: 14px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .rs-cols .fp-buy .rs-track { margin: 0 0 4px; background: var(--win-bg); } .rs-cols .fp-buy .rs-track .bar { background: var(--win); }
 </style>
 
 {% macro chats_word(n) -%}
@@ -137,30 +131,6 @@
         </div>
 
         {% if oc_note %}<div class="cmp-note">{{ oc_note }}</div>{% endif %}
-        {% set ts = tag_stats or {} %}
-        {% set tt_items = ts["items"] or [] %}
-        {% if tt_items %}
-        <div class="cmp-card tt-card">
-            <div class="tt-title">Тег → исход</div>
-            <div class="tt-sub">
-                {% if ts["base"] %}Фон: {{ ts["base"]["n"] }} {{ chats_word(ts["base"]["n"]) }} с определённым исходом — купили {{ ts["base"]["buy"] }}%, отказались или пропали {{ ts["base"]["fail"] }}%.
-                {% else %}Исходов пока мало — доли не считаем.{% endif %}
-                {% if ts["total"] and ts["total"] > tt_items | length %} Показаны {{ tt_items | length }} самых заметных из {{ ts["total"] }}.{% endif %}
-            </div>
-            <div class="tt-rows">
-                {% for it in tt_items %}
-                <div class="tt-row">
-                    <span class="tt-tag">{{ it.title }}</span>
-                    <span class="tt-nums">когда есть ({{ it.n_yes }}): отказ/пропажа {{ it.yes_fail }}%, купили {{ it.yes_buy }}%</span>
-                    {% if it.no_fail is not none %}<span class="tt-nums cmp-muted">когда нет ({{ it.n_no }}): {{ it.no_fail }}%</span>{% endif %}
-                    {% if it.delta > 2 %}<span class="tt-delta bad">с этим тегом хуже на {{ it.delta }} п.п.</span>
-                    {% elif it.delta < -2 %}<span class="tt-delta good">с этим тегом лучше на {{ -it.delta }} п.п.</span>
-                    {% else %}<span class="tt-delta flat">как обычно</span>{% endif %}
-                </div>
-                {% endfor %}
-            </div>
-        </div>
-        {% endif %}
         {% if p %}
         {% set processed = p.done + p.failed %}
         <div class="cmp-card bf-card cmp-noprint" data-bf-state="{{ p.state }}" {% if p.state == 'running' %}data-bf-live{% endif %} aria-live="polite">
@@ -198,19 +168,55 @@
         {% if rows %}
         {{ rc.reason_cols(summary, '/sellers/reasons?' ~ (base_q ~ '&' if base_q else ''), show, reason) }}
 
+        {% if patterns and (patterns.errors or patterns.missing) %}
+        <section>
+            <div class="fp-head">
+                <h2>Что было не так в отказах</h2>
+                <p>По {{ plural(patterns.fail_n, 'размеченной переписке', 'размеченным перепискам', 'размеченным перепискам') }}, где отказались или пропали.
+                    {% if patterns.compare %}Зелёная полоса — то же самое у купивших; сверху то, где разница больше.
+                    {% else %}{% if not patterns.buy_n %}Размеченных покупок пока нет{% elif patterns.buy_n == 1 %}Размеченная покупка пока одна{% else %}Размеченных покупок пока {{ patterns.buy_n }}{% endif %}: сравнение с удачными появится, когда их станет {{ FAIL_MIN_BUYS }}.{% endif %}</p>
+            </div>
+            {% set none_txt = 'Пока нечего выделить: пункт должен повториться и встретиться хотя бы в нескольких отказах' %}
+            <div class="rs-cols">
+                {% for cls, title, sub, items, empty in [
+                    ('rs-fail', 'Какие были ошибки', 'В скольких отказах была ошибка', patterns.errors, none_txt),
+                    ('fp-miss', 'Чего не хватило', 'В скольких отказах сильной стороны не было', patterns.missing, none_txt)] %}
+                <section class="cmp-card {{ cls }}">
+                    <h2 class="rs-col-h">{{ title }}</h2>
+                    <p class="rs-col-sub">{{ sub }}. Нажмите на строку, чтобы увидеть переписки.</p>
+                    {% for x in items %}
+                    <a class="rs-reason" href="/sellers/reasons?{{ base_q }}{% if base_q %}&{% endif %}show=fail&tag={{ x.code }}#list" {% if point and point.code == x.code %}aria-current="true"{% endif %}>
+                        <span class="rs-r-top">
+                            <span class="rs-r-label">{{ x.title }}</span>
+                            <span class="rs-r-num">{{ x.n }} из {{ x.of }} <span class="rs-r-share">· {{ x.pct }}%</span></span>
+                        </span>
+                        <span class="rs-track" aria-hidden="true"><span class="bar" style="width: {{ x.pct }}%"></span></span>
+                        {% if x.buy %}<span class="fp-buy"><span class="rs-track" aria-hidden="true"><span class="bar" style="width: {{ x.buy.pct }}%"></span></span><span>у купивших {{ x.buy.n }} из {{ x.buy.of }} · {{ x.buy.pct }}%</span></span>{% endif %}
+                    </a>
+                    {% else %}
+                    <p class="cmp-none" style="margin: 0">{{ empty }}</p>
+                    {% endfor %}
+                </section>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
         <section>
             <div class="rs-list-head" id="list">
                 <h2>Переписки</h2>
                 <nav class="rs-seg cmp-noprint" aria-label="Какие переписки показать">
                     {% for k, label in [('all', 'Все'), ('fail', 'Отказались и пропали'), ('buy', 'Купили'), ('unclear', 'Пока не ясно'), ('pending', 'Без исхода'), ('no_text', 'Нет текста')] %}
                     {% if k in ('all', 'fail', 'buy') or kind_n[k] %}
-                    <a href="{{ qurl(k) }}" {% if show == k and not reason %}aria-current="page"{% endif %}>{{ label }} <span class="n">{{ kind_n[k] }}</span></a>
+                    <a href="{{ qurl(k) }}" {% if show == k and not reason and not point %}aria-current="page"{% endif %}>{{ label }} <span class="n">{{ kind_n[k] }}</span></a>
                     {% endif %}
                     {% endfor %}
                 </nav>
             </div>
             {% if reason %}
             <div class="rs-chip">Причина: <b>{{ reason_label }}</b> · {{ table | length }}<a href="{{ qurl(show) }}" title="Показать все причины" aria-label="Снять фильтр по причине"><i data-lucide="x" class="w-4 h-4"></i></a></div>
+            {% elif point %}
+            <div class="rs-chip">{{ 'Была ошибка' if point in patterns.errors else 'Не было' }}: <b>{{ point.title }}</b> · {{ table | length }}<a href="{{ qurl(show) }}" title="Показать все отказы" aria-label="Снять фильтр по пункту"><i data-lucide="x" class="w-4 h-4"></i></a></div>
             {% endif %}
             <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
                 {% if table %}

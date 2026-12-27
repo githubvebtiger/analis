@@ -36,15 +36,24 @@
     .sb-pill.win { background: var(--win-bg); color: var(--win-ink); } .sb-pill.lose { background: var(--lose-bg); color: var(--lose-ink); }
     .sb-pill.muted { background: var(--bg-soft); color: var(--t-main); }
     /* Библиотека лучших приёмов (п.15) */
-    .sb-plays-item { padding: 10px 0; border-top: 1px solid var(--bg-soft); }
-    .sb-plays-item:first-of-type { border-top: 0; }
-    .sb-plays-h { font-size: 15px; font-weight: 600; color: var(--t-main); margin: 0 0 6px; }
-    .sb-plays-ex { padding: 6px 0; }
-    .sb-plays-meta { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .sb-plays-q { margin: 2px 0; font-size: 15px; color: var(--t-main); overflow-wrap: anywhere; }
-    .sb-plays-why { font-size: 13px; color: var(--t-soft); }
-    .sb-plays-link { font-size: 13px; color: var(--primary); text-decoration: none; }
-    .sb-plays-link:hover { text-decoration: underline; }
+    .sb-plays-g { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 16px; }
+    .sb-plays-g:has(details[open]) { align-items: start; }     /* раскрыли одну — соседние не тянутся пустыми */
+    @media (max-width: 1100px) { .sb-plays-g { grid-template-columns: minmax(0, 1fr); } }
+    .sb-plays-c { padding: 16px 18px; border: 1px solid var(--bg-soft); border-radius: 14px; background: var(--bg-faint); }
+    .sb-plays-h { display: flex; gap: 12px; }
+    .sb-plays-ok { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: 1px; border-radius: 9999px; background: var(--win-bg); color: var(--win-ink); }
+    .sb-plays-n { margin-top: 2px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .sb-plays-c .sb-pt-ev { margin-top: 12px; padding: 10px 14px; }
+    .sb-plays-c .sb-pt-ev-h { flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+    .sb-plays-c .sb-pt-ev-h b { font-size: 15px; color: var(--ink); overflow-wrap: anywhere; }
+    .sb-plays-c .sb-pt-ev-q { -webkit-line-clamp: 3; margin-top: 6px; overflow-wrap: anywhere; }
+    .sb-plays-c .sb-pill { padding: 1px 9px; font-size: 13px; }
+    .sb-plays-why { margin: 6px 0 0 17px; font-size: 14px; line-height: 1.5; color: var(--t-soft); overflow-wrap: anywhere; }
+    .sb-plays-d { margin-top: 10px; }
+    .sb-plays-d > summary { display: inline-block; list-style: none; cursor: pointer; font-size: 14px; color: var(--primary); }
+    .sb-plays-d > summary::-webkit-details-marker { display: none; }
+    .sb-plays-d > summary:hover { text-decoration: underline; }
+    .sb-plays-d[open] > summary .o, .sb-plays-d:not([open]) > summary .c { display: none; }
     /* Личный план (п.14): цели со статусом авто-проверки */
     .sb-plan-list { margin: 0; padding: 0; list-style: none; }
     .sb-plan-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 10px 0; border-top: 1px solid var(--bg-soft); }
@@ -157,7 +166,7 @@
     .sb-oc-trend .sb-oc-tr-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; }
     .sb-oc-trend .sb-cmpl { margin-top: 12px; }
     .sb-note-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-    .sb-note-col { border-radius: 14px; padding: 16px 18px; background: var(--bg-soft); border: 1px solid var(--bg-soft); }
+    .sb-note-col { border-radius: 14px; padding: 16px 18px; background: var(--bg-faint); border: 1px solid var(--bg-soft); }
     .sb-note-col-h { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; margin-bottom: 10px; }
     .sb-note-col.lose .sb-note-col-h { color: var(--lose-ink); } .sb-note-col.win .sb-note-col-h { color: var(--win-ink); }
     .sb-points { margin: 0; padding: 0; }
@@ -613,31 +622,35 @@
     {{ items_table('Сильные стороны', p.strength_rows, 'win', 'В скольких переписках продажник это сделал — из тех, где это было уместно. Нажмите на цифры, чтобы открыть переписки.') }}
     {% if p.drill and p.drill.code.startswith('s_') %}{% include "_seller_drill.html" %}{% endif %}
 
-    {# Библиотека лучших приёмов (п.15 плана): как это выглядит в живой переписке — топ по каждой сильной стороне #}
+    {# Библиотека лучших приёмов (п.15 плана): карточка на приём — лучший пример сразу, почему засчитано и остальные
+       примеры — по нажатию #}
+    {% macro play_ex(e) -%}{% set tag = 'a' if e.can_open else 'div' %}
+                <{{ tag }} class="sb-pt-ev{% if e.quote_by == 'client' %} client{% endif %}"{% if e.can_open %} href="/analysis/{{ e.id }}#a{{ e.id }}" title="Открыть разбор"{% endif %}>
+                    <span class="sb-pt-ev-h"><span class="min-w-0"><b>{{ e.client_name }}</b>{% if e.score is not none %} · оценка {{ e.score }}{% endif %}</span>
+                        {%- if e.outcome_label %}<span class="sb-pill {{ e.outcome_tone }}">{{ e.outcome_label }}</span>{% endif %}</span>
+                    {% if e.quote %}<span class="sb-pt-ev-q" title="{{ e.quote }}">{% if e.quote_by == 'seller' %}<b>Продажник:</b> {% elif e.quote_by == 'client' %}<b>Клиент:</b> {% endif %}«{{ e.quote }}»</span>{% endif %}
+                </{{ tag }}>
+    {%- endmacro %}
     {% if p.plays %}
-    <section class="sb-card sb-plays mb-8" id="plays">
-        <div class="sb-h2"><div><h2>Лучшие приёмы</h2><p class="sb-h2-lede">Примеры из своих же переписок: по каждой сильной стороне — лучшие разборы с цитатой. По ним учатся остальные и сам продажник.</p></div>
+    <div class="sb-h2" id="plays"><div><h2>Лучшие приёмы</h2><p class="sb-h2-lede">Что получается чаще всего и как это выглядит в переписке. Нажмите на пример, чтобы открыть разбор.</p></div>
         <a class="sb-h2-link" href="/sellers/compare?a={{ p.operator_id }}">Как у других — сравнить →</a></div>
-        {% for pl in p.plays %}
-        <div class="sb-plays-item">
-            <div class="sb-plays-h">{{ pl.title }} <span class="sb-plan-nums">в {{ pl.n }} {{ fmt.plural(pl.n, 'переписке', 'переписках', 'переписках') }}</span></div>
-            {% for e in pl.examples %}
-            <div class="sb-plays-ex">
-                <div class="sb-plays-meta">
-                    <b>{{ e.client_name }}</b>{% if e.batch_label %} · {{ e.batch_label }}{% endif %}
-                    {% if e.score %} · оценка {{ e.score }} из 10{% endif %}
-                    {% if e.outcome_label %} · {{ e.outcome_label }}{% endif %}
-                </div>
-                {% if e.quote %}
-                <div class="sb-plays-q" title="{{ e.quote }}">
-                    {%- if e.quote_by == 'seller' %}<b>Продажник:</b> {% elif e.quote_by == 'client' %}<b>Клиент:</b> {% endif %}«{{ e.quote }}»</div>
+    <section class="sb-card mb-8">
+        <div class="sb-plays-g" style="--n: {{ p.plays | length }}">
+        {% for pl in p.plays %}{% set first, rest = pl.examples[0], pl.examples[1:] %}
+            <div class="sb-plays-c">
+                <div class="sb-plays-h"><span class="sb-plays-ok"><i data-lucide="check" class="w-3.5 h-3.5"></i></span><div class="min-w-0">
+                    <a class="sb-pt-title" href="#row-{{ pl.code }}">{{ pl.title }}</a>
+                    <div class="sb-plays-n">в {{ pl.n }} {{ fmt.plural(pl.n, 'переписке', 'переписках', 'переписках') }}</div></div></div>
+                {{ play_ex(first) }}
+                {% if first.why or rest %}
+                <details class="sb-plays-d"><summary><span class="o">{{ ('почему засчитано' if first.why else '') ~ (' и ' if first.why and rest else '') ~ ('ещё ' ~ (rest | length) ~ ' ' ~ fmt.plural(rest | length, 'пример', 'примера', 'примеров') if rest else '') }} ▸</span><span class="c">свернуть ▴</span></summary>
+                    {% if first.why %}<div class="sb-plays-why">Почему засчитано: {{ first.why | sentence }}</div>{% endif %}
+                    {% for e in rest %}{{ play_ex(e) }}{% if e.why %}<div class="sb-plays-why">Почему засчитано: {{ e.why | sentence }}</div>{% endif %}{% endfor %}
+                </details>
                 {% endif %}
-                {% if e.why %}<div class="sb-plays-why" title="{{ e.why }}">Почему засчитано: {{ e.why | sentence }}{% endif %}
-                {% if e.can_open %}<a class="sb-plays-link" href="/analysis/{{ e.id }}#a{{ e.id }}">Открыть разбор →</a>{% endif %}
             </div>
-            {% endfor %}
-        </div>
         {% endfor %}
+        </div>
     </section>
     {% endif %}
 

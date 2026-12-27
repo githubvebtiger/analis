@@ -53,7 +53,7 @@ async def reasons_old(request: Request):
 
 @router.get(PAGE, response_class=HTMLResponse)
 async def reasons_page(request: Request, op: str = "", days: str = "", bf: str = "", oc: str = "",
-                       show: str = "", reason: str = ""):
+                       show: str = "", reason: str = "", tag: str = ""):
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login", status_code=302)
@@ -91,6 +91,12 @@ async def reasons_page(request: Request, op: str = "", days: str = "", bf: str =
     codes = O.REASONS_FAIL if show == "fail" else O.REASONS_BUY if show == "buy" else {}
     reason = reason if reason in codes else ""
     table = [r for r in kinds[show] if not reason or (r["e"]["reason_code"] or "other") == reason]
+    # Пункт из блока «Что было не так в отказах» (tag) — только среди отказов и если не выбрана причина
+    patterns = SB.fail_patterns(rows)
+    point = next((x for x in (patterns["errors"] + patterns["missing"] if patterns else [])
+                  if x["code"] == tag and show == "fail" and not reason), None)
+    if point:
+        table = [r for r in table if r["id"] in point["ids"]]
     return _render("reasons.html", {
         "request": request, "current_user": user, "tab": "reasons", "page_url": PAGE, "rows": rows, "pending": pending, "no_text": no_text,
         "summary": O.reasons_summary(rows), "ops": ops, "op_id": op_id, "days": n_days or "",
@@ -105,8 +111,7 @@ async def reasons_page(request: Request, op: str = "", days: str = "", bf: str =
                     "nothing": errors.OUTCOME_BACKFILL_NOTHING}.get(bf, "") if sees_all else "",
         "oc_note": errors.OUTCOME_REDO_BUSY if oc == "busy" else "",
         "bf_progress": prog,
-        # «Тег → исход» (п.9): доли исходов там, где ошибка/сильная сторона есть, против фона
-        "tag_stats": SB.tag_outcome_stats(rows),
+        "patterns": patterns, "point": point, "FAIL_MIN_BUYS": SB.FAIL_MIN_BUYS,
         "show": show, "reason": reason, "reason_label": codes.get(reason, ""), "table": table,
         "kind_n": {k: len(v) for k, v in kinds.items()},
         # Адрес страницы с теми же оператором и периодом — для вкладок и причин
