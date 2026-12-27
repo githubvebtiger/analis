@@ -48,17 +48,22 @@ def content_disposition(filename_ascii: str) -> str:
 
 STATS_HEADERS: List[str] = ["Клиент", "Оператор", "Этап", "Файл", "Дата загрузки", "Медиана ответа, сек",
                             "Мин, сек", "Макс, сек", "Ответов оператора", "Символов оператора",
-                            "Символов клиента", "Коэффициент оп/кл"]
+                            "Символов клиента", "Коэффициент оп/кл", "Ответов позже 2 часов", "Время ответа — пометка"]
 
 
 def stats_rows(per_analysis: list) -> list:
     from app.services.attention import STAGE_RU
     out = []
     for a in per_analysis:
+        rp = a.get("reply") or {}
+        mark = "все ответы позже 2 часов" if rp.get("all_late") else "мало данных" if rp.get("few") else ""
+        if rp.get("late_approx"):
+            mark = "; ".join(x for x in (mark, "поздних — приблизительно") if x)
         out.append([a.get("client_name") or "", a.get("operator_name") or "", STAGE_RU.get(a.get("stage"), ""),
                     a.get("filename") or "", _date(a.get("created_at")), a.get("median"), a.get("min"), a.get("max"),
                     a.get("n"), a.get("chars_op"), a.get("chars_cl"),
-                    round(a["ratio"], 2) if isinstance(a.get("ratio"), (int, float)) else None])
+                    round(a["ratio"], 2) if isinstance(a.get("ratio"), (int, float)) else None,
+                    rp.get("late_n") if rp.get("late_total") else None, mark])
     return out
 
 

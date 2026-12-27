@@ -153,7 +153,7 @@ def test_pair_rows_mark_the_better_value(pair):
     assert (rows["Оценка ИИ"]["a"], rows["Оценка ИИ"]["b"], rows["Оценка ИИ"]["better"]) == ("8.0 / 10", "6.0 / 10", "a")
     assert rows["Продажа"]["better"] == "a" and rows["Эмоциональность"]["better"] == ""
     assert (rows["Ф3 · возражения"]["a"], rows["Ф3 · возражения"]["b"], rows["Ф3 · возражения"]["better"]) == ("пройдена", "провал", "a")
-    assert rows["Медиана времени ответа"]["a"] == "2 мин" and rows["Сообщений"]["better"] == ""
+    assert rows["Медиана времени ответа"]["a"] == "2 мин · мало данных" and rows["Медиана времени ответа"]["better"] == "" and rows["Сообщений"]["better"] == ""
     assert rows["Дней в переписке"]["a"] == "2" and rows["Дней в переписке"]["b"] == "1"
     assert C.src_key(a, b) == C.src_key(b, a) and C.src_key(a, b) != C.src_key({**a, "interim": True}, b)
     # Разница не видна в показанных числах — отметки нет; «не дошли» с провалом не сравниваем

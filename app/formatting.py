@@ -37,6 +37,14 @@ def _is_admin(user: dict) -> bool:
     return bool(user) and user.get("role") == "admin"
 
 
+def fmt_dur(sec) -> str:
+    """Время ответа словами — ровно как макрос dur в templates/_macros.html: «6 мин», «1 ч 5 мин»."""
+    if isinstance(sec, bool) or not isinstance(sec, (int, float)):
+        return "—"
+    m = int(round(sec / 60))
+    return f"{m // 60} ч {m % 60} мин" if m >= 60 else f"{m} мин"
+
+
 def fmt_dt(s) -> str:
     """Единый формат даты-времени в интерфейсе: ISO → «30.10.2026 14:48» (только дата → «30.10.2026»).
     Пусто → «—»; нераспознанное отдаём как есть."""

@@ -9,12 +9,12 @@
         <div class="kpi">
             <div class="kpi-num">{{ fmt.num(overall.reports) }}</div>
             <div class="kpi-label">{{ fmt.plural(overall.reports or 0, 'переписка загружена', 'переписки загружено', 'переписок загружено') | capitalize }}</div>
-            {% if overall.total_n %}<div class="kpi-sub" title="Сколько раз оператор ответил на сообщения клиента — по ним считается время ответа">{{ 'в ней' if overall.reports == 1 else 'в них' }} {{ fmt.num(overall.total_n) }} {{ fmt.plural(overall.total_n, 'ответ', 'ответа', 'ответов') }} оператора</div>{% endif %}
+            {% if overall.reply.total %}<div class="kpi-sub" title="Сколько раз оператор ответил на сообщения клиента, включая ответы позже 2 часов">{{ 'в ней' if overall.reports == 1 else 'в них' }} {{ fmt.num(overall.reply.total) }} {{ fmt.plural(overall.reply.total, 'ответ', 'ответа', 'ответов') }} оператора</div>{% endif %}
         </div>
         <div class="kpi">
-            <div class="kpi-num">{{ fmt.dur(overall.overall_median_seconds) }}</div>
+            <div class="kpi-num">{{ fmt.reply_val(overall.reply) }}</div>
             <div class="kpi-label">Медиана ответа оператора</div>
-            {% if overall.overall_median_seconds is not none %}<div class="kpi-sub" title="В каждой переписке берётся медиана времени ответа, затем медиана по всем перепискам">в половине переписок оператор отвечает быстрее</div>{% endif %}
+            {% if overall.reply.median is not none %}<div class="kpi-sub" title="Медиана по всем ответам сразу, в пределах 2 часов">половина ответов — быстрее</div>{{ fmt.reply_note(overall.reply) }}{% endif %}
         </div>
         <div class="kpi">
             {% set r = overall.overall_ratio %}

@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import statistics
 from datetime import datetime
 from urllib.parse import urlencode
 
@@ -21,11 +20,13 @@ from app.services import analyses_filter as afilter, attention as attn, export_c
 from app.services.ai_feedback import strip_hidden_chat
 from app.services.chat_search import search_chats
 from app.services.llm_analysis import _normalize_recs, _strip_leaks
+from app.services.reply_stats import load_replies
 from app.services.report_view import _fb_hidden_chat
 from app.web import (
     _analyses_visible, _csv_response, _is_admin, _qint, _render, _render_md, _uploader_filter,
     get_current_user, require_login,
 )
+from src.reply_pool import pool
 
 logger = logging.getLogger("analis")
 
@@ -41,6 +42,7 @@ def _stats_rows(current_user: dict, op: str) -> tuple:
     ops = _search_ops(all_rows)
     op_id = _qint(op) if any(o["id"] == _qint(op) for o in ops) else None
     rows = [a for a in all_rows if a.get("operator_id") == op_id] if op_id else all_rows
+    replies = load_replies(op_id, _uploader_filter(current_user))
     per_analysis = []
     for a in rows:
         try:
@@ -56,6 +58,7 @@ def _stats_rows(current_user: dict, op: str) -> tuple:
             "stage": a.get("stage") or 2,
             "created_at": a.get("created_at"),
             "median": m.get("median"),
+            "reply": pool([replies.get(a.get("id"))]),
             "min": m.get("min"),
             "max": m.get("max"),
             "n": m.get("n"),
@@ -63,7 +66,7 @@ def _stats_rows(current_user: dict, op: str) -> tuple:
             "chars_cl": m.get("chars_cl"),
             "ratio": (m["chars_op"] / m["chars_cl"]) if m.get("chars_cl") else None,
         })
-    return per_analysis, ops, op_id
+    return per_analysis, ops, op_id, pool(replies.values())
 
 
 @router.get("/statistics", response_class=HTMLResponse)
@@ -74,11 +77,12 @@ async def statistics_page(request: Request, op: str = ""):
     if current_user.get("role") == "operator":
         return RedirectResponse(url="/my", status_code=302)
     uf = _uploader_filter(current_user)
-    per_analysis, ops, op_id = _stats_rows(current_user, op)
+    per_analysis, ops, op_id, reply = await run_in_threadpool(_stats_rows, current_user, op)
     if op_id:
         overall = get_operator_overall_stats(op_id, uploaded_by=uf)
     else:
         overall = get_overall_stats_all(uploaded_by=uf)
+    overall["reply"] = reply
     total_rows = len(per_analysis)
     per_analysis = per_analysis[:STATS_ROWS_MAX]
     return _render("statistics.html", {
@@ -97,7 +101,7 @@ async def statistics_csv(request: Request, op: str = ""):
         return RedirectResponse(url="/login", status_code=302)
     if current_user.get("role") == "operator":
         return RedirectResponse(url="/my", status_code=302)
-    per_analysis, _, op_id = await run_in_threadpool(_stats_rows, current_user, op)
+    per_analysis, _, op_id, _ = await run_in_threadpool(_stats_rows, current_user, op)
     name = f"statistics_op{op_id}_{datetime.now():%Y-%m-%d}.csv" if op_id else f"statistics_{datetime.now():%Y-%m-%d}.csv"
     return _csv_response(export_csv.STATS_HEADERS, export_csv.stats_rows(per_analysis), name)
 
@@ -126,6 +130,7 @@ async def list_analyses(request: Request):
         g["op_uploads_n"] = per_op[g["operator_id"]]
     months = afilter.month_sections(afilter.filter_rows(uploads, flt), flt["sort"])
     overall = get_overall_stats_all(uploaded_by=uf)
+    overall["reply"] = pool((await run_in_threadpool(load_replies, None, uf)).values())
     # Куда вернуться после переименования: тот же список с теми же фильтрами
     back = {k: v for k, v in (("op", flt["op"]), ("stage", flt["stage"]), ("from", flt["date_from"]),
                               ("to", flt["date_to"]), ("sort", flt["sort"] if flt["sort"] != "date" else "")) if v}
@@ -140,26 +145,22 @@ async def my_cabinet(request: Request, current_user: dict = Depends(require_logi
     if _is_admin(current_user):
         return RedirectResponse(url="/analyses", status_code=302)
     my_analyses = get_analyses_for_uploader(current_user["id"], 300)
-    medians, opc, clc, tn = [], 0, 0, 0
+    replies = await run_in_threadpool(load_replies, None, current_user["id"])
+    opc, clc, tn = 0, 0, 0
     profs: dict = {}
     for a in my_analyses:
         m = json.loads(a.get("metrics_json") or "{}")
-        if m.get("median") is not None:
-            medians.append(m["median"])
         opc += m.get("chars_op") or 0
         clc += m.get("chars_cl") or 0
         tn += m.get("n") or 0
         nm = a.get("client_name") or "—"
-        p = profs.setdefault(nm, {"total_chats": 0, "n_responses_total": 0, "_meds": []})
+        p = profs.setdefault(nm, {"total_chats": 0, "_chats": []})
         p["total_chats"] += 1
-        p["n_responses_total"] += m.get("n") or 0
-        if m.get("median") is not None:
-            p["_meds"].append(m["median"])
+        p["_chats"].append(replies.get(a["id"]))
     for p in profs.values():
-        p["median_response_seconds"] = statistics.median(p["_meds"]) if p["_meds"] else None
-        p.pop("_meds", None)
+        p["reply"] = pool(p.pop("_chats"))
     overall = {
-        "overall_median_seconds": statistics.median(medians) if medians else None,
+        "reply": pool(replies.get(a["id"]) for a in my_analyses),
         "overall_ratio": (opc / clc) if clc else None,
         "total_op_chars": opc, "total_cl_chars": clc, "total_n": tn, "reports": len(my_analyses),
     }

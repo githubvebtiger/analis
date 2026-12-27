@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import statistics
 from typing import Optional
 from urllib.parse import quote
 
@@ -26,6 +25,7 @@ from app.services.export_md import build_export_markdown
 from app.terms import human_terms
 from app.services.export_pdf import build_digest_html, html_to_pdf
 from app.services.llm_analysis import qual_md_from_llm
+from app.services.reply_stats import load_replies
 from app.services.report_view import (
     _ai_busy, _ai_missing, _attach_ai, ai_progress, _fb_export_llm, _fb_group_md, _fb_hidden_chat, _group_ctx,
     _group_meta, _group_ver, _history_view, _panel_vers, _prev_upload, _qa_view, _report_ai_cost, _report_feedback,
@@ -35,6 +35,7 @@ from app.web import (
     _analyses_visible, _budget_note, _can_access_analysis, _error_page, _is_admin, _render, _render_md,
     _scope_for, _sees_all_reports, _uploader_filter, get_current_user, require_admin, templates,
 )
+from src.reply_pool import pool
 
 logger = logging.getLogger("analis")
 
@@ -140,8 +141,6 @@ async def view_analysis(request: Request, analysis_id: str):
 
     attach_daily(results, op_rows)
 
-    medians = [r["metrics"].get("median_response_seconds") for r in results
-               if r.get("metrics") and r["metrics"].get("median_response_seconds") is not None]
     op_chars = sum((r.get("metrics") or {}).get("chars_operator") or 0 for r in results)
     cl_chars = sum((r.get("metrics") or {}).get("chars_client") or 0 for r in results)
     ns = [(r.get("metrics") or {}).get("n_response") or 0 for r in results]
@@ -150,23 +149,19 @@ async def view_analysis(request: Request, analysis_id: str):
             if (r.get("metrics") or {}).get("min_response_seconds") is not None]
     maxs = [(r.get("metrics") or {}).get("max_response_seconds") for r in results
             if (r.get("metrics") or {}).get("max_response_seconds") is not None]
-    late = [r["late"] for r in results if r.get("late")]
     missed = [r for r in results if r.get("msg_missed")]
     unique_clients = len({((r.get("chat") or {}).get("client_name") or "").strip()
                           for r in results if (r.get("chat") or {}).get("client_name")})
     analysis = {
         "results": results,
-        # Медиана по-переписочных медиан — как в админке и статистике (не среднее: его тянут долгие паузы)
-        "avg_median_response": statistics.median(medians) if medians else None,
+        # По всем ответам загрузки сразу — как в админке и статистике (не медиана медиан)
+        "reply": pool(r["replies"] for r in results),
         "avg_min_response": (sum(mins) / len(mins)) if mins else None,
         "avg_max_response": (sum(maxs) / len(maxs)) if maxs else None,
         "total_op_chars": op_chars,
         "total_cl_chars": cl_chars,
         "avg_ratio": (op_chars / cl_chars) if cl_chars else None,
         "total_n": total_n,
-        "late_n": sum(x["n"] for x in late),
-        "late_total": sum(x["total"] for x in late),
-        "late_approx": any(x["approx"] for x in late),
         "missed": missed,
         "missed_n": sum(r["msg_missed"] for r in missed),
         "declared_messages": declared_total,
@@ -257,6 +252,7 @@ async def export_analysis(analysis_id: str, request: Request):
         _fb_export_llm(_fb_hidden_chat(rows)),
         group_md=_fb_group_md(None, op_id, cur_stage, _scope_for(current_user, db_analysis),
                               (gs.get("content_md") or "") if gs else ""),
+        replies=await run_in_threadpool(load_replies, op_id, None),
     ))
     filename = f"analis-{aid}.md"
     return Response(

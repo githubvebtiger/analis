@@ -22,10 +22,11 @@ from app.services import llm_usage
 from app.services.ai_jobs import _UNSET, _chat_script, _llm_from_row, _summary_ready, _summary_usable
 from app.groups import batch_key, scope_uploader
 from src.daily_rounds import daily_rounds
-from src.late_replies import late_replies
 from src.reminders import reminders as reminders_of
+from src.reply_pool import pool
 from app.services.point_refs import group_refs
 from app.services.qa_answer import render_answer
+from app.services.reply_stats import ref_day, safe_chat_replies
 from app.services.group_view import funnel as group_funnel, parse_group_md, summary_staleness
 from app.services.llm_analysis import _normalize_recs, _strip_leaks
 from app.formatting import _is_admin, _model_name, _render_md, fmt_dt
@@ -200,27 +201,31 @@ def _history_view(op_id, stage: int, scope: str, current: dict) -> list:
     return out
 
 
+def _attach_replies(r: dict, transcript=None, ref=None) -> None:
+    m = r.get("metrics") or {}
+    r["replies"] = safe_chat_replies(transcript, ref, m.get("n_response"), m.get("median_response_seconds"), r.get("analysis_id"))
+    r["reply"] = pool([r["replies"]])
+    r["late"] = r["replies"]["late"]
+
+
 def attach_daily(results: list, rows: list) -> None:
     """Каждой переписке отчёта — r["daily"]: круги оператора по дням (src/daily_rounds) или None.
     Считаем по сохранённому тексту; год для дат — по дню загрузки (или обновления текста).
     daily["lost"] — сколько сообщений файла в тексте нет (в старых текстах нет голосовых, фото,
     стикеров): по ним день может выглядеть днём без ответа. Сбой счёта отчёт не роняет.
-    r["late"] — ответы позже 2 часов (src/late_replies): в медиану они не входят; иначе None.
+    r["replies"] — ответы переписки для сводки по загрузке (src/reply_pool), r["reply"] — они же для показа;
+    r["late"] — ответы позже 2 часов: в медиану они не входят; иначе None.
     r["reminders"] — напоминания о себе (src/reminders), только этап 2; иначе None."""
     for r in results:
         r["daily"] = None
         r["reminders"] = None
-        r["late"] = None
+        _attach_replies(r)
     try:
         refs = {}
         stages = {}
         for a in rows:
             stages[a.get("id")] = a.get("stage") or 2
-            stamp = max(str(a.get("created_at") or ""), str(a.get("text_updated_at") or ""))[:10]
-            try:
-                refs[a.get("id")] = datetime.strptime(stamp, "%Y-%m-%d").date()
-            except ValueError:
-                pass
+            refs[a.get("id")] = ref_day(a.get("created_at"), a.get("text_updated_at"))
         # В старых строках анализа бывало несколько переписок на один текст — там по дням не считаем
         per_row = Counter(r.get("analysis_id") for r in results)
         texts = get_transcripts([aid for aid, n in per_row.items() if aid and n == 1])
@@ -238,10 +243,7 @@ def attach_daily(results: list, rows: list) -> None:
             r["daily"] = d
         except Exception:
             logger.exception("daily rounds failed for analysis %s", aid)
-        try:
-            r["late"] = late_replies(texts[aid], refs.get(aid), (r.get("metrics") or {}).get("n_response"))
-        except Exception:
-            logger.exception("late replies failed for analysis %s", aid)
+        _attach_replies(r, texts[aid], refs.get(aid))
         if stages.get(aid, 2) in (2, "2"):
             try:
                 r["reminders"] = reminders_of(texts[aid], refs.get(aid))

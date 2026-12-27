@@ -4,19 +4,15 @@ from __future__ import annotations
 import json
 from typing import Callable, Optional
 
+from app.formatting import fmt_dur
+from src.reply_pool import pool
+
 
 def _fmt_sec(sec) -> str:
-    if sec is None:
-        return "н/д"
     try:
-        sec = float(sec)
+        return "н/д" if sec is None else fmt_dur(float(sec))
     except (TypeError, ValueError):
         return "н/д"
-    if sec < 60:
-        return f"{sec:.0f} сек"
-    if sec < 3600:
-        return f"{int(sec // 60)} мин"
-    return f"{sec / 3600:.1f} ч"
 
 
 def _metrics(raw) -> dict:
@@ -66,12 +62,15 @@ def _metrics(raw) -> dict:
     }
 
 
-def format_metrics_md(metrics_json) -> str:
-    m = _metrics(metrics_json)
+def format_metrics_md(metrics_json, reply: Optional[dict] = None) -> str:
+    """reply — сводка времени ответа переписки (src/reply_pool.pool): пометки «мало данных» и «позже 2 часов»."""
+    m, rp = _metrics(metrics_json), reply or {}
+    med = "все ответы позже 2 часов" if rp.get("all_late") else _fmt_sec(m["median"]) + (" (мало данных)" if rp.get("few") else "")
     lines = [
-        f"- Медиана ответа: {_fmt_sec(m['median'])}",
+        f"- Медиана ответа: {med}",
         f"- Мин / макс: {_fmt_sec(m['min'])} / {_fmt_sec(m['max'])}",
         f"- Ответов: {m['n'] if m['n'] is not None else 'н/д'}",
+        *([f"- Позже 2 часов: {'≈' if rp['late_approx'] else ''}{rp['late_n']} из {rp['late_total']}"] if rp.get("late_total") else []),
         f"- Символы оп/кл: {m['chars_op']} / {m['chars_cl']}",
         f"- Коэффициент оп/кл: {m['ratio']}",
     ]
@@ -84,6 +83,7 @@ def build_export_markdown(
     get_llm: Callable[[int], Optional[dict]],
     group_md: str = "",
     qual_md_from_llm=None,
+    replies: Optional[dict] = None,
 ) -> str:
     """Собрать .md отчёт: метрики с экрана + разбор из data, не из старого md."""
     from .llm_analysis import qual_md_from_llm as _qual_default
@@ -92,7 +92,7 @@ def build_export_markdown(
     for a in rows:
         name = a.get("client_name") or "Собеседник"
         parts.append(f"## {name}")
-        parts.append(format_metrics_md(a.get("metrics_json") or "{}"))
+        parts.append(format_metrics_md(a.get("metrics_json") or "{}", pool([(replies or {}).get(a.get("id"))])))
         llm = get_llm(a.get("id")) if a.get("id") else None
         md = to_md(llm, name) if llm else ""
         if md:

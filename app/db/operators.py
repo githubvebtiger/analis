@@ -47,16 +47,14 @@ def ensure_operator(name: str) -> int:
 def get_operator_overall_stats(operator_id: int, uploaded_by: int = None) -> Dict:
     """Сводная статистика оператора по всем его перепискам (для кабинета).
 
-    Медиана — по методичке медиана по-переписочных медиан (в секундах).
+    Времени ответа здесь нет: его считает services/reply_stats по всем ответам сразу.
     Коэффициент — по суммарным символам (символы оператора / символы клиента).
     uploaded_by задан → учитываются только загрузки этого пользователя.
     """
-    import statistics as _st
     with _db() as conn:
         cur = conn.cursor()
         _sql = """
         SELECT
-            CAST(json_extract(metrics_json, '$.median') AS REAL) AS median,
             CAST(json_extract(metrics_json, '$.n')      AS INTEGER) AS n,
             CAST(json_extract(metrics_json, '$.chars_op') AS INTEGER) AS chars_op,
             CAST(json_extract(metrics_json, '$.chars_cl') AS INTEGER) AS chars_cl,
@@ -70,7 +68,6 @@ def get_operator_overall_stats(operator_id: int, uploaded_by: int = None) -> Dic
         cur.execute(_sql, _params)
         rows = cur.fetchall()
 
-    medians = [r["median"] for r in rows if r["median"] is not None]
     op_chars = sum((r["chars_op"] or 0) for r in rows)
     cl_chars = sum((r["chars_cl"] or 0) for r in rows)
     total_n = sum((r["n"] or 0) for r in rows)
@@ -84,7 +81,6 @@ def get_operator_overall_stats(operator_id: int, uploaded_by: int = None) -> Dic
         except Exception:
             pass
     return {
-        "overall_median_seconds": _st.median(medians) if medians else None,
         "overall_ratio": (op_chars / cl_chars) if cl_chars > 0 else None,
         "total_op_chars": op_chars,
         "total_cl_chars": cl_chars,
@@ -98,13 +94,11 @@ def get_operator_overall_stats(operator_id: int, uploaded_by: int = None) -> Dic
 
 def get_overall_stats_all(uploaded_by: int = None) -> Dict:
     """Сводная статистика по анализам. uploaded_by задан → только загрузки
-    этого пользователя (для изоляции отчётов между админами)."""
-    import statistics as _st
+    этого пользователя (для изоляции отчётов между админами). Время ответа — services/reply_stats."""
     with _db() as conn:
         cur = conn.cursor()
         _sql = """
         SELECT
-            CAST(json_extract(metrics_json, '$.median') AS REAL) AS median,
             CAST(json_extract(metrics_json, '$.n')      AS INTEGER) AS n,
             CAST(json_extract(metrics_json, '$.chars_op') AS INTEGER) AS chars_op,
             CAST(json_extract(metrics_json, '$.chars_cl') AS INTEGER) AS chars_cl
@@ -116,11 +110,9 @@ def get_overall_stats_all(uploaded_by: int = None) -> Dict:
             _params.append(uploaded_by)
         cur.execute(_sql, _params)
         rows = cur.fetchall()
-    medians = [r["median"] for r in rows if r["median"] is not None]
     op_chars = sum((r["chars_op"] or 0) for r in rows)
     cl_chars = sum((r["chars_cl"] or 0) for r in rows)
     return {
-        "overall_median_seconds": _st.median(medians) if medians else None,
         "overall_ratio": (op_chars / cl_chars) if cl_chars > 0 else None,
         "total_op_chars": op_chars,
         "total_cl_chars": cl_chars,

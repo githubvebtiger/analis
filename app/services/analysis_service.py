@@ -153,8 +153,6 @@ def process_uploaded_pdfs(files: List[UploadFile], client_names: List[str] | Non
     declared = sum(getattr(c, 'declared_messages', 0) or 0 for c in chats)
     parsed = sum(len(c.messages) for c in chats)
 
-    all_medians = [m.median_response_seconds for m in all_metrics if m.median_response_seconds is not None]
-    avg_median = statistics.median(all_medians) if all_medians else None   # медиана медиан, как в админке
     total_op_chars = sum(m.chars_operator for m in all_metrics)
     total_cl_chars = sum(m.chars_client for m in all_metrics)
     avg_ratio = (total_op_chars / total_cl_chars) if total_cl_chars > 0 else None
@@ -172,7 +170,7 @@ def process_uploaded_pdfs(files: List[UploadFile], client_names: List[str] | Non
         },
         "declared_messages": declared,
         "parsed_messages": parsed,
-        "avg_median_response": avg_median,
+        "avg_median_response": statistics.median(all_resp) if all_resp else None,   # по всем ответам, как в отчёте
         "total_op_chars": total_op_chars,
         "total_cl_chars": total_cl_chars,
         "avg_ratio": avg_ratio,

@@ -7,7 +7,6 @@ import json
 import logging
 import math
 import re
-from statistics import median
 from typing import Dict, List, Optional
 
 from app import errors
@@ -17,6 +16,8 @@ from app.services import seller_progress as P
 from app.services import seller_taxonomy as T
 from app.services.analyses_filter import upload_key
 from app.services.llm_analysis import scale_era
+from app.services.reply_stats import ref_day, safe_chat_replies
+from src.reply_pool import pool
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,6 @@ def upload_stats(chats: List[dict]) -> dict:
     n = len(chats)
     oc = [ch["outcome"] for ch in chats]
     metrics = [ch["metrics"] or {} for ch in chats]
-    resp = [m["median_response_seconds"] for m in metrics if isinstance(m.get("median_response_seconds"), (int, float))]
     return {
         "n": n, "interim": sum(1 for ch in chats if ch["interim"]), "items": items,
         "scale": scales.pop() if len(scales) == 1 else ("mixed" if scales else "none"),
@@ -115,7 +115,7 @@ def upload_stats(chats: List[dict]) -> dict:
         "reach_f4_pct": round(sum(1 for r in reached if r >= 4) * 100 / n) if n else None,
         "outcomes": {k: sum(1 for e in oc if e.get("state") == "ok" and e.get("outcome") == k) for k in O.OUTCOMES},
         "reminders_pct": items["e_reminders"]["pct"],
-        "median_response": median(resp) if resp else None,
+        "reply": pool(ch.get("replies") for ch in chats),       # время ответа — по всем ответам сразу
         "ratio": _avg(m.get("ratio_operator_over_client") for m in metrics),
         # доля 0..1, шаблон показывает её в процентах — округлять до 1 знака нельзя (0.149 → 0.1)
         "script": _avg(((ch["script"] or {}).get("copied") for ch in chats if ch.get("script")), nd=3),
@@ -173,7 +173,6 @@ def note_src(ups: List[dict], j: int) -> str:
 
 def _load(operator_id: Optional[int]) -> List[dict]:
     """Переписки продажника(ов) с итогом по пунктам и всем нужным для страницы."""
-    from datetime import date
     from app.db import get_seller_overrides, get_seller_rows, get_seller_tags, get_transcripts, list_scripts
     from src.reminders import reminders as reminders_of
     from src.script_match import script_usage
@@ -184,11 +183,7 @@ def _load(operator_id: Optional[int]) -> List[dict]:
     out = []
     for r in rows:
         text = texts.get(r["id"])
-        stamp = max(str(r.get("created_at") or ""), str(r.get("text_updated_at") or ""))[:10]
-        try:
-            ref = date.fromisoformat(stamp)
-        except ValueError:
-            ref = None
+        ref = ref_day(r.get("created_at"), r.get("text_updated_at"))
         fa = _j(r.get("full_analysis_json")) or {}
         res = fa.get("results") if isinstance(fa, dict) else None
         # Один текст — одна переписка (как report_view.attach_daily): общий текст на несколько переписок
@@ -211,6 +206,8 @@ def _load(operator_id: Optional[int]) -> List[dict]:
             "id": r["id"], "row": r, "batch_id": upload_key(r), "operator_id": r["operator_id"],
             "operator_name": r.get("operator_name") or "Без имени", "client_name": r.get("client_name") or "Без имени",
             "created_at": r.get("created_at"), "interim": bool(r.get("interim")), "data": ai_data(r), "metrics": metrics,
+            "replies": safe_chat_replies(text if one else None, ref, metrics.get("n_response"),
+                                         metrics.get("median_response_seconds"), r["id"]),
             "outcome": O.effective(r), "script": script,
             "items": chat_items(r, tag, ovs.get(r["id"]), rem), "tag": tag, "tag_state": tag_state(r, tag),
         })

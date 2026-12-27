@@ -108,6 +108,27 @@ def get_transcripts(analysis_ids: List[int]) -> Dict[int, str]:
     return {r[0]: r[1] for r in rows if r[1] and r[1].strip()}
 
 
+def get_reply_rows(operator_id: int = None, uploaded_by: int = None) -> List[Dict]:
+    """Для времени ответа (services/reply_stats): число ответов и медиана каждой переписки вместе с её текстом.
+    uploaded_by задан → только загрузки этого пользователя."""
+    where, params = [], []
+    if operator_id is not None:
+        where.append("a.operator_id = ?")
+        params.append(int(operator_id))
+    if uploaded_by is not None:
+        where.append("a.uploaded_by = ?")
+        params.append(int(uploaded_by))
+    metric = "CASE WHEN json_valid(a.metrics_json) THEN json_extract(a.metrics_json, '$.{}') END AS {}"
+    with _db() as conn:
+        rows = conn.execute(
+            f"SELECT a.id, a.operator_id, a.created_at, a.text_updated_at, {metric.format('n', 'n')}, "
+            f"{metric.format('median', 'median')}, CASE WHEN json_valid(c.raw_data) "
+            "AND json_type(c.raw_data, '$.transcript') = 'text' THEN json_extract(c.raw_data, '$.transcript') END AS transcript "
+            "FROM analyses a LEFT JOIN chats c ON a.chat_id = c.id"
+            + (" WHERE " + " AND ".join(where) if where else ""), params).fetchall()
+    return [dict(r) for r in rows]
+
+
 def chat_exists_for_operator(operator_id: int, file_hash: str) -> bool:
     """Check if operator already has an *active* report (chat + analysis) with this hash.
     This prevents duplicates. If only a chat without analysis remains (e.g. after incomplete delete),

@@ -37,7 +37,7 @@
 
     <!-- Общая статистика по всем перепискам -->
     {% if overall and overall.reports %}
-    {% set stats_note = 'Медиана ответа: в каждой переписке берётся медиана времени ответа, затем медиана по всем перепискам. Соотношение — по сумме знаков всех переписок.' %}
+    {% set stats_note = 'Медиана ответа — по всем ответам сразу, в пределах 2 часов. Соотношение — по сумме знаков всех переписок.' %}
     {% include "_overall_stats.html" %}
     {% endif %}
 
@@ -97,8 +97,8 @@
                 <div class="font-semibold text-lg mb-3">{{ name }}</div>
                 <div class="grid grid-cols-2 gap-y-1.5 text-sm">
                     <div class="text-slate-600">Переписок</div><div class="font-medium text-right">{{ prof.total_chats }}</div>
-                    <div class="text-slate-600">Ответов всего</div><div class="font-medium text-right">{{ prof.n_responses_total or '—' }}</div>
-                    <div class="text-slate-600">Медиана ответа</div><div class="font-semibold text-right">{{ fmt.dur(prof.median_response_seconds) }}</div>
+                    <div class="text-slate-600">Ответов всего</div><div class="font-medium text-right">{{ prof.reply.total or '—' }}</div>
+                    <div class="text-slate-600">Медиана ответа</div><div class="font-semibold text-right">{{ fmt.reply_val(prof.reply) }}{{ fmt.reply_note(prof.reply) }}</div>
                 </div>
             </div>
             {% endfor %}

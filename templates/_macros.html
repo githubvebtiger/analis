@@ -9,6 +9,21 @@
 {%- endif -%}
 {%- endmacro -%}
 
+{# Время ответа: r — сводка src/reply_pool.pool. Значение: медиана, «все ответы позже 2 часов» или прочерк #}
+{%- macro reply_val(r, short=false) -%}
+{%- if r and r.all_late -%}<span class="rt-late" title="Оператор отвечал ({{ r.late_n }}), но каждый раз позже 2 часов — медиану считать не по чему">{{ 'все позже 2 ч' if short else 'все ответы позже 2 часов' }}</span>
+{%- else -%}{{ dur(r.median if r else none) }}{%- endif -%}
+{%- endmacro -%}
+
+{# Строка под медианой: «мало данных» и доля ответов позже 2 часов (late=false — только «мало данных») #}
+{%- macro reply_note(r, late=true) -%}
+{%- if r and not r.all_late and (r.few or (late and r.late_n)) -%}
+<span class="rt-note" title="Медиана — по {{ r.n }} {{ plural(r.n, 'ответу', 'ответам', 'ответам') }} в пределах 2 часов{% if r.few %}: этого мало, случайный ответ меняет её сильно{% endif %}.{% if r.late_n %} Позже 2 часов — {{ '≈' if r.late_approx }}{{ r.late_n }} из {{ r.late_total }}: туда попадают и ночи, и перерывы на несколько дней.{% endif %}">
+{%- if r.few %}<span>мало данных</span>{% endif %} {% if late and r.late_n %}<span>позже 2 ч — {{ '≈' if r.late_approx }}{{ r.late_pct }}%</span>{% endif -%}
+</span>
+{%- endif -%}
+{%- endmacro -%}
+
 {# Целое с разделителем тысяч (неразрывный пробел): 48213 -> «48 213»; none -> «—» #}
 {%- macro num(n) -%}
 {%- if n is none -%}—

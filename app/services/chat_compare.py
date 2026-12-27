@@ -24,6 +24,7 @@ from app.db import (
     fail_comparison, get_analysis_by_id, get_batch_titles, get_chat_transcript, get_llm_qualitative,
     get_operator_by_id, get_upload_rows, list_comparisons, llm_has_result, save_comparison,
 )
+from app.formatting import fmt_dur
 from app.services.llm_analysis import (
     LLMCallError, LLMConfigError, _call_claude_structured, _model, _strip_leaks, answered_model, has_messages, qual_md_from_llm,
     scale_era,
@@ -31,7 +32,9 @@ from app.services.llm_analysis import (
 from app.services.llm_usage import llm_purpose
 from app.services.llm_usage import llm_context
 from app.services.qual_prompts import PHASE_GOALS, _COMMON_RULES, _COMMON_RULES_SELLER, stage1_rules
+from app.services.reply_stats import ref_day, safe_chat_replies
 from src.daily_rounds import daily_rounds
+from src.reply_pool import pool
 from src.stage_slice import annotate_stage1
 
 logger = logging.getLogger("analis.compare")
@@ -148,6 +151,7 @@ def load_side(analysis_id: int) -> Optional[dict]:
     except Exception:
         logger.exception("daily rounds failed for analysis %s", a["id"])
         daily = None
+    metrics = (res[0].get("metrics") or {}) if len(res) == 1 and isinstance(res[0], dict) else {}
     return {
         "id": a["id"], "stage": int(a.get("stage") or 2), "uploaded_by": a.get("uploaded_by"),
         "client": a.get("client_name") or "Собеседник", "operator": (op or {}).get("name") or "—",
@@ -157,7 +161,9 @@ def load_side(analysis_id: int) -> Optional[dict]:
         "transcript": transcript,
         "md": qual_md_from_llm(llm, a.get("client_name") or "Собеседник") if data or llm_has_result(llm) else "",
         "data": data if isinstance(data, dict) else None,
-        "metrics": (res[0].get("metrics") or {}) if len(res) == 1 and isinstance(res[0], dict) else {},
+        "metrics": metrics,
+        "reply": pool([safe_chat_replies(transcript if metrics else None, ref_day(a.get("created_at"), a.get("text_updated_at")),
+                                         metrics.get("n_response"), metrics.get("median_response_seconds"), a["id"])]),
         "daily": daily, "row": a,
     }
 
@@ -296,15 +302,13 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _dur(sec) -> str:
-    if not _num(sec):
-        return "—"
-    sec = int(sec)
-    if sec < 60:
-        return f"{sec} с"
-    if sec < 3600:
-        return f"{sec // 60} мин"
-    return f"{sec // 3600} ч {sec % 3600 // 60:02d} мин"
+def _reply_text(r: dict) -> Optional[str]:
+    if r.get("all_late"):
+        return "все ответы позже 2 часов"
+    if r.get("median") is None:
+        return None
+    return fmt_dur(r["median"]) + (" · мало данных" if r.get("few") else "")
+
 
 
 def pair_rows(a: dict, b: dict) -> List[dict]:
@@ -349,8 +353,12 @@ def pair_rows(a: dict, b: dict) -> List[dict]:
     g = "Цифры переписки"
     ma, mb = a.get("metrics") or {}, b.get("metrics") or {}
     add(g, "Сообщений", a.get("messages"), b.get("messages"), lambda v: str(v))
-    add(g, "Медиана времени ответа", ma.get("median_response_seconds"), mb.get("median_response_seconds"), _dur, False,
-        "Паузы дольше 2 часов не считаются")
+    ra, rb = a.get("reply") or {}, b.get("reply") or {}
+    if any(r.get("few") or r.get("all_late") for r in (ra, rb)):       # по 1–4 ответам «лучше» не говорим
+        add(g, "Медиана времени ответа", _reply_text(ra), _reply_text(rb), title="Паузы дольше 2 часов не считаются")
+    else:
+        add(g, "Медиана времени ответа", ma.get("median_response_seconds"), mb.get("median_response_seconds"), fmt_dur, False,
+            "Паузы дольше 2 часов не считаются")
     add(g, "Объём текста: оператор / собеседник",
         ma.get("ratio_operator_over_client") if ma.get("chars_client") else None,
         mb.get("ratio_operator_over_client") if mb.get("chars_client") else None, lambda v: f"{v:.2f}")

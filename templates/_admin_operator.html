@@ -13,8 +13,8 @@
 </style>
 
 {# Три метрики: с подписями (шапка загрузки, отдельная переписка) или только значения (строка внутри загрузки) #}
-{% macro metrics_cells(median, ratio, ai, avg=false, labels=true) %}
-    <div class="op-m">{% if labels %}<div class="op-m-l">Медиана ответа</div>{% endif %}<div class="op-m-v">{{ fmt.dur(median) }}</div></div>
+{% macro metrics_cells(reply, ratio, ai, avg=false, labels=true, late=avg) %}
+    <div class="op-m">{% if labels %}<div class="op-m-l"{% if avg %} title="Медиана по всем ответам сразу, в пределах 2 часов"{% endif %}>Медиана ответа</div>{% endif %}<div class="op-m-v">{{ fmt.reply_val(reply) }}</div>{{ fmt.reply_note(reply, late=late) }}</div>
     <div class="op-m">{% if labels %}<div class="op-m-l" title="Во сколько раз оператор пишет больше клиента по числу знаков{{ ' (у загрузки — сумма к сумме)' if avg }}">Пишет больше, ×</div>{% endif %}<div class="op-m-v">{{ ratio | ratio }}</div></div>
     <div class="op-m">{% if labels %}<div class="op-m-l" title="{{ 'Средняя оценка ИИ по разборам переписок загрузки' if avg else 'Оценка ИИ из разбора переписки' }}, из 10">{{ 'Средняя оценка&nbsp;ИИ' | safe if avg else 'Оценка ИИ' }}</div>{% endif %}<div>{{ fmt.ai_badge(ai) }}</div></div>
 {% endmacro %}
@@ -22,7 +22,7 @@
 {# Подстрока переписки: дата из имени файла и число ответов; имя файла — в подсказке #}
 {% macro chat_sub(p) -%}
 {%- set d = p.filename | file_date -%}
-<div class="op-sub" title="Файл: {{ p.filename }}">{% if d %}переписка от {{ d }}{% else %}{{ p.filename }}{% endif %}{% if p.n_responses %} · {{ p.n_responses }} {{ fmt.plural(p.n_responses, 'ответ', 'ответа', 'ответов') }} оператора{% endif %}</div>
+<div class="op-sub" title="Файл: {{ p.filename }}">{% if d %}переписка от {{ d }}{% else %}{{ p.filename }}{% endif %}{% if p.reply.total %} · {{ p.reply.total }} {{ fmt.plural(p.reply.total, 'ответ', 'ответа', 'ответов') }} оператора{% endif %}</div>
 {%- endmacro %}
 
 {# Одиночная переписка (загружена отдельно) — без бейджа этапа (он в заголовке секции) #}
@@ -33,7 +33,7 @@
         {{ chat_sub(p) }}
         <div class="op-sub">{% if title %}{{ title }} · {% endif %}загрузка от {{ p.created | dt }}</div>
     </div>
-    {{ metrics_cells(p.median_response, p.ratio, p.ai_score) }}
+    {{ metrics_cells(p.reply, p.ratio, p.ai_score, late=true) }}
     <a href="/analysis/{{ p.id }}" class="btn-primary op-go text-sm">Открыть <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
 </div>
 {% endmacro %}
@@ -46,7 +46,7 @@
             <div class="font-semibold text-slate-900">Загрузка от {{ g.created | dt }}{% if g.title %}<span class="font-normal text-slate-600"> · {{ g.title }}</span>{% endif %}</div>
             <div class="op-sub">{{ g.count }} {{ fmt.plural(g.count, 'переписка', 'переписки', 'переписок') }} · в шапке — по всей загрузке</div>
         </div>
-        {{ metrics_cells(g.median, g.ratio, g.ai_avg, avg=true) }}
+        {{ metrics_cells(g.reply, g.ratio, g.ai_avg, avg=true) }}
         <a href="/analysis/{{ g.link_id }}" class="btn-primary op-go text-sm">Открыть отчёт <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
     </div>
     <div class="divide-y divide-slate-100">
@@ -56,7 +56,7 @@
                 <div class="font-medium text-slate-800 truncate">{{ p.client_name }}{% if p.interim %} {{ fmt.interim_tag() }}{% endif %}</div>
                 {{ chat_sub(p) }}
             </div>
-            {{ metrics_cells(p.median_response, p.ratio, p.ai_score, labels=false) }}
+            {{ metrics_cells(p.reply, p.ratio, p.ai_score, labels=false) }}
             <span class="op-row-go text-sm">разбор <i data-lucide="arrow-right" class="w-4 h-4 inline"></i></span>
         </a>
         {% endfor %}
@@ -88,8 +88,9 @@
         {% if op_kpis.clients != op_kpis.reports %}<div class="kpi-note">клиентов {{ op_kpis.clients }}</div>{% endif %}
     </div>
     <div class="kpi">
-        <div class="kpi-num">{{ fmt.dur(op_kpis.median) }}</div>
-        <div class="kpi-label">Медиана ответа</div>
+        <div class="kpi-num">{{ fmt.reply_val(op_kpis.reply) }}</div>
+        <div class="kpi-label" title="Медиана по всем ответам сразу, в пределах 2 часов">Медиана ответа</div>
+        {{ fmt.reply_note(op_kpis.reply) }}
     </div>
     <div class="kpi">
         <div class="kpi-num">{{ op_kpis.ratio | ratio }}</div>

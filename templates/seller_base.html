@@ -569,8 +569,7 @@
                 <span class="sb-m-val">{{ val(vb) }}{{ vmark(N.cmp['score:' ~ k]) }}{% if not scale_off %}{{ was(sa.scores[k] if sa else none) }}{% endif %}</span></div>
             {% endfor %}
             <h3 class="sb-h3-next">Как пишет</h3>
-            {% set mb, ma = sb.median_response, (sa.median_response if sa else none) %}
-            <div class="sb-metric sb-m2"><span class="sb-m-name"><span class="sb-tip" title="В половине переписок продажник обычно отвечает быстрее этого, в половине — медленнее. В каждой переписке берётся её типичное время ответа">Медиана ответа</span></span><span class="sb-m-val">{% if mb is none %}—{% else %}{{ (mb / 60) | round | int }} мин{% endif %}{% if has_before %} <span class="sb-was">до этого {% if ma is none %}—{% else %}{{ (ma / 60) | round | int }} мин{% endif %}</span>{% endif %}</span></div>
+            <div class="sb-metric sb-m2"><span class="sb-m-name"><span class="sb-tip" title="Половина ответов продажника быстрее этого. Медиана по всем ответам сразу, в пределах 2 часов; доля более поздних — рядом">Медиана ответа</span></span><span class="sb-m-val">{{ fmt.reply_val(sb.reply) }}{{ fmt.reply_note(sb.reply) }}{% if has_before %} <span class="sb-was">до этого {{ fmt.reply_val(sa.reply if sa else none) }}{% if sa and sa.reply.few %} (мало данных){% endif %}{% if sa and sa.reply.late_n and not sa.reply.all_late %}, позже 2 ч — {{ '≈' if sa.reply.late_approx }}{{ sa.reply.late_pct }}%{% endif %}</span>{% endif %}</span></div>
             {% set cb, ca = sb.script, (sa.script if sa else none) %}
             <div class="sb-metric sb-m2"><span class="sb-m-name">Шлёт скрипт дословно</span><span class="sb-m-val">{% if cb is none %}—{% else %}{{ (cb * 100) | round | int }}%{% endif %}{% if has_before %} <span class="sb-was">до этого {% if ca is none %}—{% else %}{{ (ca * 100) | round | int }}%{% endif %}</span>{% endif %}</span></div>
         </section>
@@ -612,7 +611,7 @@
             <tr><td class="px-5 py-3">{{ lbl }}</td>{% for u in p.all_cols %}<td class="px-5 py-3 sb-num">{{ u.stats.outcomes[k] }}</td>{% endfor %}</tr>
             {% endfor %}
             <tr><td class="px-5 py-2 sb-sec" colspan="{{ p.all_cols | length + 1 }}">Как пишет</td></tr>
-            <tr><td class="px-5 py-3"><span class="sb-tip" title="В половине переписок продажник обычно отвечает быстрее этого, в половине — медленнее">Медиана ответа</span></td>{% for u in p.all_cols %}{% set v = u.stats.median_response %}<td class="px-5 py-3 sb-num whitespace-nowrap">{% if v is none %}—{% else %}{{ (v / 60) | round | int }} мин{% endif %}</td>{% endfor %}</tr>
+            <tr><td class="px-5 py-3"><span class="sb-tip" title="Половина ответов продажника быстрее этого. Медиана по всем ответам сразу, в пределах 2 часов">Медиана ответа</span></td>{% for u in p.all_cols %}<td class="px-5 py-3 sb-num whitespace-nowrap">{{ fmt.reply_val(u.stats.reply, short=true) }}{{ fmt.reply_note(u.stats.reply) }}</td>{% endfor %}</tr>
             <tr><td class="px-5 py-3">Шлёт скрипт дословно</td>{% for u in p.all_cols %}{% set v = u.stats.script %}<td class="px-5 py-3 sb-num">{% if v is none %}—{% else %}{{ (v * 100) | round | int }}%{% endif %}</td>{% endfor %}</tr>
         </tbody>
     </table></div></div>

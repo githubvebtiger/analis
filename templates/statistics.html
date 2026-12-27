@@ -33,8 +33,9 @@
     <!-- Крупные KPI -->
     <div class="kpi-row mb-8">
         <div class="kpi">
-            <div class="kpi-num">{{ fmt.dur(overall.overall_median_seconds) }}</div>
+            <div class="kpi-num">{{ fmt.reply_val(overall.reply) }}</div>
             <div class="kpi-label">Медиана ответа</div>
+            {{ fmt.reply_note(overall.reply) }}
         </div>
         <div class="kpi">
             <div class="kpi-num">{% if overall.overall_ratio %}{{ overall.overall_ratio | ratio }}<span>×</span>{% else %}—{% endif %}</div>
@@ -45,12 +46,12 @@
             <div class="kpi-label">Знаков: оператор / клиент</div>
         </div>
         <div class="kpi">
-            <div class="kpi-num">{{ fmt.num(overall.reports) }}<span> / {{ fmt.num(overall.total_n) }}</span></div>
-            <div class="kpi-label" title="Переписок — сколько загружено; ответов оператора — сколько раз оператор ответил на сообщения клиента">Переписок / ответов оператора</div>
+            <div class="kpi-num">{{ fmt.num(overall.reports) }}<span> / {{ fmt.num(overall.reply.total) }}</span></div>
+            <div class="kpi-label" title="Переписок — сколько загружено; ответов оператора — сколько раз оператор ответил на сообщения клиента, включая ответы позже 2 часов">Переписок / ответов оператора</div>
         </div>
     </div>
 
-    <div class="text-xs text-slate-500 mb-8">Медиана — по методичке медиана по-переписочных медиан; коэффициент — по суммарным символам всех переписок. Пояснения к метрикам — в блоках отчёта (иконка ⓘ) и в <a href="/methodology" class="text-blue-600 hover:underline">методичке</a>.</div>
+    <div class="text-xs text-slate-500 mb-8">Медиана — по всем ответам сразу, в пределах 2 часов; коэффициент — по суммарным символам всех переписок. Пояснения к метрикам — в блоках отчёта (иконка ⓘ) и в <a href="/methodology" class="text-blue-600 hover:underline">методичке</a>.</div>
 
     {% if per_analysis %}
     {% set ST_FIRST = 25 %}
@@ -70,7 +71,7 @@
                     <th class="text-right px-3 py-3 st-grp" data-sort="num" title="Медиана времени ответа оператора в переписке">Медиана ответа</th>
                     <th class="text-right px-3 py-3" data-sort="num" title="Самый быстрый ответ">Мин</th>
                     <th class="text-right px-3 py-3" data-sort="num" title="Самый долгий ответ">Макс</th>
-                    <th class="text-right px-3 py-3" data-sort="num" title="Сколько раз оператор ответил на сообщения клиента">Ответов</th>
+                    <th class="text-right px-3 py-3" data-sort="num" title="Ответы в пределах 2 часов: по ним посчитаны медиана, минимум и максимум">Ответов</th>
                     <th class="text-right px-3 py-3 st-grp" data-sort="num" title="Сколько знаков написал оператор">Знаков оператора</th>
                     <th class="text-right px-3 py-3" data-sort="num" title="Сколько знаков написал клиент">Знаков клиента</th>
                     <th class="text-right px-3 py-3" data-sort="num" title="Во сколько раз оператор пишет больше клиента; меньше 1 — пишет меньше">Пишет больше, ×</th>
@@ -82,7 +83,7 @@
                 <tr class="border-t border-slate-100">
                     <td class="px-6 py-3"><a href="/analysis/{{ a.id }}" class="font-medium hover:text-blue-700">{{ a.client_name or '—' }}</a>{% if a.filename %}<span class="st-file" title="Файл: {{ a.filename }}">{% if d %}переписка от {{ d }}{% else %}{{ a.filename }}{% endif %}</span>{% endif %}</td>
                     <td class="px-3 py-3 text-slate-700">{{ a.operator_name }}</td>
-                    <td class="px-3 py-3 text-right num-col whitespace-nowrap st-grp" data-v="{{ a.median if a.median is not none else '' }}">{{ fmt.dur(a.median) }}</td>
+                    <td class="px-3 py-3 text-right num-col whitespace-nowrap st-grp" data-v="{{ a.median if a.median is not none else '' }}">{{ fmt.reply_val(a.reply) }}{{ fmt.reply_note(a.reply) }}</td>
                     <td class="px-3 py-3 text-right num-col whitespace-nowrap text-slate-600" data-v="{{ a.min if a.min is not none else '' }}">{{ fmt.dur(a.min) }}</td>
                     <td class="px-3 py-3 text-right num-col whitespace-nowrap text-slate-600" data-v="{{ a.max if a.max is not none else '' }}">{{ fmt.dur(a.max) }}</td>
                     <td class="px-3 py-3 text-right num-col whitespace-nowrap text-slate-600" data-v="{{ a.n if a.n is not none else '' }}">{{ a.n if a.n is not none else '—' }}</td>
@@ -117,8 +118,8 @@
                 <tr class="border-t border-slate-100">
                     <td class="px-6 py-3 font-medium">{{ name }}</td>
                     <td class="px-4 py-3 text-right num-col whitespace-nowrap">{{ prof.total_chats }}</td>
-                    <td class="px-4 py-3 text-right num-col whitespace-nowrap">{{ prof.n_responses_total or '—' }}</td>
-                    <td class="px-4 py-3 text-right num-col whitespace-nowrap">{{ fmt.dur(prof.median_response_seconds) }}</td>
+                    <td class="px-4 py-3 text-right num-col whitespace-nowrap">{{ prof.reply.total or '—' }}</td>
+                    <td class="px-4 py-3 text-right num-col whitespace-nowrap">{{ fmt.reply_val(prof.reply) }}{{ fmt.reply_note(prof.reply) }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

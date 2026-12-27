@@ -23,9 +23,9 @@
         {% if summary.total_clients != summary.total_analyses %}<div class="kpi-note">клиентов {{ summary.total_clients }}</div>{% endif %}
     </div>
     <div class="kpi">
-        <div class="kpi-num">{{ fmt.dur(summary.avg_median_seconds) }}</div>
-        <div class="kpi-label" title="Медиана времени ответа у каждого оператора, затем середина по операторам">Медиана ответа</div>
-        <div class="kpi-note">по операторам</div>
+        <div class="kpi-num">{{ fmt.reply_val(summary.reply) }}</div>
+        <div class="kpi-label" title="Медиана по всем ответам сразу, в пределах 2 часов, у всех операторов вместе">Медиана ответа</div>
+        {{ fmt.reply_note(summary.reply) }}
     </div>
     <div class="kpi">
         <div class="kpi-num">{{ summary.avg_ratio | ratio }}</div>
@@ -51,7 +51,7 @@
                 <tr>
                     <th class="text-left px-5 py-3.5" data-sort="text">Оператор</th>
                     <th class="text-left px-4 py-3.5" data-sort="num">Переписок</th>
-                    <th class="text-center px-3 py-3.5" style="white-space: normal; min-width: 0; width: 110px" data-sort="num" title="Медиана времени ответа: медиана по-переписочных медиан">Медиана ответа</th>
+                    <th class="text-center px-3 py-3.5" style="white-space: normal; min-width: 0; width: 132px" data-sort="num" title="Половина ответов оператора быстрее этого. Медиана по всем ответам сразу, в пределах 2 часов; доля более поздних — строкой ниже">Медиана ответа</th>
                     <th class="text-center px-3 py-3.5" style="white-space: normal; min-width: 0; width: 110px" data-sort="num" title="Коэффициент оп/кл: отношение символов оператора к символам клиента">Пишет больше, ×</th>
                     <th class="text-center px-3 py-3.5" style="white-space: normal; min-width: 0; width: 110px" data-sort="num" title="Средняя оценка ИИ по разборам переписок, из 10">Средняя оценка ИИ</th>
                     <th class="text-left px-4 py-3.5" data-sort="key">Последняя загрузка</th>
@@ -69,7 +69,7 @@
                         </div>
                         {% if (op.client_count or 0) != (op.analysis_count or 0) %}<div class="text-xs text-slate-500 mt-0.5">клиентов {{ op.client_count or 0 }}</div>{% endif %}
                     </td>
-                    <td class="px-3 py-3.5 text-center num-col whitespace-nowrap" data-v="{{ op.median_seconds if op.median_seconds is not none else '' }}">{{ fmt.dur(op.median_seconds) }}</td>
+                    <td class="px-3 py-3.5 text-center num-col whitespace-nowrap" data-v="{{ op.reply.median if op.reply.median is not none else '' }}">{{ fmt.reply_val(op.reply) }}{{ fmt.reply_note(op.reply) }}</td>
                     <td class="px-3 py-3.5 text-center num-col" data-v="{{ op.avg_ratio or '' }}">{{ op.avg_ratio | ratio if op.avg_ratio else '—' }}</td>
                     <td class="px-3 py-3.5 text-center" data-v="{{ op.avg_ai_score if op.avg_ai_score is not none else '' }}">{{ fmt.ai_badge(op.avg_ai_score) }}</td>
                     <td class="px-4 py-3.5 text-xs text-slate-600" data-v="{{ op.last_report_at or '' }}">{{ op.last_report_at | dt }}</td>

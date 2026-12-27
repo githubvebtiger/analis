@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import logging
-import statistics
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -15,10 +14,12 @@ from app.db import (
     get_user_by_username, list_scripts, list_users_brief, set_user_seller_base, update_user_password,
 )
 from app.services.dynamics import operator_dynamics
+from app.services.reply_stats import load_replies
 from app.web import (
     _admin_gate, _error_page, _qint, _render, _sees_all_reports, _uploader_filter, can_see_seller_base, get_current_user,
     require_admin,
 )
+from src.reply_pool import pool
 from src.script_match import COPY_THRESHOLD
 
 logger = logging.getLogger("analis")
@@ -26,7 +27,7 @@ logger = logging.getLogger("analis")
 router = APIRouter()
 
 
-def _admin_overview_data(uploaded_by: int = None) -> dict:
+def _admin_overview_data(uploaded_by: int = None, replies: dict = None) -> dict:
     """Общие данные админки: список операторов (для сайдбара и лидерборда) +
     сводные показатели. Используется и общей сводкой, и страницей оператора,
     чтобы список операторов был единым и не дублировался. Скрытые (hidden=1)
@@ -34,7 +35,6 @@ def _admin_overview_data(uploaded_by: int = None) -> dict:
 
     uploaded_by задан → все счётчики и метрики считаются только по загрузкам
     этого администратора: админы не видят отчёты друг друга."""
-    import statistics as _st
     conn = get_conn()
     cur = conn.cursor()
     # Счётчики отчётов/чатов/клиентов у оператора — только по загрузкам uploaded_by.
@@ -51,7 +51,9 @@ def _admin_overview_data(uploaded_by: int = None) -> dict:
     """, (ub, ub, ub, ub, ub, ub, ub, ub))
     operators = [dict(r) for r in cur.fetchall()]
 
-    med_all, ratio_all, ai_all = [], [], []
+    replies = load_replies(uploaded_by=ub) if replies is None else replies
+    shown = {op["id"] for op in operators}
+    ratio_all, ai_all = [], []
     op_chars_all = cl_chars_all = 0
     for op in operators:
         if op.get("created_at"):
@@ -59,12 +61,9 @@ def _admin_overview_data(uploaded_by: int = None) -> dict:
         if op.get("last_report_at"):
             op["last_report_short"] = op["last_report_at"][:16].replace("T", " ")
         stats = get_operator_overall_stats(op["id"], uploaded_by=ub)
-        op["median_seconds"] = stats.get("overall_median_seconds")
-        op["avg_median"] = round((stats["overall_median_seconds"] or 0) / 60, 1) if stats["overall_median_seconds"] else 0
+        op["reply"] = pool(c for c in replies.values() if c["operator_id"] == op["id"])
         op["avg_ratio"] = round(stats["overall_ratio"] or 0, 2) if stats["overall_ratio"] else 0
         op["avg_ai_score"] = round(stats["avg_ai_score"], 1) if stats.get("avg_ai_score") is not None else None
-        if stats.get("overall_median_seconds"):
-            med_all.append(stats["overall_median_seconds"])
         if stats.get("overall_ratio"):
             ratio_all.append(stats["overall_ratio"])
         op_chars_all += stats.get("total_op_chars") or 0
@@ -94,7 +93,7 @@ def _admin_overview_data(uploaded_by: int = None) -> dict:
             "total_chats": total_chats,
             "total_analyses": total_analyses,
             "total_clients": total_clients,
-            "avg_median_seconds": _st.median(med_all) if med_all else None,
+            "reply": pool(c for c in replies.values() if c["operator_id"] in shown),
             # Отношение сумм символов (как у оператора и в отчёте), а не среднее коэффициентов
             "avg_ratio": (op_chars_all / cl_chars_all) if cl_chars_all else None,
             "avg_ai_score": round(sum(ai_all) / len(ai_all), 1) if ai_all else None,
@@ -110,7 +109,7 @@ async def admin_page(request: Request):
     if current_user.get("role") != "admin":
         return _error_page(request, 403)
 
-    data = _admin_overview_data(uploaded_by=_uploader_filter(current_user))
+    data = await run_in_threadpool(_admin_overview_data, _uploader_filter(current_user))
     return _render("admin.html", {
         "request": request,
         "current_user": current_user,
@@ -142,7 +141,8 @@ async def admin_operator_detail(request: Request, operator_id: int):
     # Общие данные (сайдбар + сводные показатели) — те же, что на общей странице.
     # Главный админ видит все отчёты оператора, остальные — только свои загрузки.
     uid = _uploader_filter(current_user)
-    data = _admin_overview_data(uploaded_by=uid)
+    all_replies = await run_in_threadpool(load_replies, None, uid)
+    data = _admin_overview_data(uploaded_by=uid, replies=all_replies)
     # Если выбран скрытый оператор — его нет в общем списке, добавим отдельно,
     # чтобы он подсветился в сайдбаре.
     if op.get("hidden") and op["id"] not in {o["id"] for o in data["operators"]}:
@@ -174,8 +174,7 @@ async def admin_operator_detail(request: Request, operator_id: int):
             "filename": a.get("original_filename") or "—",
             "created": a.get("created_at") or "",   # ISO: сортируется; в шаблоне — фильтр dt
             "stage": a.get("stage") or 2,
-            "median_response": m.get("median"),
-            "n_responses": m.get("n") or 0,
+            "reply": pool([replies.get(a["id"])]),
             "ratio": (op_chars / cl_chars) if cl_chars > 0 else None,
             "total_op_chars": op_chars,
             "total_cl_chars": cl_chars,
@@ -184,6 +183,7 @@ async def admin_operator_detail(request: Request, operator_id: int):
         }
 
     titles = get_batch_titles([a.get("batch_id") for a in rows])
+    replies = {i: c for i, c in all_replies.items() if c["operator_id"] == operator_id}
 
     def _group_by_batch(items: list) -> list:
         """Переписки одной загрузки (общий batch_id) объединяются в группу;
@@ -199,7 +199,6 @@ async def admin_operator_detail(request: Request, operator_id: int):
         out = []
         for bid in order:
             its = groups[bid]
-            meds = [x["median_response"] for x in its if x["median_response"] is not None]
             # Коэффициент группы — как в отчёте и шапке: сумма символов оператора / сумма символов клиента
             op_sum = sum(x["total_op_chars"] or 0 for x in its)
             cl_sum = sum(x["total_cl_chars"] or 0 for x in its)
@@ -211,7 +210,7 @@ async def admin_operator_detail(request: Request, operator_id: int):
                 "perepiski": its,
                 "created": min(x["created"] for x in its),
                 "link_id": its[0]["id"],
-                "median": statistics.median(meds) if meds else None,
+                "reply": pool(replies.get(x["id"]) for x in its),
                 "ratio": (op_sum / cl_sum) if cl_sum > 0 else None,
                 "ai_avg": round(sum(ais) / len(ais), 1) if ais else None,
             })
@@ -227,7 +226,7 @@ async def admin_operator_detail(request: Request, operator_id: int):
     kpis = {
         "reports": len(packed),
         "clients": len(clients),
-        "median": stats.get("overall_median_seconds"),
+        "reply": pool(replies.values()),
         "ratio": stats.get("overall_ratio"),
         "ai_avg": round(sum(ai_scores) / len(ai_scores), 1) if ai_scores else None,
     }

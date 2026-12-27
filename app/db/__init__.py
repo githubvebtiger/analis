@@ -64,7 +64,7 @@ from app.db.operators import (  # noqa: E402,F401
     get_overall_stats_all, delete_operator,
 )
 from app.db.chats import (  # noqa: E402,F401
-    save_chat, get_chat_transcript, get_transcript_ids, get_transcript_lengths, get_transcripts,
+    save_chat, get_chat_transcript, get_transcript_ids, get_transcript_lengths, get_transcripts, get_reply_rows,
     chat_exists_for_operator, chats_by_hash, update_chat_transcript, hash_exists_for_uploader,
     get_search_groups, get_search_corpus, HAS_TEXT_SQL, text_stamp,
 )
