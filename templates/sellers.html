@@ -66,8 +66,12 @@
         {% endif %}
     </div>
     {% if bf_note %}<div class="cmp-note mb-4">{{ bf_note }}</div>{% endif %}
+    {# Алерт «Нужна встреча 1-на-1» (п.12) временно скрыт по просьбе —
+       данные считаются в build_list как раньше, отключено только отображение.
+       Чтобы вернуть — раскомментировать блок и убрать false. #}
+    {% set show_1on1_alert = false %}
     {% set alerted = sellers | selectattr('alert') | list %}
-    {% if alerted %}
+    {% if show_1on1_alert and alerted %}
     <div class="cmp-card sl-alert">
         <h2><i data-lucide="user-round-x" class="w-4 h-4"></i>Нужна встреча 1-на-1</h2>
         <div class="rows">

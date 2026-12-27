@@ -152,7 +152,8 @@ def test_matrix_trend_arrows(monkeypatch):
 
 
 def test_alert_needs_one_on_one(monkeypatch):
-    """Пункт 12: твёрдое ухудшение по загрузкам — алерт «Нужна встреча 1-на-1» на странице продажников."""
+    """Пункт 12: твёрдое ухудшение по загрузкам — алерт «Нужна встреча 1-на-1».
+    Отображение плашки временно скрыто, но данные алёрта в build_list считаются."""
     from app import db
     from app.services import seller_base as B
     from app.services import seller_taxonomy as T
@@ -167,7 +168,8 @@ def test_alert_needs_one_on_one(monkeypatch):
     assert s["alert"] and s["alert"]["item"] == T.BY_CODE["e_goals"]["title"]
     assert s["alert"]["label"]
     t = _admin()["client"].get("/sellers").text
-    assert "Нужна встреча 1-на-1" in t and s["name"] in t and "разобрать на встрече" in t
+    # Плашку скрыли по просьбе («пока»): данные алёрта считаются, но на странице не показываются
+    assert "Нужна встреча 1-на-1" not in t
 
 
 def test_personal_plan_goal_check_and_limit(monkeypatch):
