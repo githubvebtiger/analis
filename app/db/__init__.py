@@ -106,5 +106,5 @@ from app.db.sellers import (  # noqa: E402,F401
     claim_seller_tag, touch_seller_tag, pulse_seller_tag, save_seller_tag, fail_seller_tag,
     release_seller_tag, get_seller_tags, set_seller_override, get_seller_overrides, claim_seller_note,
     save_seller_note, fail_seller_note, get_seller_notes, claim_team_note, save_team_note, fail_team_note,
-    get_team_note, get_seller_rows,
+    get_team_note, get_seller_rows, get_seller_goals, set_seller_goal, remove_seller_goal,
 )

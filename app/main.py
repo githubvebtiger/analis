@@ -39,7 +39,21 @@ logger = logging.getLogger("analis")
 logging.getLogger("uvicorn.access").addFilter(MaskKeys())      # ключи пропусков ИИ-агентов — не в журнал
 
 
-app = FastAPI(title="Analis", description="Анализ переписок операторов")
+# П.17: lifespan вместо устаревшего on_event("startup") — тот же порядок: схема БД, сброс зависших
+# статусов ИИ, демо-учётки; PDF-сид в фоне, чтобы не блокировать /health.
+from contextlib import asynccontextmanager  # noqa: E402
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    init_db()
+    clear_stale_llm_running()
+    _seed_accounts()
+    jobs.start("demo-seed", _seed_demo_chats)
+    yield
+
+
+app = FastAPI(title="Analis", description="Анализ переписок операторов", lifespan=_lifespan)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
 
@@ -128,15 +142,6 @@ async def csrf_and_headers(request: Request, call_next):
         request.scope["method"] = "HEAD"
         return Response(content=b"", status_code=response.status_code, headers=dict(response.headers))
     return response
-
-
-@app.on_event("startup")
-def on_startup():
-    init_db()
-    clear_stale_llm_running()
-    _seed_accounts()
-    # PDF-сид в фоне: не блокируем /health на разборе экспортов.
-    jobs.start("demo-seed", _seed_demo_chats)
 
 
 # Пути разных роутеров не пересекаются, кроме одного: /sellers/reasons (reasons) — раньше /sellers/{operator_id} (sellers)

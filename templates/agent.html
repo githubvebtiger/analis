@@ -12,21 +12,21 @@
 <meta name="robots" content="noindex">
 <title>{% if view == 'error' %}Нет доступа{% elif operator is defined %}{{ operator }}{% elif c is defined %}{{ c.operator }}{% else %}Операторы{% endif %} — Analis, просмотр для ИИ-агента</title>
 <style>
-    body { margin: 0; background: #F5F4F0; color: #17191E; font: 16px/1.5 system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, sans-serif; }
     main { max-width: 1240px; margin: 0 auto; padding: 32px 24px 64px; }
     h1 { font-size: 32px; line-height: 1.15; margin: 8px 0; }
     h2 { font-size: 21px; margin: 36px 0 10px; }
-    a { color: #2747C9; }
-    .lede, .note { color: #5B606B; max-width: 80ch; }
+    a { color: var(--primary); }
+    .lede, .note { color: var(--muted); max-width: 80ch; }
     .note { font-size: 14px; }
-    .box { overflow-x: auto; background: #fff; border: 1px solid #E4E2DC; border-radius: 14px; }
+    .box { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
     table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
-    th { text-align: left; font-size: 13px; color: #5B606B; background: #FAF9F6; }
-    th, td { padding: 11px 14px; border-top: 1px solid #F0EEE9; vertical-align: top; }
+    th { text-align: left; font-size: 13px; color: var(--muted); background: var(--bg-soft); }
+    th, td { padding: 11px 14px; border-top: 1px solid var(--bg-soft); vertical-align: top; }
     thead tr:first-child th { border-top: 0; }
     dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 16px 0; }
-    dt { color: #5B606B; } dd { margin: 0; font-weight: 600; }
-    .text { background: #fff; border: 1px solid #E4E2DC; border-radius: 14px; padding: 20px 24px; overflow-wrap: anywhere; }
+    dt { color: var(--muted); } dd { margin: 0; font-weight: 600; }
+    .text { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; overflow-wrap: anywhere; }
     .text td, .text th { overflow-wrap: normal; }
     .pre { white-space: pre-wrap; }
 </style>

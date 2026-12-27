@@ -6,6 +6,8 @@
     <title>{% block title %}Analis — Анализ переписок операторов{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
     <meta name="csrf-token" content="{{ csrf_token | default('') }}">
+    {# Тёмная тема применяется до отрисовки — без вспышки светлого #}
+    <script>try{if(localStorage.getItem('analis-theme')==='dark')document.documentElement.setAttribute('data-theme','dark')}catch(e){}</script>
     <script src="/static/vendor/chart.umd.min.js"></script>
     <script src="/static/vendor/lucide.min.js"></script>
     <style>
@@ -29,7 +31,99 @@
             --lose-bg: #FBECEA;      /* исход «отказался / пропал»: фон метки */
             --shadow: 0 1px 2px rgba(15,23,42,.04), 0 8px 24px -12px rgba(15,23,42,.12);
             --shadow-pop: 0 16px 44px rgba(2,6,23,.17);
+            /* Оттенки и текстовые слои — переменные, чтобы тёмная тема меняла их в одном месте */
+            --bg-soft: #EFEDE7;         /* светлые фоны плиток, ховеров, свёрнутых блоков */
+            --t-main: #33373F;          /* основной текст на карточках */
+            --t-soft: #4A4F59;          /* вторичный текст */
+            --t-faint: #6B7280;         /* третьестепенный текст */
+            --tint-red: #FCE7E5; --tint-red-mid: #F5C2BC; --tint-red-ink: #8A1F17;
+            --tint-green: #E3F2EC; --tint-green-ink: #0F4F3C;
+            --tint-blue: #EEF1FC; --tint-blue-ink: #1A3399;
+            --tint-amber: #FBEFD9; --tint-amber-ink: #6B3F00;
         }
+
+        /* Тёмная тема (переключатель в шапке, выбор хранится в localStorage «analis-theme») */
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            --primary: #6C8AFF;
+            --primary-700: #8FA6FF;
+            --ink: #E7E9EC;
+            --muted: #99A1AC;
+            --surface: #1C2025;
+            --bg: #131519;
+            --line: #2B3038;
+            --line-strong: #4A5260;
+            --danger: #F0796F;
+            --win: #45B189; --win-ink: #7ED4B4; --win-bg: #17322A;
+            --lose: #E07468; --lose-ink: #F0A49B; --lose-bg: #35201E;
+            --bg-soft: #232830;
+            --t-main: #CDD2D8; --t-soft: #A7AEB8; --t-faint: #8B93A0;
+            --tint-red: #3A1E1B; --tint-red-mid: #6E3B36; --tint-red-ink: #F0A49B;
+            --tint-green: #17322A; --tint-green-ink: #7ED4B4;
+            --tint-blue: #1A2547; --tint-blue-ink: #8FA6FF;
+            --tint-amber: #36291A; --tint-amber-ink: #E8B45C;
+            --shadow: 0 1px 2px rgba(0,0,0,.25), 0 8px 24px -12px rgba(0,0,0,.45);
+            --shadow-pop: 0 16px 44px rgba(0,0,0,.55);
+        }
+        /* Тёмная тема — утилиты Tailwind и поля ввода (светлые фоны/тексты прибиты к тёмным) */
+        html[data-theme="dark"] .bg-white { background-color: var(--surface); }
+        html[data-theme="dark"] .bg-slate-50 { background-color: #1E2329; }
+        html[data-theme="dark"] .bg-slate-100 { background-color: var(--bg-soft); }
+        html[data-theme="dark"] .bg-slate-200 { background-color: #2B3038; }
+        html[data-theme="dark"] .bg-blue-50 { background-color: var(--tint-blue); }
+        html[data-theme="dark"] .bg-amber-100 { background-color: var(--tint-amber); }
+        html[data-theme="dark"] .bg-emerald-100 { background-color: var(--tint-green); }
+        html[data-theme="dark"] .bg-red-50 { background-color: var(--tint-red); }
+        html[data-theme="dark"] .text-slate-500 { color: #8B93A0; }
+        html[data-theme="dark"] .text-slate-600 { color: #A2A9B4; }
+        html[data-theme="dark"] .text-slate-700 { color: #B9C0CA; }
+        html[data-theme="dark"] .text-slate-800 { color: #D2D7DE; }
+        html[data-theme="dark"] .text-slate-900 { color: var(--ink); }
+        html[data-theme="dark"] .text-blue-600 { color: #7DA6FF; }
+        html[data-theme="dark"] .text-blue-700 { color: #94B6FF; }
+        html[data-theme="dark"] .text-red-600 { color: #F08A80; }
+        html[data-theme="dark"] .text-red-700 { color: #E86F65; }
+        html[data-theme="dark"] .text-emerald-600 { color: #63C9A0; }
+        html[data-theme="dark"] .text-emerald-700 { color: #79D6B2; }
+        html[data-theme="dark"] .text-amber-600 { color: #E8B45C; }
+        html[data-theme="dark"] .text-amber-700 { color: #F0C470; }
+        html[data-theme="dark"] .border-slate-100 { border-color: var(--bg-soft); }
+        html[data-theme="dark"] .border-slate-200 { border-color: var(--line); }
+        html[data-theme="dark"] .border-slate-300 { border-color: #3A4148; }
+        html[data-theme="dark"] .hover\:bg-slate-100:hover { background-color: #262C34; }
+        html[data-theme="dark"] .hover\:text-slate-900:hover { color: var(--ink); }
+        html[data-theme="dark"] .hover\:bg-red-50:hover { background-color: #45241F; }
+        html[data-theme="dark"] .divide-y > * { border-color: var(--line); }
+        /* Кнопки и аватар в тёмной теме: светлый фон + тёмный текст (инверсия светлой темы) */
+        html[data-theme="dark"] .btn-primary { background: var(--primary); color: #0E1219; }
+        html[data-theme="dark"] .btn-primary:hover { background: #7FA0FF; }
+        html[data-theme="dark"] .btn-secondary { background: var(--bg-soft); color: var(--ink); }
+        html[data-theme="dark"] .btn-secondary:hover { background: #262C34; }
+        html[data-theme="dark"] .avatar { background: var(--primary); color: #0E1219; }
+        /* Тёмные плашки со светлым текстом — инверсия (кнопки-чипы, номера, шаги отчёта) */
+        html[data-theme="dark"] .at-chip.on { background: var(--bg-soft); border-color: var(--bg-soft); color: var(--ink); }
+        html[data-theme="dark"] .at-chip.on b { color: var(--ink); }
+        html[data-theme="dark"] .rs-seg a[aria-current="page"] { background: var(--bg-soft); border-color: var(--bg-soft); color: var(--ink); }
+        html[data-theme="dark"] .tm-num { background: var(--primary); color: #0E1219; }
+        html[data-theme="dark"] .btn-accent { background: var(--primary); color: #0E1219; }
+        html[data-theme="dark"] .info-btn:hover, html[data-theme="dark"] .info-tip.open .info-btn { background: var(--primary); color: #0E1219; }
+        html[data-theme="dark"] .rp-pstep.s-achieved { background: var(--win); color: #0E1219; }
+        html[data-theme="dark"] .rp-pstep.s-failed { background: var(--lose); color: #0E1219; }
+        /* Ячейки-пилюли баз продажника: тёмный текст на тёмных подложках — на светлый */
+        html[data-theme="dark"] .sb-hc.win.l1 { color: var(--win-ink); }
+        html[data-theme="dark"] .sb-hc.win.l2 { background: #215442; color: #BFE9D6; }
+        html[data-theme="dark"] .sb-hc.win.l3 { background: #96CBA9; color: #163D27; }
+        html[data-theme="dark"] .sb-hc.lose.l2 { color: #FFE3DF; }
+        html[data-theme="dark"] .sb-hc.lose.l3 { background: #8A4640; color: #FFE3DF; }
+        html[data-theme="dark"] .sb-chip { background: var(--bg-soft); }
+        html[data-theme="dark"] .sb-seg.on { background: var(--bg-soft); color: var(--ink); border-color: var(--bg-soft); }
+        html[data-theme="dark"] .sb-pt-ev.client { border-left-color: #6C8AFF; }
+        html[data-theme="dark"] input:not([type=checkbox]):not([type=radio]),
+        html[data-theme="dark"] select, html[data-theme="dark"] textarea {
+            background-color: #232830; color: var(--ink); border-color: var(--line-strong);
+        }
+        html[data-theme="dark"] .sticky-thead-holder th { background-color: #21262E; }
+        html[data-theme="dark"] .empty-ic, html[data-theme="dark"] .sb-dot.mute { background-color: var(--bg-soft); }
 
         body {
             font-family: 'Golos Text', system-ui, -apple-system, sans-serif;
@@ -70,8 +164,15 @@
         table.js-sort th .st-arrow { display: inline-block; width: 1em; color: var(--primary); }
         .data-table th { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: normal; }
 
+        /* Закреплённый заголовок таблицы (static/sticky_head.js): клон thead под навигацией */
+        /* top обязателен: у fixed без top позиция остаётся «в потоке» — клон уехал бы в конец документа */
+        .sticky-thead-holder { position: fixed; top: 64px; z-index: 40; display: none; background: var(--surface); border-bottom: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.06); overflow: hidden; }
+        .sticky-thead-holder.on { display: block; }
+        .sticky-thead-holder table { border-collapse: collapse; table-layout: fixed; }
+        .sticky-thead-holder th { background: var(--bg-soft); }
+
         .nav-active {
-            background-color: #EFEDE7;
+            background-color: var(--bg-soft);
             color: var(--ink);
             font-weight: 600;
         }
@@ -81,10 +182,10 @@
         .kpi { border-top: 2px solid var(--ink); padding-top: 10px; }
         .kpi-num { font-size: 32px; font-weight: 700; line-height: 1.05; color: var(--ink); }
         .kpi-num span:not([class]) { font-size: 18px; font-weight: 500; color: var(--muted); }
-        .kpi-label { margin-top: 6px; font-size: 14px; line-height: 1.35; color: #4A4F59; }
+        .kpi-label { margin-top: 6px; font-size: 14px; line-height: 1.35; color: var(--t-soft); }
         .rt-note { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; line-height: 1.3; color: var(--muted); white-space: normal; }
         .rt-note span { display: block; white-space: nowrap; }
-        .rt-late { font-size: 13px; font-weight: 400; line-height: 1.3; color: #4A4F59; white-space: normal; }
+        .rt-late { font-size: 13px; font-weight: 400; line-height: 1.3; color: var(--t-soft); white-space: normal; }
         .kpi-num .rt-late { font-size: 18px; }
         .kpi-note { margin-top: 2px; font-size: 12px; color: var(--muted); }
 
@@ -114,18 +215,18 @@
         .btn-secondary {
             display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap;
             padding: .55rem 1.05rem; font-size: .875rem; font-weight: 500; line-height: 1;
-            color: var(--ink); background: #fff; border: 1px solid #D9D6CE; border-radius: 10px; cursor: pointer;
+            color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
             transition: background .12s ease, border-color .12s ease, transform .12s ease;
         }
-        .btn-secondary:hover { background: #FAF9F6; border-color: #C9C5BB; transform: translateY(-1px); }
+        .btn-secondary:hover { background: var(--bg-soft); border-color: var(--line-strong); transform: translateY(-1px); }
         .btn-primary:focus-visible, .btn-secondary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .btn-danger {
             display: inline-flex; align-items: center; gap: .375rem; white-space: nowrap;
             padding: .45rem .8rem; font-size: .75rem; font-weight: 500; line-height: 1;
-            color: var(--danger); background: #fff; border: 1px solid #F1C7C2; border-radius: 10px; cursor: pointer;
+            color: var(--danger); background: var(--surface); border: 1px solid var(--tint-red-mid); border-radius: 10px; cursor: pointer;
             transition: background .12s ease, transform .12s ease;
         }
-        .btn-danger:hover { background: #FCE7E5; }
+        .btn-danger:hover { background: var(--tint-red); }
         .btn-danger:active { transform: scale(.96); }
         .btn-danger:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
 
@@ -138,31 +239,31 @@
         @media (prefers-reduced-motion: reduce) { .app-dialog[open] { animation: none; } }
         .app-dialog-body { display: flex; gap: 14px; padding: 22px 22px 18px; }
         .app-dialog-icon { flex: 0 0 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
-            background: #EEF1FB; color: var(--primary); }
-        .app-dialog.is-danger .app-dialog-icon { background: #FCE7E5; color: var(--danger); }
+            background: var(--tint-blue); color: var(--primary); }
+        .app-dialog.is-danger .app-dialog-icon { background: var(--tint-red); color: var(--danger); }
         .app-dialog-title { font-size: 16px; font-weight: 650; line-height: 1.35; margin: 6px 0 6px; letter-spacing: -0.01em; }
         .app-dialog-text { font-size: 14px; line-height: 1.55; color: var(--muted); white-space: pre-line; }
-        .app-dialog-note { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: #FEF3E2; color: #7A4A06; font-size: 13px; line-height: 1.45; }
-        .app-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px 18px; border-top: 1px solid var(--line); background: #FBFAF7;
+        .app-dialog-note { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--tint-amber); color: var(--tint-amber-ink); font-size: 13px; line-height: 1.45; }
+        .app-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px 18px; border-top: 1px solid var(--line); background: var(--bg-soft);
             border-radius: 0 0 16px 16px; }
         .app-dialog .btn-ok-danger { background: var(--danger); }
         /* Промежуточная переписка (ещё идёт): ИИ не снижает оценку за отсутствие финала */
-        .tag-interim { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: #FEF3E2;
-            color: #7A4A06; font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap; vertical-align: middle; }
+        .tag-interim { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--tint-amber);
+            color: var(--tint-amber-ink); font-size: 12px; font-weight: 600; line-height: 1.6; white-space: nowrap; vertical-align: middle; }
         .app-dialog .btn-ok-danger:hover { background: #962018; }
 
         /* Сообщения */
         .alert { display: flex; gap: .5rem; align-items: flex-start; padding: 12px 16px; border-radius: 12px; font-size: 14px; line-height: 1.5; }
-        .alert-ok    { background: #E3F2EC; color: #0F4F3C; }
-        .alert-error { background: #FCE7E5; color: #8A1F17; }
-        .alert-info  { background: #EEF1FC; color: var(--primary-700); }
-        .alert-warn  { background: #FBEFD9; color: #6B3F00; }
+        .alert-ok    { background: var(--tint-green); color: var(--tint-green-ink); }
+        .alert-error { background: var(--tint-red); color: var(--lose-ink); }
+        .alert-info  { background: var(--tint-blue); color: var(--primary-700); }
+        .alert-warn  { background: var(--tint-amber); color: var(--tint-amber-ink); }
 
         /* Поле ввода */
         .field {
             display: block; width: 100%; padding: .7rem 1rem;
             font: inherit; font-size: .875rem; line-height: 1.4; color: var(--ink);
-            background: #fff; border: 1px solid var(--line-strong); border-radius: .75rem;
+            background: var(--surface); border: 1px solid var(--line-strong); border-radius: .75rem;
             transition: border-color .12s ease;
         }
         .field::placeholder { color: var(--muted); }
@@ -176,11 +277,11 @@
         .empty-state {
             display: flex; flex-direction: column; align-items: center; gap: .5rem;
             padding: 3rem 1.5rem; text-align: center;
-            border: 1px dashed #D9D6CE; border-radius: 1rem; background: #fff;
+            border: 1px dashed var(--line); border-radius: 1rem; background: var(--surface);
         }
         .empty-state .empty-ic {
             display: inline-flex; align-items: center; justify-content: center;
-            width: 3rem; height: 3rem; border-radius: 9999px; background: #EFEDE7; color: var(--muted); margin-bottom: .25rem;
+            width: 3rem; height: 3rem; border-radius: 9999px; background: var(--bg-soft); color: var(--muted); margin-bottom: .25rem;
         }
         .pop { box-shadow: var(--shadow-pop); }
 
@@ -268,6 +369,9 @@
                     <a href="/search" class="nav-link w-9 h-9 flex items-center justify-center rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-100" aria-label="Поиск" title="Поиск">
                         <i data-lucide="search" class="w-4 h-4"></i>
                     </a>
+                    <button type="button" id="theme-toggle" class="nav-link w-9 h-9 flex items-center justify-center rounded-lg text-slate-700 hover:text-slate-900 hover:bg-slate-100" aria-label="Сменить тему" title="Тёмная тема">
+                        <i data-lucide="moon" class="w-4 h-4"></i>
+                    </button>
                     <a href="/upload" class="btn-primary" style="padding: 7px 14px">
                         <i data-lucide="upload" class="w-4 h-4"></i><span>Загрузить</span>
                     </a>
@@ -518,7 +622,34 @@
             });
         });
     </script>
+    <script>
+        (function () {
+            // Переключатель темы: атрибут на <html> + выбор в localStorage
+            var btn = document.getElementById('theme-toggle');
+            if (!btn) return;
+            function syncIcon() {
+                var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+                var ic = btn.querySelector('i');
+                ic.setAttribute('data-lucide', dark ? 'sun' : 'moon');
+                btn.title = dark ? 'Светлая тема' : 'Тёмная тема';
+                if (window.lucide && lucide.createIcons) lucide.createIcons();
+            }
+            btn.addEventListener('click', function () {
+                var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+                if (dark) {
+                    document.documentElement.removeAttribute('data-theme');
+                    try { localStorage.setItem('analis-theme', 'light'); } catch (e) {}
+                } else {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                    try { localStorage.setItem('analis-theme', 'dark'); } catch (e) {}
+                }
+                syncIcon();
+            });
+        })();
+    </script>
     {# Сортировка таблиц — на всех страницах; повторная загрузка защищена (table.dataset.sortReady) #}
     <script src="/static/table_sort.js" defer></script>
+    {# Закреплённые заголовки таблиц при прокрутке #}
+    <script src="/static/sticky_head.js" defer></script>
 </body>
 </html>

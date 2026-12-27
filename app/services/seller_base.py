@@ -622,6 +622,66 @@ def build_page(operator_id: int, a_batch: str = None, b_batch: str = None, code:
                                  "team": _team_item(it["kind"], team, it["code"], mine["yes"], mine["applicable"])
                                  if team else None,
                                  "group": P.ORDER.get(status["code"], 9) if status else 9})
+    # Библиотека лучших приёмов (п.15 плана): по каждой сильной стороне — топ переписок
+    # (оценка ИИ, купившиеся раньше), с цитатой и ссылкой: «как это выглядит в живой переписке».
+    plays = []
+    _ptexts = get_transcripts([c["id"] for c in chats if c["data"]])
+    for it in T.ITEMS:
+        if it["kind"] != "strength":
+            continue
+        ex = [c for c in chats if c["data"] and c["items"][it["code"]]["state"] == "yes"]
+        if not ex:
+            continue
+        def _plays_key(c):
+            d = c["data"] or {}
+            sc = d.get("overall") if isinstance(d.get("overall"), (int, float)) else 0
+            return (sc, 1 if (c["outcome"] or {}).get("outcome") == "bought" else 0, c["id"])
+        ex.sort(key=_plays_key, reverse=True)
+        top = []
+        for c in ex[:3]:
+            itm = c["items"][it["code"]]
+            top.append({"id": c["id"], "client_name": c["client_name"], "at": c["created_at"],
+                        "batch_label": next((u["label"] for u in ups if u["batch_id"] == c["batch_id"]), None),
+                        "score": (c["data"] or {}).get("overall"),
+                        "outcome_label": (c["outcome"] or {}).get("label") or "",
+                        "quote": itm.get("quote") or "",
+                        "quote_by": quote_author(itm.get("quote") or "", _ptexts.get(c["id"]) or "", c["client_name"])
+                        if itm.get("quote") else None,
+                        "why": itm.get("why") or "",
+                        "can_open": bool(viewer) and _can_access_analysis(viewer, c["row"])})
+        plays.append({"code": it["code"], "title": it["title"], "section": it["section"], "n": len(ex), "examples": top})
+    plays.sort(key=lambda x: -x["n"])
+    plays = plays[:PLAYS_MAX_ITEMS]
+    # Личный план (п.14 плана): цель «над чем работать» и авто-проверка — доля пункта «сейчас»
+    # (окно «недавно») против загрузки, на момент которой цель поставили.
+    from app.db import get_seller_goals
+    _goal_word = {"better": "цель достигнута", "worse": "не достигнута", "maybe_better": "похоже, движется",
+                  "maybe_worse": "похоже, хуже", "same": "пока без заметных сдвигов", "few": "мало переписок, чтобы судить"}
+    goals, goal_options = [], []
+    _by_code = {r["code"]: r for r in rows["error"] + rows["strength"]}
+    _goal_codes = set()
+    for g in get_seller_goals(operator_id):
+        r = _by_code.get(g["code"])
+        if not r:
+            continue
+        _goal_codes.add(g["code"])
+        base = next((c for c in r["cells"] if c["batch_id"] == g["base_batch"]), None)
+        rec = r["recent"]
+        if base and rec and base["applicable"] and rec["applicable"]:
+            v = P.prop_verdict(base["yes"], base["applicable"], rec["yes"], rec["applicable"],
+                               good_up=T.BY_CODE[g["code"]]["kind"] == "strength")
+            status = {"code": v["code"], "label": _goal_word[v["code"]], "tone": v["tone"]}
+        else:   # на момент цели не было повода (или нет свежих загрузок) — статус пункта, как на странице
+            status = dict(r["status"] or {"code": "", "label": "пока сравнить не с чем", "tone": "muted"})
+        goals.append({"code": g["code"], "title": T.BY_CODE[g["code"]]["title"], "kind": T.BY_CODE[g["code"]]["kind"],
+                      "section": r["section"], "set_at": g["created_at"], "base_num": base["num"] if base else None,
+                      "base_label": base["label"] if base else None, "status": status, "now": r["now"]})
+    for r in rows["error"] + rows["strength"]:
+        if r["code"] in _goal_codes or r["quiet"]:
+            continue
+        if any(c["applicable"] for c in r["cells"]):   # предмет выбора — то, что хоть раз встречалось
+            goal_options.append({"code": r["code"], "title": r["title"],
+                                 "kind": T.BY_CODE[r["code"]]["kind"], "section": r["section"]})
     drill = None
     if code in T.BY_CODE and cell_batch in idx:
         dchats = [c for c in ups[idx[cell_batch]]["chats"] if c["items"][code]["state"] in ("yes", "disputed", "no", "na")]
@@ -669,6 +729,10 @@ def build_page(operator_id: int, a_batch: str = None, b_batch: str = None, code:
         "all_cols": all_table_cols(ups),
         "sel_a": i, "sel_b": j, "n_chats": len(chats), "first_at": ups[0]["at"],
         "error_rows": rows["error"], "strength_rows": rows["strength"], "drill": drill,
+        # личный план (п.14): цели со статусом проверки и список, что можно выбрать (не больше MAX_GOALS)
+        "goals": goals, "goal_options": goal_options, "goals_full": len(goals) >= MAX_GOALS,
+        # библиотека лучших приёмов (п.15): топ переписок по каждой сильной стороне, с цитатами
+        "plays": plays,
         # крупные числа карточек — выбранная загрузка; сравнение под ними — near
         "kpi": {k: {"b": b.get(k)} for k in ("overall", "chance")},
         "kpi_f4": {"b": b["reach_f4_pct"]}, "kpi_rem": {"b": b["reminders_pct"]},
@@ -683,6 +747,9 @@ def build_page(operator_id: int, a_batch: str = None, b_batch: str = None, code:
         "retag_old": [c["id"] for c in chats if c["tag_state"]["code"] in ("done", "analysis_newer") and rules_changed(c)],
     }
 
+
+MAX_GOALS = 2         # личный план: не больше двух пунктов «над чем работать» (п.14)
+PLAYS_MAX_ITEMS = 3   # библиотека приёмов: не больше трёх сильных сторон с примерами (п.15)
 
 ALL_COLS_MAX = 4      # «Все загрузки таблицей»: столько последних загрузок отдельно, ранние — одним столбцом
 

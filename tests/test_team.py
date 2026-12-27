@@ -170,6 +170,72 @@ def test_alert_needs_one_on_one(monkeypatch):
     assert "Нужна встреча 1-на-1" in t and s["name"] in t and "разобрать на встрече" in t
 
 
+def test_personal_plan_goal_check_and_limit(monkeypatch):
+    """Пункт 14: личный план — цель «исправить ошибку» со статусом авто-проверки, лимит двух пунктов, снятие."""
+    from app import db
+    from app.services import seller_base as B
+    op = None
+    batches = []
+    for batch, day, state in ((f"{_uniq('pl')}a", "01", "yes"), (f"{_uniq('pl')}b", "10", "no")):
+        batches.append(batch)
+        for i in range(6):
+            aid = _seller_chat(operator_id=op, batch=batch, created_at=f"2026-12-{day}T1{i}:00:00")
+            op = op or db.get_analysis_by_id(aid)["operator_id"]
+            _done_tag(db, aid, e_goals=state)
+    _only(monkeypatch, {op})
+    db.set_seller_goal(op, "e_goals", batches[0])            # цель поставили на загрузку 1
+    page = B.build_page(op, viewer=None, with_team=False)
+    g = page["goals"][0]
+    assert g["code"] == "e_goals" and g["base_num"] == 1
+    assert g["status"]["code"] == "better" and g["status"]["label"] == "цель достигнута"
+    assert g["now"]["yes"] == 0 and g["now"]["applicable"] == 6
+    assert page["goals_full"] is False
+    # в выборке нет уже поставленной цели; пункты, ни разу не сработавшие, не предлагаются (quiet)
+    assert not any(o["code"] == "e_goals" for o in page["goal_options"])
+    # страница: блок «Личный план» со статусом; GET и POST — одна сессия (иначе CSRF-кука чужая)
+    main = _admin()["client"]
+    t = main.get(f"/sellers/{op}?b={batches[1]}").text
+    assert "Личный план" in t and "цель достигнута" in t and 'id="plan"' in t
+    # вторая цель ставится, третья — отказ
+    tok = extract_csrf(t)
+    r = main.post(f"/sellers/{op}/goals", data={"csrf_token": tok, "code": "e_legend", "act": "add",
+                                                "back": f"/sellers/{op}?b={batches[1]}"}, follow_redirects=False)
+    assert r.status_code == 303
+    r = main.post(f"/sellers/{op}/goals", data={"csrf_token": tok, "code": "e_reminders", "act": "add",
+                                                "back": f"/sellers/{op}?b={batches[1]}"})
+    assert r.status_code == 403
+    assert len(db.get_seller_goals(op)) == 2
+    # снятие
+    t2 = main.get(f"/sellers/{op}?b={batches[1]}").text
+    r = main.post(f"/sellers/{op}/goals", data={"csrf_token": extract_csrf(t2), "code": "e_goals",
+                                                "act": "remove", "back": f"/sellers/{op}?b={batches[1]}"},
+                  follow_redirects=False)
+    assert r.status_code == 303 and [x["code"] for x in db.get_seller_goals(op)] == ["e_legend"]
+
+
+def test_plays_library_examples(monkeypatch):
+    """Пункт 15: библиотека лучших приёмов — по каждой сработавшей сильной стороне топ примеров с цитатой."""
+    from app import db
+    from app.services import seller_base as B
+    op = None
+    batch = f"{_uniq('pa')}x"
+    ids = []
+    for i in range(3):
+        aid = _seller_chat(operator_id=op, batch=batch, created_at=f"2026-12-0{i + 1}T10:00:00")
+        op = op or db.get_analysis_by_id(aid)["operator_id"]
+        _done_tag(db, aid, **({"s_warm": "yes"} if i < 2 else {}))
+        ids.append(aid)
+    _only(monkeypatch, {op})
+    page = B.build_page(op, viewer=None, with_team=False)
+    pl = next((x for x in page["plays"] if x["code"] == "s_warm"), None)
+    assert pl and pl["n"] == 2 and len(pl["examples"]) == 2
+    assert {e["id"] for e in pl["examples"]} == set(ids[:2])
+    assert all(e["quote"] == "цитата s_warm" for e in pl["examples"])
+    # страница: блок с примерами и цитатой
+    t = _admin()["client"].get(f"/sellers/{op}").text
+    assert "Лучшие приёмы" in t and 'id="plays"' in t and "цитата s_warm" in t
+
+
 def test_clean_drops_codes_nobody_had():
     from app.services import team_notes as TN
     m = {"rows": {"error": [{"code": "e_legend", "kind": "error", "n_with": 2, "few": False},

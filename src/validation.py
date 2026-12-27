@@ -121,6 +121,50 @@ def check_10_forward_attribution(chat: ParsedChat) -> None:
                 f"не вошёл в объём ({total}) — форвард потерян"
             )
 
+def check_13_duplicate_msg_ids(chat: ParsedChat) -> None:
+    """13. Дубликаты msg_id — проверка самих данных, а не внутренней сверки (п.16 плана).
+
+    Прошлые проверки 1/2/3/8 сравнивали систему с самой собой: парсер строит и сообщения,
+    и тёрны из одних данных, поэтому рассогласование они поймать не могли (тавтология).
+    Дубли id — уже сбой разбора или битый экспорт: одно и то же сообщение считается дважды.
+    """
+    seen, dups = set(), []
+    for m in chat.messages:
+        if m.msg_id in seen:
+            dups.append(m.msg_id)
+        seen.add(m.msg_id)
+    if dups:
+        raise ValidationError(
+            f"[{chat.chat_id}] check13: дубли msg_id {sorted(set(dups))[:10]} ({len(dups)} шт.)",
+            dups=len(dups),
+        )
+
+def check_14_no_whitespace_turns(chat: ParsedChat) -> None:
+    """14. Пробельные тёрны — сообщения есть, а текста нет (только пробелы).
+
+    Вложение без текста (char_count=0) — валидно (см. check10), но тёрн из одних
+    пробелов — мусор парсера: он искажает объём речи и чередование.
+    """
+    for t in chat.turns:
+        if t.char_count > 0 and not t.text.strip():
+            raise ValidationError(f"[{chat.chat_id}] check14: пробельный тёрн {t.turn_index}",
+                                  turn=t.turn_index)
+
+def numbering_gaps(chat: ParsedChat) -> Dict[str, Any]:
+    """Разрывы нумерации сообщений — НЕ провал, а справка (п.16).
+
+    Пауза в нумерации законна (удалённые сообщения), но 10+ подряд пропущенных id
+    обычно значат, что часть экспорта потерялась. Возвращаем факт — решение о
+    доверии принимает вызывающая сторона, файл не отвергаем.
+    """
+    ids = [m.msg_id for m in chat.messages if isinstance(m.msg_id, int) and m.msg_id > 0]
+    if len(ids) < 2:
+        return {"checkable": False}
+    lo, hi = min(ids), max(ids)
+    missing = (hi - lo + 1) - len(set(ids))
+    return {"checkable": True, "span": hi - lo, "missing": missing,
+            "note": missing > 10 and "в нумерации пропущено больше 10 сообщений — часть экспорта могла потеряться" or ""}
+
 DECLARED_TOLERANCE = 0.05
 
 def check_12_declared_vs_parsed(chat: ParsedChat) -> None:
@@ -156,15 +200,18 @@ def check_11_median_sanity(chat: ParsedChat) -> None:
         raise ValidationError(f"[{chat.chat_id}] check11: median present while n==0")
 
 def run_all_checks(chat: ParsedChat, verbose: bool = True) -> Dict[str, Any]:
-    """Запуск всех проверок для одного чата. Бросает при ошибке."""
+    """Запуск всех проверок для одного чата. Бросает при ошибке.
+
+    П.16: тавтологичные 1/2/3/8 (система сверяется с самой собой) и check5 (не может
+    провалиться by construction — compute_response_times уже отбирает валидные замеры)
+    убраны из прогона. Вместо них — проверки самих данных: 13 (дубли msg_id) и
+    14 (пробельные тёрны). Функции старых проверок оставлены — юзаются точечно в тестах.
+    """
     checks = [
-        ("1_message_turn_integrity", check_1_message_turn_integrity),
-        ("2_turn_alternation", check_2_turn_alternation),
-        ("3_no_empty_turns", check_3_no_empty_turns),
         ("4_monotonic_timestamps", check_4_monotonic_timestamps),
-        ("5_response_time_sanity", check_5_response_time_sanity),
         ("6_char_cross_validation", check_6_char_cross_validation),
-        ("8_turn_counts", check_8_turn_counts),
+        ("13_duplicate_msg_ids", check_13_duplicate_msg_ids),
+        ("14_no_whitespace_turns", check_14_no_whitespace_turns),
         ("9_only_two_authors", check_9_only_two_authors),
         ("10_forward_attribution", check_10_forward_attribution),
         ("11_median_sanity", check_11_median_sanity),
@@ -178,5 +225,8 @@ def run_all_checks(chat: ParsedChat, verbose: bool = True) -> Dict[str, Any]:
     cv = check_7_cross_validation_one_chat(chat)
     if verbose:
         print(f"  [OK] 7_cross_validation: {cv}")
+    gaps = numbering_gaps(chat)
+    if verbose and gaps.get("note"):
+        print(f"  [!] {gaps['note']}")
 
-    return {"status": "passed", "cross_validation": cv}
+    return {"status": "passed", "cross_validation": cv, "numbering": gaps}

@@ -5,7 +5,7 @@
 {# Вкладка «Команда» (routers/sellers.team_page): пункт × продажник по «недавно» каждого (services/seller_base.team_matrix)
    и вывод ИИ «что тренировать команде» (services/team_notes.py) — только по цифрам, без переписок. #}
 <style>
-    .tm-lede { font-size: 16px; color: #4A4F59; margin: 4px 0 0; max-width: 860px; }
+    .tm-lede { font-size: 16px; color: var(--t-soft); margin: 4px 0 0; max-width: 860px; }
     .tm-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 26px; margin-bottom: 32px; }
     .tm-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
     .tm-card h2 { font-size: 20px; font-weight: 700; color: var(--ink); margin: 0; }
@@ -20,14 +20,14 @@
               display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
     .tm-tc-head a { font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--ink); text-decoration: none; } .tm-tc-head a:hover { text-decoration: underline; }
     .tm-tc-head .tm-crit { margin-left: 4px; vertical-align: 2px; }
-    .tm-facts { margin-top: 6px; font-size: 14px; color: #4A4F59; }
+    .tm-facts { margin-top: 6px; font-size: 14px; color: var(--t-soft); }
     .tm-facts b { color: var(--ink); font-weight: 600; }
     .tm-who { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-    .tm-who span { padding: 1px 8px; border-radius: 999px; background: #FBE3E0; color: #7A2E26; font-size: 13px; cursor: help; }
-    .tm-tc-part { margin-top: 14px; padding-top: 12px; border-top: 1px solid #EFEDE7; }
+    .tm-who span { padding: 1px 8px; border-radius: 999px; background: var(--tint-red); color: var(--lose-ink); font-size: 13px; cursor: help; }
+    .tm-tc-part { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--bg-soft); }
     .tm-tc-part + .tm-tc-part { margin-top: 10px; padding-top: 0; border-top: 0; }
     .tm-tc-part span { display: block; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-    .tm-tc-part p { margin: 3px 0 0; font-size: 15px; line-height: 1.55; color: #33373F; }
+    .tm-tc-part p { margin: 3px 0 0; font-size: 15px; line-height: 1.55; color: var(--t-main); }
     .tm-do span { color: var(--win-ink); }
     .tm-keep { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     @media (max-width: 1100px) { .tm-keep { grid-template-columns: minmax(0, 1fr); } }
@@ -40,42 +40,42 @@
     .tm-empty-note { font-size: 15px; color: var(--muted); margin: 12px 0 0; }
     .tm-h2 { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 0 0 10px; }
     .tm-h2 h2 { font-size: 22px; font-weight: 700; color: var(--ink); margin: 0; }
-    .tm-h2 p { font-size: 15px; color: #4A4F59; margin: 2px 0 0; }
+    .tm-h2 p { font-size: 15px; color: var(--t-soft); margin: 2px 0 0; }
     .tm-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); white-space: nowrap; }
     .tm-box { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-bottom: 32px; }
     .tm-scroll { overflow-x: auto; }
     .tm-t { width: 100%; border-collapse: collapse; font-size: 15px; table-layout: fixed; }
     .tm-t col.c-item { width: 320px; } .tm-t col.c-op { width: 108px; } .tm-t col.c-team { width: 120px; } .tm-t col.c-n { width: 96px; }
-    .tm-t thead th { padding: 12px 6px; background: #FAF9F6; border-bottom: 1px solid var(--line); font-weight: 600; color: var(--ink);
+    .tm-t thead th { padding: 12px 6px; background: var(--bg-soft); border-bottom: 1px solid var(--line); font-weight: 600; color: var(--ink);
                      text-align: center; vertical-align: bottom; font-size: 14px; }
     .tm-t thead th:first-child { text-align: left; padding-left: 20px; }
     .tm-t thead th a { color: var(--ink); text-decoration: none; } .tm-t thead th a:hover { text-decoration: underline; }
     .tm-t thead th span { display: block; font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
     .tm-t thead th.tm-team { border-left: 1px solid var(--line); }
-    .tm-t td { padding: 8px 6px; text-align: center; border-top: 1px solid #F0EEE9; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .tm-t td { padding: 8px 6px; text-align: center; border-top: 1px solid var(--bg-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
     .tm-t td.tm-it { text-align: left; padding: 12px 12px 12px 20px; white-space: normal; }
     .tm-t td.tm-team { border-left: 1px solid var(--line); font-weight: 600; color: var(--ink); }
     .tm-t td.tm-team small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
     .tm-it b { display: block; font-weight: 500; color: var(--ink); }
     .tm-sec { font-size: 13px; color: var(--muted); }
-    .tm-crit { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--lose-ink); background: #FDECEC; cursor: help; }
+    .tm-crit { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--lose-ink); background: var(--tint-red); cursor: help; }
     .tm-few { display: inline-block; margin-left: 6px; font-size: 12px; color: var(--muted); cursor: help; }
-    .tm-grp td { text-align: left; padding: 14px 20px 6px; font-size: 14px; font-weight: 600; color: #4A4F59; background: transparent; border-top: 1px solid var(--line); }
+    .tm-grp td { text-align: left; padding: 14px 20px 6px; font-size: 14px; font-weight: 600; color: var(--t-soft); background: transparent; border-top: 1px solid var(--line); }
     .tm-grp td span { font-weight: 400; color: var(--muted); }
     .tm-t tbody tr:first-child.tm-grp td { border-top: 0; }
-    .tm-hc { display: inline-block; min-width: 70px; padding: 6px 8px; border-radius: 8px; font-size: 14px; color: #4A4F59; text-decoration: none; }
-    a.tm-hc:hover { box-shadow: inset 0 0 0 1px #9CA3AF; }
-    .tm-hc.na { color: var(--muted); } .tm-hc.l0 { color: var(--muted); background: #F1EFEA; }
-    .tm-hc.lose.l1 { background: #FBE3E0; color: #7A2E26; } .tm-hc.lose.l2 { background: #F5C2BC; color: #6B241D; font-weight: 600; } .tm-hc.lose.l3 { background: #EE9E95; color: #5A1A14; font-weight: 600; }
-    .tm-hc.win.l1 { background: #E1F1E6; color: #24573A; } .tm-hc.win.l2 { background: #BFE0CB; color: #1D4A31; font-weight: 600; } .tm-hc.win.l3 { background: #96CBA9; color: #163D27; font-weight: 600; }
+    .tm-hc { display: inline-block; min-width: 70px; padding: 6px 8px; border-radius: 8px; font-size: 14px; color: var(--t-soft); text-decoration: none; }
+    a.tm-hc:hover { box-shadow: inset 0 0 0 1px var(--t-faint); }
+    .tm-hc.na { color: var(--muted); } .tm-hc.l0 { color: var(--muted); background: var(--bg-soft); }
+    .tm-hc.lose.l1 { background: var(--tint-red); color: var(--lose-ink); } .tm-hc.lose.l2 { background: var(--tint-red-mid); color: #6B241D; font-weight: 600; } .tm-hc.lose.l3 { background: var(--tint-red-mid); color: #5A1A14; font-weight: 600; }
+    .tm-hc.win.l1 { background: var(--tint-green); color: #24573A; } .tm-hc.win.l2 { background: var(--tint-green); color: #1D4A31; font-weight: 600; } .tm-hc.win.l3 { background: #96CBA9; color: #163D27; font-weight: 600; }
     .tm-key { display: inline-block; width: 14px; height: 14px; min-width: 0; padding: 0; border-radius: 4px; vertical-align: -2px; margin-right: 4px; }
     /* Стрелка динамики по загрузкам (п.11): у цифры продажника — «исправляется» / «ухудшается» */
     .tm-arw { margin-left: 4px; font-weight: 700; font-size: 13px; }
-    .tm-arw.win { color: #1D6B45; } .tm-arw.lose { color: #8A1F17; }
+    .tm-arw.win { color: #1D6B45; } .tm-arw.lose { color: var(--lose-ink); }
     .tm-quiet { border-top: 1px solid var(--line); padding: 14px 20px; }
-    .tm-quiet summary { cursor: pointer; font-size: 15px; color: #4A4F59; }
+    .tm-quiet summary { cursor: pointer; font-size: 15px; color: var(--t-soft); }
     .tm-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-    .tm-chip { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; color: #4A4F59; }
+    .tm-chip { padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; color: var(--t-soft); }
 </style>
 <div class="py-8">
     {% set tab = 'team' %}{% include "_sellers_tabs.html" %}

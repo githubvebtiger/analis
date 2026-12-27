@@ -218,6 +218,29 @@ def get_team_note(key: str = "team") -> Optional[Dict]:
     return d
 
 
+def get_seller_goals(operator_id: int) -> List[Dict]:
+    """Личный план продажника (п.14): пункты «над чем работать», в порядке постановки."""
+    with _db() as conn:
+        rows = conn.execute("SELECT code, base_batch, created_at FROM seller_goals WHERE operator_id = ? "
+                            "ORDER BY created_at", (int(operator_id),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def set_seller_goal(operator_id: int, code: str, base_batch: Optional[str]) -> None:
+    """Поставить цель. Пересстановка обновляет base_batch (сравнение — с нового момента)."""
+    with _db() as conn:
+        conn.execute("""INSERT INTO seller_goals (operator_id, code, base_batch, created_at) VALUES (?, ?, ?, ?)
+                        ON CONFLICT(operator_id, code) DO UPDATE SET base_batch = excluded.base_batch,
+                          created_at = excluded.created_at""",
+                     (int(operator_id), code, base_batch, datetime.now().isoformat()))
+
+
+def remove_seller_goal(operator_id: int, code: str) -> None:
+    """Снять цель из личного плана."""
+    with _db() as conn:
+        conn.execute("DELETE FROM seller_goals WHERE operator_id = ? AND code = ?", (int(operator_id), code))
+
+
 def get_seller_rows(operator_id: Optional[int] = None) -> List[Dict]:
     """Переписки продажников (этап 2) с полями для базы: разбор ИИ, метрики, исход, текст есть ли."""
     sql = f"""

@@ -373,7 +373,7 @@ var BUDGET_NOTE = {{ (budget_note or '') | tojson }};
     .rs-sum { font-size: 16px; color: var(--ink); }
     .rs-msg { font-size: 15px; color: var(--ink); margin-top: 10px; } .rs-msg:empty { display: none; } .rs-msg.bad { color: var(--lose-ink); }
     .rs-note { font-size: 14px; color: var(--muted); margin: 16px 0 0; }
-    .regen-track { height: 8px; background: #EFEDE7; border-radius: 4px; overflow: hidden; }
+    .regen-track { height: 8px; background: var(--bg-soft); border-radius: 4px; overflow: hidden; }
     .regen-fill { height: 100%; background: var(--primary); transform-origin: left; transition: transform .3s ease-out; }
 </style>
 {% endblock %}

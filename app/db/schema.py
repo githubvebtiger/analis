@@ -408,6 +408,15 @@ _SELLER_TABLES = """
         created_at TEXT,
         PRIMARY KEY (operator_id, batch_id)
     );
+    -- Личный план продажника (п.14 плана): 1–2 пункта «над чем работать» с отметкой загрузки на момент цели;
+    -- проверка — при следующей загрузке: доля пункта «сейчас» против «на момент цели»
+    CREATE TABLE IF NOT EXISTS seller_goals (
+        operator_id INTEGER NOT NULL,
+        code TEXT NOT NULL,
+        base_batch TEXT,
+        created_at TEXT,
+        PRIMARY KEY (operator_id, code)
+    );
     -- Вывод ИИ «что тренировать команде» (services/team_notes.py): одна запись, src — отметка цифр, по которым писали
     CREATE TABLE IF NOT EXISTS team_notes (
         key TEXT PRIMARY KEY,

@@ -13,10 +13,10 @@
     .sl-meta { font-size: 15px; color: var(--muted); margin-top: 2px; }
     .sl-pill { display: inline-block; padding: 3px 10px; border-radius: 9999px; font-size: 14px; font-weight: 500; white-space: nowrap; }
     .sl-pill.win { background: var(--win-bg); color: var(--win-ink); } .sl-pill.lose { background: var(--lose-bg); color: var(--lose-ink); }
-    .sl-pill.muted { background: #EFEDE7; color: #3F434B; }
+    .sl-pill.muted { background: var(--bg-soft); color: var(--t-main); }
     /* Цифры последней загрузки — строками: подпись · число · изменение к «до этого»; так всё в одну строку и столбцы ровные */
     .sl-kpis { width: 100%; border-collapse: collapse; margin: 16px 0 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-    .sl-kpis tr + tr > * { border-top: 1px solid #EFEDE7; }
+    .sl-kpis tr + tr > * { border-top: 1px solid var(--bg-soft); }
     .sl-kpis th { width: 1%; padding: 7px 16px 7px 0; text-align: left; font-size: 15px; font-weight: 400; color: var(--muted); white-space: nowrap; cursor: help; }
     .sl-kpis td { padding: 7px 0; white-space: nowrap; }
     .sl-kpis td.v { width: 1%; padding-right: 18px; font-size: 17px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -36,10 +36,10 @@
     .sl-was.win { color: var(--win-ink); } .sl-was.lose { color: var(--lose-ink); }
     .sl-was.muted { color: var(--muted); font-weight: 400; }
     .sl-items { list-style: none; margin: 0; padding: 0; }
-    .sl-it a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 8px; margin: 0 -8px; border-radius: 10px; text-decoration: none; color: #33373F; }
-    .sl-it a:hover { background: #F4F3EF; }
+    .sl-it a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 8px; margin: 0 -8px; border-radius: 10px; text-decoration: none; color: var(--t-main); }
+    .sl-it a:hover { background: var(--bg-soft); }
     .sl-it .t { font-size: 15px; line-height: 1.35; }
-    .sl-pill.maybe { background: transparent; box-shadow: inset 0 0 0 1px #CFCBC2; color: #4A4F59; }
+    .sl-pill.maybe { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--t-soft); }
     /* Алерт руководителю (п.12): твёрдое ухудшение — «нужна встреча 1-на-1» */
     .sl-alert { padding: 18px 24px; margin-bottom: 20px; }
     .sl-alert h2 { margin: 0; font-size: 17px; font-weight: 700; color: var(--lose-ink); display: flex; align-items: center; gap: 8px; }
@@ -47,7 +47,7 @@
     .sl-alert .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; font-size: 15px; }
     .sl-alert .row a { font-weight: 700; color: var(--ink); text-decoration: none; }
     .sl-alert .row a:hover { text-decoration: underline; }
-    .sl-alert .why { color: #4A4F59; }
+    .sl-alert .why { color: var(--t-soft); }
     .sl-alert .todo { font-size: 13px; font-weight: 600; color: var(--lose-ink); white-space: nowrap; }
 </style>
 <div class="py-8">

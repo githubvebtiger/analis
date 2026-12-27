@@ -228,6 +228,35 @@ async def tag_run(request: Request, operator_id: int, ids: str = Form(""), back:
     return RedirectResponse(url=_with(_back(back), tg="started" if n else "busy"), status_code=303)
 
 
+@router.post("/sellers/{operator_id}/goals")
+async def goals_edit(request: Request, operator_id: int, code: str = Form(""), act: str = Form("add"),
+                     back: str = Form("")):
+    """Личный план (п.14): добавить цель «над чем работать» (не больше двух) или снять.
+    Момент цели — выбранная на странице загрузка: по ней потом проверяют «достигнута / нет»."""
+    user, deny = _gate(request)
+    if deny:
+        return deny
+    # момент цели — загрузка, выбранная на странице (?b=<batch>); без параметра — последняя
+    from urllib.parse import parse_qs, urlparse
+    batch = (parse_qs(urlparse(back or "").query).get("b") or [None])[0]
+    page = await run_in_threadpool(B.build_page, operator_id, b_batch=batch, viewer=user, with_team=False)
+    if not page:
+        return _error_page(request, 404, errors.SELLER_NOT_FOUND)
+    if code not in T.BY_CODE:
+        return _error_page(request, 400, "Такого пункта в справочнике нет — обновите страницу.")
+    batch = page["uploads"][page["sel_b"]]["batch_id"]
+    if act == "remove":
+        from app.db import remove_seller_goal
+        remove_seller_goal(operator_id, code)
+        return RedirectResponse(url=_back(back), status_code=303)
+    from app.db import get_seller_goals, set_seller_goal
+    have = {g["code"] for g in get_seller_goals(operator_id)}
+    if code not in have and len(have) >= B.MAX_GOALS:
+        return _error_page(request, 403, "В личном плане уже два пункта — сначала уберите один.")
+    set_seller_goal(operator_id, code, batch)
+    return RedirectResponse(url=_back(back), status_code=303)
+
+
 @router.post("/sellers/{operator_id}/note/{batch_id}")
 async def note_refresh(request: Request, operator_id: int, batch_id: str, back: str = Form("")):
     user, deny = _gate(request)

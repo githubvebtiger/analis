@@ -24,35 +24,35 @@
     .bf-sub { margin-top: 4px; font-size: 15px; color: var(--muted); }
     .bf-count { flex: none; font-size: 15px; color: var(--muted); white-space: nowrap; }
     .bf-count b { font-size: 26px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
-    .bf-track { height: 10px; margin-top: 16px; border-radius: 9999px; background: #EFEDE7; overflow: hidden; }
+    .bf-track { height: 10px; margin-top: 16px; border-radius: 9999px; background: var(--bg-soft); overflow: hidden; }
     .bf-bar { display: block; height: 100%; border-radius: 9999px; background: var(--ink); transition: width .4s ease-out; }
     .bf-card[data-bf-state="done"] .bf-bar { background: var(--win); }
     .bf-card[data-bf-state="interrupted"] .bf-bar { background: #C08A2B; }
     .bf-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--muted); }
     .bf-meta b { font-weight: 600; color: var(--ink); }
-    .bf-recent { margin: 16px 0 0; padding: 14px 0 0; list-style: none; border-top: 1px solid #F0EEE9; display: grid; gap: 8px; }
+    .bf-recent { margin: 16px 0 0; padding: 14px 0 0; list-style: none; border-top: 1px solid var(--bg-soft); display: grid; gap: 8px; }
     .bf-recent:empty { display: none; }
     .bf-recent::before { content: "Только что"; font-size: 13px; font-weight: 600; color: var(--muted); }
     .bf-card:not([data-bf-state="running"]) .bf-recent::before { content: "Последние"; }
     .bf-recent li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 15px; }
     .bf-recent .bf-name { font-weight: 600; color: var(--ink); text-decoration: none; }
     .bf-recent .bf-name:hover { color: var(--primary); text-decoration: underline; }
-    .bf-recent .bf-why { color: #4A4F59; }
+    .bf-recent .bf-why { color: var(--t-soft); }
     @media (prefers-reduced-motion: reduce) { .bf-bar { transition: none; } }
 
     /* Таблица переписок — как на «Внимание» */
     .rs-list-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 8px 0 12px; scroll-margin-top: 90px; }
     .rs-list-head h2 { margin: 0; font-size: 22px; font-weight: 700; }
     .rs-seg { display: flex; flex-wrap: wrap; gap: 6px; }
-    .rs-seg a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9999px; border: 1px solid var(--line); background: #fff;
-                font-size: 14px; font-weight: 600; color: #3F434B; text-decoration: none; }
+    .rs-seg a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 9999px; border: 1px solid var(--line); background: var(--surface);
+                font-size: 14px; font-weight: 600; color: var(--t-main); text-decoration: none; }
     .rs-seg a:hover { border-color: #C9C5BC; color: var(--ink); }
     .rs-seg a[aria-current="page"] { background: var(--ink); border-color: var(--ink); color: #fff; }
     .rs-seg .n { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
     .rs-seg a[aria-current="page"] .n { color: rgba(255,255,255,.72); }
-    .rs-chip { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 6px 8px 6px 14px; border-radius: 9999px; background: #F1EFEA; font-size: 15px; }
+    .rs-chip { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 6px 8px 6px 14px; border-radius: 9999px; background: var(--bg-soft); font-size: 15px; }
     .rs-chip a { display: inline-flex; padding: 3px; border-radius: 9999px; color: var(--muted); }
-    .rs-chip a:hover { background: #E4E1D9; color: var(--ink); }
+    .rs-chip a:hover { background: var(--line); color: var(--ink); }
     .rs-table td { font-size: 16px; }
     .rs-table td .btn-secondary { font-size: 14px; }
     .rs-table .rs-name { font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
@@ -62,7 +62,7 @@
     .rs-table .rs-who { width: 240px; min-width: 220px; }
     .rs-table .rs-who .rs-name { overflow-wrap: normal; }
     .rs-table .rs-meta { margin-top: 2px; font-size: 14px; color: var(--muted); }
-    .rs-table .rs-meta b { font-weight: 600; color: #33373F; }
+    .rs-table .rs-meta b { font-weight: 600; color: var(--t-main); }
     .rs-table .oc { gap: 6px; }
     .rs-table .oc-pill { padding: 2px 10px; font-size: 14px; }
     .rs-table .oc-code { font-size: 16px; }
@@ -78,11 +78,11 @@
     .tt-rows { margin-top: 14px; display: grid; gap: 10px; }
     .tt-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; font-size: 15px; }
     .tt-tag { font-weight: 600; color: var(--ink); }
-    .tt-nums { color: #4A4F59; font-variant-numeric: tabular-nums; }
+    .tt-nums { color: var(--t-soft); font-variant-numeric: tabular-nums; }
     .tt-delta { padding: 2px 10px; border-radius: 9999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-    .tt-delta.bad { background: #FDECEC; color: #B03A2E; }
-    .tt-delta.good { background: #E9F6EE; color: #1E7B4B; }
-    .tt-delta.flat { background: #F1EFEA; color: var(--muted); }
+    .tt-delta.bad { background: var(--tint-red); color: #B03A2E; }
+    .tt-delta.good { background: var(--tint-green); color: #1E7B4B; }
+    .tt-delta.flat { background: var(--bg-soft); color: var(--muted); }
 </style>
 
 {% macro chats_word(n) -%}

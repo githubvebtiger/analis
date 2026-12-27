@@ -50,7 +50,7 @@
         .an-name a:hover { text-decoration: underline; }
         .an-name a.untitled { font-weight: 500; color: var(--muted); }
         .an-edit { all: unset; cursor: pointer; display: inline-flex; padding: 5px; border-radius: 6px; color: var(--muted); flex: none; }
-        .an-edit:hover { color: var(--ink); background: #EFEDE7; }
+        .an-edit:hover { color: var(--ink); background: var(--bg-soft); }
         .an-edit:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
         .an-edit:active, .an-cancel:active { transform: scale(.96); }
         .an-search { flex: 0 1 240px; min-width: 180px; } .an-search .field { width: 100%; }
@@ -69,11 +69,11 @@
         /* Выборочная загрузка (curated): набрана вручную — сравнение в динамике предупредит об артефакте отбора */
         .an-cur { font-size: 11px; color: var(--muted); border: 1px dashed #C9C4BA; border-radius: 6px; padding: 1px 6px; flex: none; }
         .an-cur-btn { all: unset; cursor: pointer; font-size: 11px; color: var(--muted); padding: 4px 6px; border-radius: 6px; flex: none; }
-        .an-cur-btn:hover { color: var(--ink); background: #EFEDE7; }
+        .an-cur-btn:hover { color: var(--ink); background: var(--bg-soft); }
         .an-cur-btn.on { color: var(--primary); }
         /* Удаление — тихая иконка, красная только при наведении: не бросается в глаза в каждой строке */
         .an-del { all: unset; cursor: pointer; display: inline-flex; padding: 7px; border-radius: 8px; color: var(--muted); }
-        .an-del:hover { color: #B42318; background: #FDECEA; }
+        .an-del:hover { color: var(--danger); background: #FDECEA; }
         .an-del:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
     </style>
 
