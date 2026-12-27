@@ -5,10 +5,36 @@ from typing import Optional
 from .models import ParsedChat, ChatMetrics, ResponseTimeSample, ClientProfile
 from .turns import compute_response_times
 
+def _count_attachments(chat: ParsedChat) -> tuple:
+    """Сколько вложений без текста и голосовых — по признакам всех парсеров:
+    VK web — список строк-вложений; VK — флаг attachment_only; Telegram PDF — строка
+    «Вложение: аудио, файл, стикер»; Telegram JSON — сообщение с пустым текстом.
+    → (n_attachments, n_voice)."""
+    n_att = n_voice = 0
+    for m in chat.messages:
+        raw = getattr(m, "raw", None)
+        if not isinstance(raw, dict):
+            continue
+        atts = raw.get("attachments") or []
+        kind = str(raw.get("attachment") or "").lower()
+        if atts:
+            n_att += len(atts)
+        elif kind:
+            n_att += 1
+            if "аудио" in kind or "voice" in kind or "голосов" in kind:
+                n_voice += 1
+        elif raw.get("attachment_only"):
+            n_att += 1
+        elif isinstance(raw.get("text"), str) and not raw.get("text").strip() and not m.is_forward:
+            n_att += 1   # Telegram JSON: пустой текст — вложение (фото, стикер, голосовое)
+    return n_att, n_voice
+
+
 def compute_chat_metrics(chat: ParsedChat) -> ChatMetrics:
     """Считает метрики строго по одной переписке."""
-    # Response times (operator replies to client)
-    samples = compute_response_times(chat)
+    # Response times (operator replies to client); отброшенное считаем, а не теряем молча
+    dropped: dict = {}
+    samples = compute_response_times(chat, dropped=dropped)
     resp_times = [s[2] for s in samples]
 
     n = len(resp_times)
@@ -24,6 +50,7 @@ def compute_chat_metrics(chat: ParsedChat) -> ChatMetrics:
     chars_op = chat.total_chars_operator
     chars_cl = chat.total_chars_client
     ratio = (chars_op / chars_cl) if chars_cl > 0 else None   # собеседник без текста: делить не на что
+    n_att, n_voice = _count_attachments(chat)
 
     return ChatMetrics(
         chat_id=chat.chat_id,
@@ -34,7 +61,11 @@ def compute_chat_metrics(chat: ParsedChat) -> ChatMetrics:
         n_response=n,
         chars_operator=chars_op,
         chars_client=chars_cl,
-        ratio_operator_over_client=ratio
+        ratio_operator_over_client=ratio,
+        n_dropped_negative=dropped.get("dropped_negative", 0),
+        n_dropped_gap=dropped.get("dropped_gap", 0),
+        n_attachments=n_att,
+        n_voice=n_voice,
     )
 
 def format_seconds(sec: Optional[float]) -> str:

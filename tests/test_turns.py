@@ -91,3 +91,40 @@ def test_session_gap_excludes_long_pauses():
     samples = compute_response_times(chat, session_gap_seconds=2 * 3600)
     assert len(samples) == 1
     assert samples[0][2] == 120
+
+
+def test_dropped_counter_counts_excluded_intervals():
+    """Отброшенное интервалы считаются: delta < 0 (кривые часы) и паузы > порога сессии."""
+    base = datetime(2025, 1, 1, 10, 0)
+    msgs = [
+        RawMessage(1, base, "client", "hi"),
+        RawMessage(2, base + timedelta(minutes=2), "operator", "hey"),               # ответ 120 с
+        RawMessage(3, base + timedelta(hours=10), "client", "still there?"),         # пауза ~9ч > 2ч
+        RawMessage(4, base + timedelta(hours=19), "operator", "yes"),                # межсессионная пауза
+        RawMessage(5, base + timedelta(hours=20), "client", "ок"),
+        RawMessage(6, base + timedelta(hours=19, minutes=58), "operator", "oops"),   # delta < 0 — кривые часы
+    ]
+    chat = ParsedChat("t", "c", "Я", msgs)
+    attach_turns_to_chat(chat)
+    dropped = {}
+    samples = compute_response_times(chat, session_gap_seconds=2 * 3600, dropped=dropped)
+    assert len(samples) == 1
+    assert dropped == {"dropped_negative": 1, "dropped_gap": 1}
+
+
+def test_metrics_carry_dropped_counters():
+    """Счётчики доходят до ChatMetrics (и оттуда — в metrics_json)."""
+    from src.metrics import compute_chat_metrics
+    base = datetime(2025, 1, 1, 10, 0)
+    msgs = [
+        RawMessage(1, base, "client", "hi"),
+        RawMessage(2, base + timedelta(minutes=2), "operator", "hey"),
+        RawMessage(3, base + timedelta(hours=10), "client", "still there?"),
+        RawMessage(4, base + timedelta(hours=19), "operator", "yes"),   # ответ через 9ч — межсессионная пауза
+    ]
+    chat = ParsedChat("t", "c", "Я", msgs)
+    attach_turns_to_chat(chat)
+    m = compute_chat_metrics(chat)
+    assert m.n_dropped_gap == 1          # 9ч > 2ч — не время ответа
+    assert m.n_dropped_negative == 0
+    assert m.n_response == 1

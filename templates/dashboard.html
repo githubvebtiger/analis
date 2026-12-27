@@ -600,6 +600,7 @@
     </div>
     {% if ai_notice %}<div class="rp-error" style="margin-top: 14px">{{ ai_notice }}</div>{% endif %}
     {% if notice %}<div class="rp-notice"><i data-lucide="info" class="w-4 h-4 mt-px flex-shrink-0"></i><span>{{ notice }}</span></div>{% endif %}
+    {% if old_notice %}<div class="rp-notice"><i data-lucide="calendar" class="w-4 h-4 mt-px flex-shrink-0"></i><span>{{ old_notice }}</span></div>{% endif %}
 
     <div class="rp-nav">
         <nav aria-label="Разделы отчёта">
@@ -683,8 +684,8 @@
                 <div class="rp-detail-headrow">
                     <div class="min-w-0">
                         <div class="rp-eyebrow">Разбор переписки{% if is_group %} {{ loop.index }} из {{ results | length }}{% endif %}</div>
-                        <h2>{{ cn }}</h2>
-                        <div class="rp-muted" style="margin-top: 4px">{{ r.original_filename or '—' }}{% if r.msg_count %} · {{ r.msg_count }} {{ fmt.plural(r.msg_count, 'сообщение', 'сообщения', 'сообщений') }}{% endif %}{% if r.analysis_id %} · <a href="/compare?a={{ r.analysis_id }}" class="rp-link" title="Сравнить эту переписку с другой — этого или другого оператора">Сравнить с другой перепиской</a>{% endif %}</div>
+                        <h2>{{ cn }}{% if r.similar_client %} <span style="font-size: 12px; color: #4A4F59; border: 1px dashed #C9C4BA; border-radius: 6px; padding: 1px 6px" title="Возможно, это тот же клиент, что «{{ r.similar_client }}», но имя записано иначе — профиль клиента распался на два. Проверьте имя при следующей загрузке">похоже на «{{ r.similar_client }}»</span>{% endif %}</h2>
+                        <div class="rp-muted" style="margin-top: 4px">{{ r.original_filename or '—' }}{% if r.msg_count %} · {{ r.msg_count }} {{ fmt.plural(r.msg_count, 'сообщение', 'сообщения', 'сообщений') }}{% endif %}{% if r.msg_missed %} · <span class="rp-days-bad" title="В файле заявлено {{ (r.msg_count or 0) + r.msg_missed }}, распознано {{ r.msg_count or 0 }}. Страницы экспорта режут сообщения на границах — часть текста могла попасть в соседнее сообщение">не распознано {{ r.msg_missed }}</span>{% endif %}{% if r.analysis_id %} · <a href="/compare?a={{ r.analysis_id }}" class="rp-link" title="Сравнить эту переписку с другой — этого или другого оператора">Сравнить с другой перепиской</a>{% endif %}</div>
                     </div>
                     {% if r.analysis_id %}
                     <form method="post" action="/analysis/{{ r.analysis_id }}/interim" class="rp-interim">
@@ -795,17 +796,18 @@
                             <h3 class="rp-h3" style="margin-bottom: 4px">Соотношение текста</h3>
                             <div class="rp-mini-note">
                                 <span>Символы оператора и собеседника; пересланное засчитывается переславшему</span>
-                                {{ info_tip('<b>Соотношение текста.</b> Коэффициент = символы оператора / символы клиента (len с пробелами и переносами). Пересланное третьим лицом засчитывается переславшей стороне. Коэффициент &gt;1 — оператор пишет больше клиента.<a href="/methodology" class="pop-link">Методичка, разд. 1–2 →</a>') }}
+                                {{ info_tip('<b>Соотношение текста.</b> Коэффициент = символы оператора / символы клиента (len с пробелами и переносами). Пересланное третьим лицом засчитывается переславшей стороне. Коэффициент &gt;1 — оператор пишет больше клиента. Вложения (фото, стикеры, голосовые, файлы) в объём текста не входят — их число в последнем столбце.<a href="/methodology" class="pop-link">Методичка, разд. 1–2 →</a>') }}
                             </div>
                             <div class="rp-mini">
                                 <table>
-                                    <thead><tr><th>Собеседник</th><th>Оператор</th><th>Собеседник</th><th title="Отношение символов оператора к символам клиента">Пишет больше, ×</th></tr></thead>
+                                    <thead><tr><th>Собеседник</th><th>Оператор</th><th>Собеседник</th><th title="Отношение символов оператора к символам клиента">Пишет больше, ×</th><th title="Сообщения без текста: фото, стикеры, голосовые, файлы. В объём текста не входят">Вложения</th></tr></thead>
                                     <tbody>
                                         {% for r in results %}
-                                        {% set m = r.metrics or {} %}<tr><td>{{ r.chat.client_name or '—' }}</td><td>{{ fmt.num(m.chars_operator) }}</td><td>{{ fmt.num(m.chars_client) }}</td><td>{% if m.chars_client %}{{ m.ratio_operator_over_client | ratio }}{% elif m.chars_operator %}∞{% else %}—{% endif %}</td></tr>
+                                        {% set m = r.metrics or {} %}<tr><td>{{ r.chat.client_name or '—' }}</td><td>{{ fmt.num(m.chars_operator) }}</td><td>{{ fmt.num(m.chars_client) }}</td><td>{% if m.chars_client %}{{ m.ratio_operator_over_client | ratio }}{% elif m.chars_operator %}∞{% else %}—{% endif %}</td><td>{% if m.n_attachments is not none %}{{ m.n_attachments or 0 }}{% if m.n_voice %}<span class="an-of" title="Голосовых: {{ m.n_voice }}">· голос. {{ m.n_voice }}</span>{% endif %}{% else %}—{% endif %}</td></tr>
                                         {% endfor %}
                                         {% if is_group %}
-                                        <tr class="total"><td>Итого</td><td>{{ fmt.num(analysis.total_op_chars) }}</td><td>{{ fmt.num(analysis.total_cl_chars | default(0)) }}</td><td>{{ (analysis.avg_ratio | default(0)) | ratio if analysis.total_cl_chars else '∞' }}</td></tr>
+                                        {% set att_sum = results | map(attribute='metrics') | map(attribute='n_attachments') | select | sum %}
+                                        <tr class="total"><td>Итого</td><td>{{ fmt.num(analysis.total_op_chars) }}</td><td>{{ fmt.num(analysis.total_cl_chars | default(0)) }}</td><td>{{ (analysis.avg_ratio | default(0)) | ratio if analysis.total_cl_chars else '∞' }}</td><td>{{ att_sum or 0 }}</td></tr>
                                         {% endif %}
                                     </tbody>
                                 </table>

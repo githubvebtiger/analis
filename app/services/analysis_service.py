@@ -34,14 +34,16 @@ from app.errors import NoMessagesError, UploadFileError, upload_reason
 logger = logging.getLogger("analis.upload")
 
 
-def _load_chat(tmp_path: Path, orig_name: str, client_name: str | None) -> ParsedChat:
+def _load_chat(tmp_path: Path, orig_name: str, client_name: str | None, operator_aliases: List[str] | None = None) -> ParsedChat:
     # Имена файлов с macOS — в NFD («й» = «и» + знак краткости): приводим к NFC,
     # иначе имя собеседника не совпадёт с тем же именем в тексте переписки
     orig_name = unicodedata.normalize("NFC", orig_name or "")
     client_name = unicodedata.normalize("NFC", client_name) if client_name else client_name
     suffix = (tmp_path.suffix or Path(orig_name).suffix or "").lower()
     if suffix == ".json":
-        aliases = ["Я", "я", "Me", "me"]
+        # П.21: алиасы оператора — из имени, выбранного в форме (плюс привычные «Я»/«Me»):
+        # раньше список был захардкожен, и оператор с другим именем уходил в собеседника
+        aliases = list(operator_aliases or []) + ["Я", "я", "Me", "me"]
         chat = load_telegram_json(
             tmp_path,
             chat_id=f"tg:{tmp_path.stem}",
@@ -76,9 +78,12 @@ def _load_chat(tmp_path: Path, orig_name: str, client_name: str | None) -> Parse
     return chat
 
 
-def process_uploaded_pdfs(files: List[UploadFile], client_names: List[str] | None = None) -> dict:
+def process_uploaded_pdfs(files: List[UploadFile], client_names: List[str] | None = None,
+                          operator_aliases: List[str] | None = None) -> dict:
     """
     Core processing logic for uploaded VK PDFs or Telegram JSON exports.
+    operator_aliases — имена/ники оператора из формы загрузки (п.21): по ним Telegram JSON
+    распознаёт, где оператор, а где собеседник. None — прежние дефолты («Я»/«Me»).
     Returns rich analysis result (same structure as before for compatibility).
     """
     chats: List[ParsedChat] = []
@@ -97,7 +102,7 @@ def process_uploaded_pdfs(files: List[UploadFile], client_names: List[str] | Non
             try:
                 if tmp_path.stat().st_size == 0:
                     raise NoMessagesError("empty")
-                chat = _load_chat(tmp_path, orig_name, cname)
+                chat = _load_chat(tmp_path, orig_name, cname, operator_aliases)
                 if not chat.messages:
                     raise NoMessagesError("none")
                 if not any(m.author == "operator" for m in chat.messages):
@@ -205,6 +210,10 @@ def _serialize_metrics(m) -> dict:
         "chars_operator": m.chars_operator,
         "chars_client": m.chars_client,
         "ratio_operator_over_client": m.ratio_operator_over_client,
+        "n_dropped_negative": getattr(m, "n_dropped_negative", 0),
+        "n_dropped_gap": getattr(m, "n_dropped_gap", 0),
+        "n_attachments": getattr(m, "n_attachments", 0),
+        "n_voice": getattr(m, "n_voice", 0),
     }
 
 

@@ -429,10 +429,21 @@ def load_vk_pdf(pdf_path: Path, client_name: str | None = None) -> ParsedChat:
     chat.forwarded_messages = forwards
     chat.echo_quotes = echo_quotes
 
-    logger.info(
-        "Parsed %s: client=%r declared=%d parsed=%d forwards=%d echo=%d",
-        pdf_path.name, client_name, declared_count, len(messages), len(forwards), len(echo_quotes),
-    )
+    if declared_count and declared_count != len(messages):
+        # Расхождение с заявленным в файле: страницы режут сообщения на границах и рождают
+        # пустые слоты у голых меток (±1–2 на чат, допуск check_12 — 5%). Видно в журнале,
+        # чтобы сверять с файлом, не открывая отчёт.
+        logger.warning(
+            "Parsed %s: declared=%d parsed=%d (diff %+d) forwards=%d echo=%d — "
+            "page boundaries split/merge bubbles; report shows the missed count",
+            pdf_path.name, declared_count, len(messages), len(messages) - declared_count,
+            len(forwards), len(echo_quotes),
+        )
+    else:
+        logger.info(
+            "Parsed %s: client=%r declared=%d parsed=%d forwards=%d echo=%d",
+            pdf_path.name, client_name, declared_count, len(messages), len(forwards), len(echo_quotes),
+        )
     return chat
 
 

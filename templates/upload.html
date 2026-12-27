@@ -55,7 +55,7 @@
                 <span></span>
             </div>
 
-            <form action="/analyze" method="post" enctype="multipart/form-data" class="space-y-5">
+            <form action="/analyze" method="post" enctype="multipart/form-data" class="space-y-5" id="upload-form">
                 {% if add %}
                 {# Дозагрузка: оператор и роль — как у анализа, менять их здесь нельзя #}
                 <input type="hidden" name="add_to" value="{{ add.id }}">
@@ -140,12 +140,82 @@
                     <div id="file-list-empty" class="up-files-empty">Список появится, когда выберете файлы.</div>
                 </div>
 
+                {# П.22: превью разбора до подтверждения — файлы читаются, но в базу ничего не пишется #}
+                <button type="button" id="preview-btn" class="btn-secondary w-full justify-center py-3 mt-2 text-[15px]">
+                    <i data-lucide="eye" class="w-4 h-4"></i>
+                    <span>Проверить разбор</span>
+                </button>
                 <button type="submit" id="analyze-btn" class="btn-primary w-full justify-center py-3.5 mt-2 text-[15px]">
                     <span id="btn-text">Запустить анализ</span>
                     <i data-lucide="arrow-right" class="w-4 h-4"></i>
                 </button>
             </form>
         </div>
+        <div id="preview-box" class="max-w-2xl mx-auto hidden bg-white border border-slate-200 rounded-2xl p-6 mt-4 text-sm"></div>
+        <script>
+            (function () {
+                var btn = document.getElementById('preview-btn');
+                var box = document.getElementById('preview-box');
+                if (!btn || !box) return;
+                btn.addEventListener('click', function () {
+                    var form = document.getElementById('upload-form');
+                    var fd = new FormData(form);
+                    var csrfIn = form.querySelector('input[name="csrf_token"]');
+                    var meta = document.querySelector('meta[name="csrf-token"]');
+                    var token = (csrfIn && csrfIn.value) || (meta && meta.getAttribute('content')) || '';
+                    btn.disabled = true;
+                    var oldText = btn.innerHTML;
+                    btn.innerHTML = 'Читаю файлы…';
+                    box.classList.remove('hidden');
+                    box.innerHTML = '<span class="text-slate-600">Читаю и разбираю файлы…</span>';
+                    fetch('/upload/preview', {
+                        method: 'POST',
+                        headers: token ? { 'x-csrf-token': token } : {},
+                        body: fd
+                    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+                      .then(function (res) {
+                        btn.disabled = false; btn.innerHTML = oldText;
+                        var d = res.d;
+                        var html = '';
+                        if (!res.ok) {
+                            html = '<span class="text-red-700">' + (d.error || 'Превью не удалось') +
+                                   '. Отправка формы работает как обычно.</span>';
+                        } else {
+                            if (!d.operator_exists) {
+                                html += '<div class="text-xs text-amber-700 mb-2">Оператора «' + d.operator +
+                                        '» нет в системе — при отправке он будет создан.</div>';
+                            }
+                            html += '<div class="text-xs text-slate-500 mb-2">Превью: ничего не сохранено. ' +
+                                    'Чтобы загрузить — нажмите «Запустить анализ».</div>';
+                            (d.files || []).forEach(function (f) {
+                                var warn = [];
+                                if (f.status === 'error') {
+                                    warn.push(f.reason || 'не разобран');
+                                } else {
+                                    if (f.missed) warn.push('заявлено ' + f.declared + ', распознано ' + f.parsed +
+                                        ' — часть могла потеряться на границах страниц');
+                                    if (f.duplicate) warn.push('уже загружен вами — при отправке текст обновится или файл пропустится');
+                                    if (f.old) warn.push('переписка длиннее 2 лет — дневная активность может быть неполной');
+                                }
+                                var st = f.status === 'error' ? 'не загружен'
+                                       : (f.parsed != null ? f.parsed + ' сообщ. (заявлено ' + f.declared + ')' : '—');
+                                html += '<div class="flex items-start justify-between gap-3 py-2 border-b border-slate-100">' +
+                                    '<div><div class="font-medium">' + f.name + '</div>' +
+                                    '<div class="text-xs text-slate-600">' + st +
+                                    (warn.length ? ' · ' + warn.join('; ') : '') + '</div></div>' +
+                                    '<div class="text-xs shrink-0 ' + (f.status === 'error' ? 'text-red-700' : 'text-slate-500') + '">' +
+                                    (f.status === 'error' ? 'ошибка' : 'ок') + '</div></div>';
+                            });
+                        }
+                        box.innerHTML = html;
+                    })
+                      .catch(function () {
+                        btn.disabled = false; btn.innerHTML = oldText;
+                        box.innerHTML = '<span class="text-red-700">Превью не удалось — форма отправки работает как обычно.</span>';
+                    });
+                });
+            })();
+        </script>
 
         <script>
             (function() {

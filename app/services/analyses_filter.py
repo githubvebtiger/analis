@@ -72,7 +72,8 @@ def upload_key(a: Dict) -> str:
     return a.get("batch_id") or f"solo{a.get('id')}"
 
 
-def group_uploads(rows: List[Dict], titles: Optional[Dict[str, str]] = None) -> List[Dict]:
+def group_uploads(rows: List[Dict], titles: Optional[Dict[str, str]] = None,
+                  curated: Optional[set] = None) -> List[Dict]:
     """Строки списка /analyses: одна на загрузку. rows — переписки, новые первыми.
 
     id — первая переписка загрузки (на ней откроется отчёт; по нему же удаляется вся загрузка);
@@ -88,7 +89,8 @@ def group_uploads(rows: List[Dict], titles: Optional[Dict[str, str]] = None) -> 
                 "key": key, "id": a.get("id"), "operator_id": a.get("operator_id"),
                 "operator_name": a.get("operator_name") or "—", "stage": int(a.get("stage") or 2),
                 "uploaded_by": a.get("uploaded_by"), "created_at": a.get("created_at") or "",
-                "title": titles.get(key) or "", "n": 0, "clients": [], "files": [], "_ai": [],
+                "title": titles.get(key) or "", "curated": bool(curated) and key in curated,
+                "n": 0, "clients": [], "files": [], "_ai": [],
                 "_last": a.get("created_at") or "",
             }
         g["n"] += 1

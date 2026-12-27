@@ -73,6 +73,39 @@ def set_batch_title(batch_id: str, title: str) -> None:
             conn.execute("DELETE FROM batch_titles WHERE batch_id = ?", (batch_id,))
 
 
+def get_batch_curated(batch_ids=None) -> set:
+    """batch_id'ы загрузок с пометкой «выборочная» (curated). batch_ids не задан → все."""
+    with _db() as conn:
+        if batch_ids is None:
+            rows = conn.execute("SELECT batch_id FROM batch_titles WHERE curated = 1").fetchall()
+        else:
+            ids = [b for b in dict.fromkeys(batch_ids) if b]
+            rows = []
+            for i in range(0, len(ids), 500):
+                part = ids[i:i + 500]
+                rows += conn.execute("SELECT batch_id FROM batch_titles WHERE curated = 1 AND batch_id IN (%s)"
+                                     % ",".join("?" * len(part)), part).fetchall()
+    return {r["batch_id"] for r in rows}
+
+
+def set_batch_curated(batch_id: str, value: bool) -> None:
+    """Пометку «выборочная загрузка» ставит/снимает админ. У загрузки без названия строки в
+    batch_titles нет — метку ставят после того, как загрузке дали имя (из списка /analyses)."""
+    if not batch_id:
+        return
+    with _db() as conn:
+        conn.execute("UPDATE batch_titles SET curated = ?, updated_at = ? WHERE batch_id = ?",
+                     (1 if value else 0, datetime.now().isoformat(), batch_id))
+
+
+def count_operator_batches(operator_id: int) -> int:
+    """Сколько загрузок (distinct batch_id) у оператора — для автоимени новой загрузки (п.24)."""
+    with _db() as conn:
+        row = conn.execute("SELECT COUNT(DISTINCT batch_id) AS n FROM analyses WHERE operator_id = ? "
+                           "AND batch_id IS NOT NULL", (operator_id,)).fetchone()
+    return int(row["n"] or 0)
+
+
 def get_recent_batch_titles(uploaded_by: int = None, limit: int = 8) -> List[str]:
     """Последние названия загрузок (для подсказки в форме загрузки). uploaded_by задан → только свои."""
     sql = ("SELECT t.title, MAX(a.created_at) AS at FROM batch_titles t JOIN analyses a ON a.batch_id = t.batch_id"

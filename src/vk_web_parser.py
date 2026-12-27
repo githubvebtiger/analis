@@ -287,10 +287,19 @@ def load_vk_web_pdf(pdf_path: Path, client_name: str | None = None) -> ParsedCha
     chat.forwarded_messages = forwards
     chat.echo_quotes = echo_quotes
 
-    logger.info(
-        "Parsed VK web PDF %s: client=%r operator=%r declared=%d parsed=%d forwards=%d echo=%d",
-        pdf_path.name, client_name, operator_name, declared, len(messages), len(forwards), len(echo_quotes),
-    )
+    if declared and declared != len(messages):
+        # Метка времени вне палитры/кегля — сообщение без слота; текст внутри пузыря
+        # без метки — слипание. Расхождение ±1–2 видно в журнале (check_12: допуск 5%).
+        logger.warning(
+            "Parsed VK web PDF %s: declared=%d parsed=%d (diff %+d) — a time label or bubble "
+            "boundary was missed; report shows the missed count",
+            pdf_path.name, declared, len(messages), len(messages) - declared,
+        )
+    else:
+        logger.info(
+            "Parsed VK web PDF %s: client=%r operator=%r declared=%d parsed=%d forwards=%d echo=%d",
+            pdf_path.name, client_name, operator_name, declared, len(messages), len(forwards), len(echo_quotes),
+        )
     return chat
 
 

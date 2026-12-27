@@ -19,6 +19,7 @@ from app.db import (INTERIM_CHANGED_SRC, LLM_STALE_MINUTES, interim_changed, OUT
                     get_setting, outcome_dead, outcome_has_text, owner_alive, set_setting, swap_setting, outcome_needed, outcome_no_messages, outcome_running_live,
                     release_outcome, save_outcome_ai, text_stamp, touch_outcome_running)
 from app.services.chat_compare import _norm
+from src.vk_parser import _name_key
 from app.services.llm_analysis import (LLMCallError, LLMConfigError, _call_claude_structured, _model, _strip_leaks,
                                        answered_model, has_messages)
 from app.services.llm_usage import llm_context, llm_purpose
@@ -168,25 +169,35 @@ OUTCOME_TOOL = {
 
 
 @llm_purpose("outcome")
-def detect_outcome(transcript: str, interim: bool) -> dict:
-    """Один запрос: исход и причина по тексту. Цитата, которой нет в тексте, снимается."""
+def detect_outcome(transcript: str, interim: bool, followup: str = "") -> dict:
+    """Один запрос: исход и причина по тексту. Цитата, которой нет в тексте, снимается.
+    followup — хвост НОВОЙ переписки того же клиента (п.6 плана): исход старой определялся
+    по обрывшемуся экспорту, а собеседник позже писал снова — ИИ видит продолжение."""
     if not has_messages(transcript):
         raise LLMCallError(errors.OUTCOME_NO_TEXT)
     mark = "Пометка: переписка ещё идёт — выгружена до финала.\n\n" if interim else ""
-    raw = _strip_leaks(_call_claude_structured(OUTCOME_SYSTEM, mark + transcript, OUTCOME_TOOL, max_tokens=3000))
+    user = mark + transcript
+    if followup:
+        user += ("\n\n---\nЭто продолжение той же переписки: собеседник писал снова позже "
+                 "(свежий экспорт загружен отдельно). Определи исход ЭТОЙ переписки с учётом "
+                 "продолжения — если в нём есть покупка или отказ, исход другой.\n\n"
+                 + followup[:FOLLOWUP_MAX])
+    raw = _strip_leaks(_call_claude_structured(OUTCOME_SYSTEM, user, OUTCOME_TOOL, max_tokens=3000))
     out = normalize(*(raw.get(k) for k in ("outcome", "reason_code", "reason", "quote"))) if isinstance(raw, dict) else None
     if not out:
         raise LLMCallError(errors.AI_BAD_ANSWER)
     q = _norm(out["quote"])
-    if out["quote"] and (len(q) < 8 or f" {q} " not in f" {_norm(transcript)} "):
+    # Цитата сверяется и с продолжением: причина могла проявиться в нём
+    if out["quote"] and (len(q) < 8 or (f" {q} " not in f" {_norm(transcript + ' ' + followup)} ")):
         out["quote"] = ""
     return out
 
 
-def run_outcome(analysis_id: int, token: str, retry: bool = True, force: bool = False) -> None:
+def run_outcome(analysis_id: int, token: str, retry: bool = True, force: bool = False, followup: str = "") -> None:
     """Определить и сохранить исход одной переписки, занятой claim_outcome_running (token — метка захвата).
     Отметка текста берётся в момент начала работы (touch), а не при захвате: переписка могла ждать в пакете.
     force — «Определить заново»: ручная отметка не отменяет вызов (ИИ-исход остаётся подсказкой).
+    followup — хвост новой переписки того же клиента: исход старой переразматывается с ним (п.6 плана).
     Текст обновили, пока ИИ думал, — определяем ещё раз по новому тексту (не больше одного повтора)."""
     try:
         src = touch_outcome_running(analysis_id, token, skip_if_user=not force)
@@ -198,7 +209,7 @@ def run_outcome(analysis_id: int, token: str, retry: bool = True, force: bool = 
             fail_outcome(analysis_id, errors.NOT_FOUND, token)
             return
         with llm_context(analysis_id=analysis_id, operator_id=a.get("operator_id"), stage=2):
-            out = detect_outcome(get_chat_transcript(analysis_id) or "", bool(a.get("interim")))
+            out = detect_outcome(get_chat_transcript(analysis_id) or "", bool(a.get("interim")), followup=followup)
         if interim_changed(analysis_id, bool(a.get("interim"))):
             src = INTERIM_CHANGED_SRC        # отметку сменили, пока ИИ думал: ниже повтор определит заново
         out.update(src=src, at=datetime.now().isoformat(timespec="seconds"), model=answered_model(_model()))
@@ -214,7 +225,7 @@ def run_outcome(analysis_id: int, token: str, retry: bool = True, force: bool = 
     # (повторная загрузка во время вызова; start_outcomes тогда пропустил переписку — она была running).
     kind = OUTCOME_BACKFILL_KIND if token.startswith(OUTCOME_BACKFILL_KIND + ":") else ""
     if retry and (token2 := claim_outcome_running(analysis_id, only_if_needed=True, kind=kind)) is not None:
-        run_outcome(analysis_id, token2, retry=False)
+        run_outcome(analysis_id, token2, retry=False, followup=followup)
 
 
 def _wake_note(aid: int) -> None:
@@ -429,6 +440,66 @@ def redo_outcome(analysis_id: int) -> bool:
     if not started:
         _release([(analysis_id, token)])
     return bool(started)
+
+
+# ── Переразметка при новой переписке того же клиента (п.6 плана) ─────────────
+
+FOLLOWUP_MAX = 4000        # хвост новой переписки в контекст ИИ
+RECHECK_OUTCOMES = ("unclear", "ghosted")   # «пока не ясно» и «пропал» сомнительны, если клиент писал снова
+
+
+def _run_with_followup(triples: List[tuple]) -> None:
+    for aid, token, followup in triples:
+        try:
+            run_outcome(aid, token, followup=followup)
+        except Exception:
+            logger.exception("outcome recheck: queue item failed", aid)
+        finally:
+            _wake_note(aid)
+
+
+def recheck_continuations(operator_id: int, fresh: List[dict]) -> int:
+    """Новые переписки продажника загружены: у СТАРЫХ переписок этого же оператора и того же
+    клиента (точное имя), где исход determined ИИ (не вручную) и равен «пока не ясно»/«пропал»,
+    переразметить исход с хвостом новой переписки как контекстом — «пропал» + клиент писал снова
+    противоречие, «пока не ясно» после продолжения мог измениться.
+    fresh — [{"analysis_id", "client_name", "transcript"}] новых записей.
+    → сколько старых переписок поставлено в очередь (0 — нечего переразматывать)."""
+    fresh_ids = {int(f.get("analysis_id") or 0) for f in fresh}
+    # По каждому клиенту — самый длинный (свежий) хвост новой переписки
+    followups: Dict[str, str] = {}
+    for f in fresh:
+        key = _name_key(f.get("client_name"))
+        tr = (f.get("transcript") or "").strip()
+        if key and len(tr) > len(followups.get(key, "")):
+            followups[key] = tr[-FOLLOWUP_MAX:]
+    if not followups:
+        return 0
+    rows = get_outcome_rows(operator_id=operator_id)
+    todo: List[tuple] = []
+    for r in rows:
+        if int(r["id"]) in fresh_ids:
+            continue
+        key = _name_key(r.get("client_name"))
+        if key not in followups:
+            continue
+        e = effective(r)
+        if e["state"] != "ok" or e["source"] != "ai" or e["outcome"] not in RECHECK_OUTCOMES:
+            continue                      # вручную отметил человек — не трогаем; исход другой — не сомнение
+        token = claim_outcome_running(int(r["id"]))   # без only_if_needed: исход «актуальный», но сомнительный
+        if token is None:
+            continue                      # уже определяется или захват занят — соседский проход решит
+        todo.append((int(r["id"]), token, followups[key]))
+    if not todo:
+        return 0
+    try:
+        if not jobs.start(f"outcome-recheck-{uuid.uuid4().hex[:8]}", _run_with_followup, todo):
+            raise RuntimeError("recheck job not started")
+    except Exception:
+        _release([(aid, token) for aid, token, _ in todo])
+        raise
+    logger.info("outcome recheck: %s continuation pair(s) queued for operator %s", len(todo), operator_id)
+    return len(todo)
 
 
 # ── База причин ──────────────────────────────────────────────────────────────

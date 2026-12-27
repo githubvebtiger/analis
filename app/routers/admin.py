@@ -10,9 +10,11 @@ from starlette.concurrency import run_in_threadpool
 
 from app.db import (
     add_script, create_user, delete_operator, delete_script, ensure_operator, get_analyses_for_operator,
-    get_batch_titles, get_conn, get_group_summary, get_operator_overall_stats, get_user_by_id,
-    get_user_by_username, list_scripts, list_users_brief, set_user_seller_base, update_user_password,
+    get_analysis_by_id, get_batch_titles, get_conn, get_group_summary, get_operator_overall_stats,
+    get_user_by_id, get_user_by_username, list_scripts, list_users_brief, set_user_seller_base,
+    update_user_password,
 )
+from app.groups import batch_key
 from app.services.dynamics import operator_dynamics
 from app.services.reply_stats import load_replies
 from app.web import (
@@ -378,6 +380,36 @@ async def admin_reset_password(user_id: int, request: Request, password: str = F
     update_user_password(user_id, password)
     logger.info("Password reset for user id=%s by %s", user_id, user.get("username"))
     return RedirectResponse(url=f"/admin/operators?pw=ok&pw_user={user_id}#users", status_code=303)
+
+
+@router.post("/analysis/{analysis_id}/reprocess", response_class=RedirectResponse)
+async def reprocess_upload_metrics(analysis_id: str, request: Request, all_chats: str = Form("0"),
+                                   current_user: dict = Depends(require_admin)):
+    """Пакетный переразбор метрик без файлов (п.26): время ответа, объём текста и вложения
+    пересчитываются по сохранённому транскрипту — без обращения к ИИ. all_chats=1 — вся загрузка.
+    Транскрипт обрезан или отсутствует — переписка пропускается (метрики были бы неверными).
+    Только админ; возврат — на список анализов."""
+    if not current_user:
+        return RedirectResponse(url="/login", status_code=302)
+    try:
+        aid = int(analysis_id)
+    except ValueError:
+        return RedirectResponse(url="/analyses", status_code=303)
+    if not 0 < aid < 2 ** 63:
+        return RedirectResponse(url="/analyses", status_code=303)
+    db_analysis = get_analysis_by_id(aid)
+    if not db_analysis:
+        return _error_page(request, 404, "Возможно, его удалили.", "Отчёт не найден")
+    if not _sees_all_reports(current_user) and db_analysis.get("uploaded_by") != current_user.get("id"):
+        return _error_page(request, 404, "Возможно, он загружен другим пользователем.", "Отчёт не найден")
+    from app.services import reprocess
+    if all_chats == "1":
+        res = await run_in_threadpool(reprocess.recompute_batch, batch_key(db_analysis))
+        logger.info("reprocess batch of analysis %s by %s: %s", aid, current_user.get("username"), res)
+        return RedirectResponse(url="/analyses", status_code=303)
+    res = await run_in_threadpool(reprocess.recompute_metrics, aid)
+    logger.info("reprocess analysis %s by %s: %s", aid, current_user.get("username"), res)
+    return RedirectResponse(url="/analyses", status_code=303)
 
 
 @router.post("/admin/users/{user_id}/seller-base")

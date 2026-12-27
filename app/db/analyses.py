@@ -71,6 +71,29 @@ def set_interim(analysis_id: int, interim: bool) -> bool:
         return True
 
 
+def set_batch_stage(batch_id: str, stage: int) -> int:
+    """Смена этапа всей загрузки (набивщик ↔ продажник) — админ: этап при загрузке выбирали
+    вручную, ошибка отравляет статистику продажника. Загрузка = одна роль (upload.py пишет
+    один stage на весь батч), поэтому меняется вся загрузка целиком.
+    Переписки, ставшие продажниками, получают устаревшие ИИ-исход и разметку (определялись при
+    другой роли) — как после смены «ещё идёт» (INTERIM_CHANGED_SRC): снова идут в очередь.
+    → сколько строк реально сменилось этапа."""
+    stage = 1 if int(stage) == 1 else 2
+    with _db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute("UPDATE analyses SET stage = ? WHERE batch_id = ? AND COALESCE(stage, 2) != ?",
+                           (stage, batch_id, stage))
+        n = cur.rowcount
+        if n and stage == 2:
+            conn.execute("UPDATE analyses SET outcome_ai = json_set(outcome_ai, '$.src', ?) "
+                         "WHERE batch_id = ? AND outcome_ai IS NOT NULL AND json_valid(outcome_ai)",
+                         (INTERIM_CHANGED_SRC, batch_id))
+            conn.execute("UPDATE seller_tags SET src = ? WHERE analysis_id IN "
+                         "(SELECT id FROM analyses WHERE batch_id = ?) AND result_json IS NOT NULL",
+                         (INTERIM_CHANGED_SRC, batch_id))
+        return n
+
+
 def get_all_analyses(limit: int = 50) -> List[Dict]:
     with _db() as conn:
         cur = conn.cursor()

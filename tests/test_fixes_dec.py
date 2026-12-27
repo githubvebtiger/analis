@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.db import (INTERIM_CHANGED_SRC, create_user, delete_operator, ensure_operator, get_analysis_by_id,
                     get_conn, get_outcome_rows, get_user_by_id, get_user_by_username, save_analysis, save_chat,
-                    set_interim, text_stamp)
+                    set_interim, set_batch_stage, text_stamp)
 from app.main import app
 from app.services import outcomes as O
 from tests.conftest import extract_csrf, login_client, tbatch
@@ -125,6 +125,38 @@ def test_interim_change_makes_outcome_and_tags_stale():
         delete_operator(op)
 
 
+def test_batch_stage_change_moves_whole_upload_and_stales_seller_data():
+    """П.7: смена этапа батча — все переписки загрузки; ставшие продажниками получают
+    устаревшие исход и разметку (как после смены «ещё идёт»); повтор — ничего не меняет."""
+    op = ensure_operator(_uniq("stg_op"))
+    try:
+        aid = _analysis(op)                          # stage=2
+        batch = get_analysis_by_id(aid)["batch_id"]
+        stamp = text_stamp(get_analysis_by_id(aid))
+        with get_conn() as conn:
+            conn.execute("UPDATE analyses SET outcome_ai = ? WHERE id = ?",
+                         (json.dumps({"outcome": "refused", "reason_code": "other", "src": stamp}), aid))
+            conn.execute("INSERT INTO seller_tags (analysis_id, status, src, result_json) VALUES (?, 'done', ?, '{}')",
+                         (aid, stamp))
+        assert O.effective(get_outcome_rows([aid])[0])["state"] == "ok"
+
+        assert set_batch_stage(batch, 1) == 1        # стали набивщиками
+        assert get_analysis_by_id(aid)["stage"] == 1
+        assert get_outcome_rows([aid]) == []         # продажи не видят набивщиков
+        # Набивщику исход не нужен — устаревание не применяли
+        assert json.loads(get_conn().execute("SELECT outcome_ai FROM analyses WHERE id = ?", (aid,)).fetchone()[0])["src"] == stamp
+
+        assert set_batch_stage(batch, 2) == 1        # обратно в продажники
+        assert get_analysis_by_id(aid)["stage"] == 2
+        row = get_outcome_rows([aid])[0]
+        assert O.effective(row)["state"] == "stale" and O.needs_ai(row)
+        src = get_conn().execute("SELECT src FROM seller_tags WHERE analysis_id = ?", (aid,)).fetchone()[0]
+        assert src == INTERIM_CHANGED_SRC
+        assert set_batch_stage(batch, 2) == 0        # этап уже тот — ничего не меняем
+    finally:
+        delete_operator(op)
+
+
 def test_report_median_is_not_average():
     """Итог «Время ответа» в отчёте загрузки — медиана по всем ответам (как в админке), а не среднее."""
     import re
@@ -160,7 +192,7 @@ def test_interim_changed_while_ai_detects_outcome(monkeypatch):
         aid = _analysis(op)
         seen = []
 
-        def fake_detect(transcript, interim):
+        def fake_detect(transcript, interim, followup=""):
             seen.append(interim)
             if len(seen) == 1:
                 set_interim(aid, True)          # пользователь нажал «ещё идёт», пока ИИ думал

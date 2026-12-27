@@ -9,7 +9,7 @@
         <div class="oc-line">
             <span class="oc-pill {{ 'win' if e.outcome == 'bought' else 'lose' if e.outcome in ('refused', 'ghosted') else 'wait' }}">{{ e.label }}</span>
             {% if e.reason_label %}<span class="oc-code">{{ e.reason_label }}</span>{% endif %}
-            <span class="oc-src">{{ 'отмечено вручную' if e.source == 'user' else 'определил ИИ' }}</span>
+            <span class="oc-src">{{ 'отмечено вручную' if e.source == 'user' else 'определил ИИ' }}{% if e.source == 'ai' and e.ai.model %}<span class="oc-model" title="Моделью этого ответа определён исход; разборы разными моделями дают разное качество — статистика причин смешивает их">{{ e.ai.model }}</span>{% endif %}</span>
         </div>
         {% if e.reason %}<div class="oc-why">{{ e.reason }}</div>{% endif %}
         {% if e.quote %}<div class="oc-quote" title="{{ e.quote }}">«{{ e.quote }}»</div>{% endif %}

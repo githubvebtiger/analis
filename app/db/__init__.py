@@ -57,7 +57,7 @@ from app.db.users import (  # noqa: E402,F401
 )
 from app.db.uploads import (  # noqa: E402,F401
     get_operator_uploads, get_upload_chances, get_batch_titles, set_batch_title,
-    get_recent_batch_titles, get_upload_rows,
+    get_recent_batch_titles, get_upload_rows, get_batch_curated, set_batch_curated, count_operator_batches,
 )
 from app.db.operators import (  # noqa: E402,F401
     get_all_operators, get_operator_by_id, get_operator_by_name, ensure_operator, get_operator_overall_stats,
@@ -65,7 +65,7 @@ from app.db.operators import (  # noqa: E402,F401
 )
 from app.db.chats import (  # noqa: E402,F401
     save_chat, get_chat_transcript, get_transcript_ids, get_transcript_lengths, get_transcripts, get_reply_rows,
-    chat_exists_for_operator, chats_by_hash, update_chat_transcript, hash_exists_for_uploader,
+    chat_exists_for_operator, chats_by_hash, update_chat_transcript, hash_exists_for_uploader, get_client_names,
     get_search_groups, get_search_corpus, HAS_TEXT_SQL, text_stamp,
 )
 from app.db.feedback import (  # noqa: E402,F401
@@ -74,7 +74,7 @@ from app.db.feedback import (  # noqa: E402,F401
     resolve_ai_feedback,
 )
 from app.db.analyses import (  # noqa: E402,F401
-    save_analysis, INTERIM_CHANGED_SRC, interim_changed, set_interim, get_all_analyses, get_regen_rows,
+    save_analysis, INTERIM_CHANGED_SRC, interim_changed, set_interim, set_batch_stage, get_all_analyses, get_regen_rows,
     get_refresh_rows, get_analysis_by_id, get_analyses_for_operator, get_analyses_for_batch,
     get_analyses_for_uploader, delete_analysis, delete_batch, get_attention_rows,
 )

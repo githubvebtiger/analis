@@ -2,20 +2,24 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import uuid
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import List
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from app import jobs
 from app.db import (
-    chat_exists_for_operator, chats_by_hash, claim_group_running, claim_llm_running, get_all_operators,
-    get_analyses_for_batch, get_analysis_by_id, get_batch_titles, get_operator_by_name, get_recent_batch_titles,
+    chat_exists_for_operator, chats_by_hash, claim_group_running, claim_llm_running, count_operator_batches,
+    get_all_operators, get_analyses_for_batch, get_analysis_by_id, get_batch_titles, get_operator_by_name,
+    get_recent_batch_titles,
     get_set, hash_exists_for_uploader, save_analysis, save_chat, set_batch_title, set_item_ids, SET_MAX,
     update_chat_transcript,
 )
@@ -27,6 +31,7 @@ from app.services import outcomes
 from app.services.ai_jobs import _gen_report_worker, _llm_from_row, _summary_ready
 from app.errors import UploadFileError, upload_reason
 from app.sanitize import fix_mojibake
+from app.security import csrf_ok
 from app.services.analysis_service import _single_file_analysis, process_uploaded_pdfs
 from app.services.llm_analysis import build_transcript
 from app.web import _analyses_visible, _model_name, _qint, _render, _uploader_filter, get_current_user
@@ -95,6 +100,18 @@ def _auto_outcomes(ids: list) -> None:
             outcomes.start_outcomes(ids)
         except Exception:
             logger.exception("auto outcome trigger failed")
+
+
+def _recheck_same_client(operator_id: int, fresh: list) -> None:
+    """П.6 плана: у старых переписок того же клиента исход «пока не ясно»/«пропал» сомнителен —
+    переразметить с continuation-контекстом. fresh — [{"analysis_id", "client_name", "transcript"}]."""
+    if fresh and _auto_ai():
+        try:
+            n = outcomes.recheck_continuations(operator_id, fresh)
+            if n:
+                logger.info("same-client outcome recheck: %s old chat(s) queued (operator %s)", n, operator_id)
+        except Exception:
+            logger.exception("same-client outcome recheck failed")
 
 
 def _add_target(current_user: dict, add_to) -> dict | None:
@@ -320,10 +337,16 @@ async def analyze(
             if client_list:
                 client_list = [client_list[i] if i < len(client_list) else "" for i in keep]
 
-        analysis = process_uploaded_pdfs(files, client_list)
+        # П.21: имя оператора из формы — алиасом для распознавания автора в Telegram JSON
+        # (раньше список «Я/Me» был захардкожен: оператор с другим именем уходил в собеседника)
+        aliases = [operator_name] if operator_name else None
+        analysis = process_uploaded_pdfs(files, client_list, operator_aliases=aliases)
 
         batch_id = add["batch_id"] if add else uuid.uuid4().hex
         saved_aids: list[int] = []
+        fresh_seller: list[dict] = []   # для переразметки старых исходов того же клиента (п.6)
+        old_n = 0                       # переписки длиннее ~2 лет (п.25: «круги по дням» их ломают)
+        MAX_AGE = timedelta(days=730)
         for idx, r in enumerate(analysis["results"]):
             file_hash = file_hashes[idx] if idx < len(file_hashes) else None
             chat_obj = r["chat"]
@@ -354,6 +377,11 @@ async def analyze(
                     "n": r["metrics"].n_response,
                     "chars_op": r["metrics"].chars_operator,
                     "chars_cl": r["metrics"].chars_client,
+                    "dropped_neg": getattr(r["metrics"], "n_dropped_negative", 0),
+                    "dropped_gap": getattr(r["metrics"], "n_dropped_gap", 0),
+                    # П.27: вложения без текста — «объём текста» их не показывает
+                    "attachments": getattr(r["metrics"], "n_attachments", 0),
+                    "voice": getattr(r["metrics"], "n_voice", 0),
                 },
                 profiles={name: {"total_chats": p.total_chats} for name, p in analysis["client_profiles"].items()},
                 qualitative={"engagement_count": len(r["qualitative"].get("engagement", []))},
@@ -364,9 +392,21 @@ async def analyze(
                 interim=file_interim[idx] if idx < len(file_interim) else all_interim,
             )
             saved_aids.append(aid)
+            if stage == 2 and transcript:
+                fresh_seller.append({"analysis_id": aid, "client_name": chat_obj.client_name, "transcript": transcript})
+            # П.25: возраст переписки — по первым и последним сообщениям (служебные даты 1970 мимо)
+            dts = [m.dt for m in chat_obj.messages if m.dt and m.dt.year > 1971]
+            if dts and (max(dts) - min(dts)) > MAX_AGE:
+                old_n += 1
 
-        if upload_title and saved_aids and not add:
-            set_batch_title(batch_id, upload_title)
+        if saved_aids and not add:
+            if upload_title:
+                set_batch_title(batch_id, upload_title)
+            else:
+                # П.24: уникальное имя по умолчанию — без имён загрузок сравнения «загрузка 1 vs 2» путаются
+                # (в базе было по несколько загрузок с одним именем). Оператор · дата · № по его загрузкам.
+                n = count_operator_batches(target_op_id)     # эта загрузка уже посчитана
+                set_batch_title(batch_id, f"{operator_name} · {datetime.now():%d.%m.%Y} · №{n}")
 
         logger.info("Analysis saved. ids=%s chats=%s operator=%s", saved_aids, len(analysis.get("results", [])), operator_name)
 
@@ -388,15 +428,21 @@ async def analyze(
             except Exception:
                 logger.exception("auto AI report trigger failed")
         _auto_outcomes(saved_aids + refreshed)
+        _recheck_same_client(target_op_id, fresh_seller)
 
         if target_set:
             return _to_set_redirect(current_user, target_set, saved_aids + set_existing,
                                     set_existing, set_stage1, set_foreign)
         url = f"/analysis/{saved_aids[0]}"
+        qs = []
         if skipped:
-            url += f"?skipped={len(skipped)}"
+            qs.append(f"skipped={len(skipped)}")
             if refreshed:
-                url += f"&refreshed={len(refreshed)}"
+                qs.append(f"refreshed={len(refreshed)}")
+        if old_n and not add:
+            qs.append(f"old={old_n}")
+        if qs:
+            url += "?" + "&".join(qs)
         return RedirectResponse(url=url, status_code=303)
     except UploadFileError as e:
         # Причина уже словами и с именем файла (app/errors.py); подробности — в журнале
@@ -409,3 +455,70 @@ async def analyze(
             return _err("Файл не загружен: " + upload_reason(e))
         logger.exception("Unexpected error during analysis")
         return _err("Файлы не загружены: на сервере произошёл сбой. Попробуйте ещё раз; если повторится, сообщите администратору.")
+
+
+@router.post("/upload/preview")
+async def upload_preview(request: Request):
+    """П.22: превью разбора до подтверждения — форма на /upload шлёт сюда те же файлы,
+    ничего не сохраняя: на каждый файл — распознано/заявлено, возраст, повторы и причины отказов.
+    Пользователь видит проблемы до записи в базу, а не постфактум в отчёте.
+    Ответ — JSON для отрисовки таблицей; повторная отправка формы (/analyze) не зависит от превью."""
+    current_user = get_current_user(request)
+    if not current_user:
+        return JSONResponse({"error": "Сначала войдите."}, status_code=401)
+    form = await request.form()
+    if not csrf_ok(request, form.get("csrf_token")):
+        return JSONResponse({"error": "Страница устарела — обновите и повторите."}, status_code=403)
+    # Проверка не по isinstance: у FastAPI класс UploadFile может отличаться от того,
+    # что кладёт в форму TestClient/сервер — смотрим на признак файла (имя + чтение)
+    files = [f for f in form.getlist("files") if getattr(f, "filename", "") and hasattr(f, "read")]
+    if not files:
+        return JSONResponse({"error": "Файлы не выбраны."}, status_code=400)
+    if len(files) > MAX_UPLOAD_FILES:
+        return JSONResponse({"error": f"Файлов больше, чем {MAX_UPLOAD_FILES}."}, status_code=400)
+    operator_name = fix_mojibake((form.get("operator_name") or "").strip())
+    client_names = fix_mojibake(form.getlist("client_names"))
+    stage = _qint(form.get("stage")) or 2
+    op = await run_in_threadpool(get_operator_by_name, operator_name)
+    out = {"operator": operator_name, "operator_exists": bool(op), "stage": stage, "files": []}
+    aliases = [operator_name] if operator_name else None
+    for i, f in enumerate(files[:MAX_UPLOAD_FILES]):
+        name = fix_mojibake(f.filename)
+        item = {"name": name, "status": "ok", "parsed": None, "declared": None,
+                "missed": None, "old": False, "duplicate": False, "reason": ""}
+        try:
+            content = await f.read()
+            if len(content) > MAX_UPLOAD_SIZE:
+                item.update(status="error", reason="Файл больше 25 МБ.")
+            else:
+                h = hashlib.md5(content).hexdigest()
+                item["duplicate"] = await run_in_threadpool(hash_exists_for_uploader, h, current_user.get("id"))
+                cname = client_names[i] if i < len(client_names) and client_names[i] else None
+                src = SimpleNamespace(filename=name, file=io.BytesIO(content))
+                try:
+                    res = await run_in_threadpool(process_uploaded_pdfs, [src], [cname or ""], aliases)
+                    chat = res["results"][0]["chat"]
+                    parsed = len(chat.messages)
+                    declared = getattr(chat, "declared_messages", None) or parsed
+                    item.update(parsed=parsed, declared=declared)
+                    if parsed != declared:
+                        item["missed"] = max(0, declared - parsed)
+                        item["reason"] = (f"В файле заявлено {declared}, распознано {parsed} — "
+                                          f"часть сообщений могла потеряться на границах страниц.")
+                    dts = [m.dt for m in chat.messages if m.dt and m.dt.year > 1971]
+                    if dts and (max(dts) - min(dts)) > timedelta(days=730):
+                        item["old"] = True
+                except UploadFileError as e:
+                    item.update(status="error", reason=upload_reason(e))
+                except Exception as e:
+                    from src.validation import ValidationError
+                    if isinstance(e, ValidationError):
+                        item.update(status="error", reason=upload_reason(e))
+                    else:
+                        logger.exception("preview parse failed for %s", name)
+                        item.update(status="error", reason="Файл не разобран: проверьте формат экспорта.")
+        except Exception:
+            logger.exception("preview parse failed for %s", name)
+            item.update(status="error", reason="Сбой разбора — попробуйте ещё раз.")
+        out["files"].append(item)
+    return JSONResponse(out)

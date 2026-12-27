@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.config import BASE_DIR
 from app.db import (
-    get_analyses_for_uploader, get_attention_rows, get_batch_titles, get_operator_overall_stats,
+    get_analyses_for_uploader, get_attention_rows, get_batch_titles, get_batch_curated, get_operator_overall_stats,
     get_overall_stats_all, get_search_corpus, get_search_groups, get_upload_rows,
 )
 from app.services import analyses_filter as afilter, attention as attn, export_csv
@@ -121,7 +121,8 @@ async def list_analyses(request: Request):
                                qp.get("sort", ""), ops)
     # Строка списка — одна загрузка; фильтры применяем к загрузкам целиком (пакет не режется по границе дат)
     rows = await run_in_threadpool(get_upload_rows, uf)
-    uploads = afilter.group_uploads(rows, await run_in_threadpool(get_batch_titles))
+    uploads = afilter.group_uploads(rows, await run_in_threadpool(get_batch_titles),
+                                    await run_in_threadpool(get_batch_curated))
     # Сколько всего загрузок у оператора — для текста подтверждения удаления
     per_op: dict = {}
     for g in uploads:

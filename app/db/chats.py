@@ -29,6 +29,13 @@ def save_chat(operator_id: int, client_name: str, filename: str, message_count: 
     return chat_id
 
 
+def get_client_names(operator_id: int) -> List[str]:
+    """Имена всех клиентов оператора — для сопоставления «клиент уже есть» (п.23 плана)."""
+    with _db() as conn:
+        rows = conn.execute("SELECT name FROM clients WHERE operator_id = ? ORDER BY name", (operator_id,)).fetchall()
+    return [r["name"] for r in rows if r["name"]]
+
+
 def get_chat_transcript(analysis_id: int) -> Optional[str]:
     """Достать сохранённый транскрипт переписки для качественного разбора.
 

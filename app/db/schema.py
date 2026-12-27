@@ -550,6 +550,9 @@ def _migrate_uploads(cur) -> None:
     """Названия загрузок; у каждого разбора есть загрузка; сводки — на загрузку, а не на оператора."""
     # Название загрузки (пакета batch_id) — даёт пользователь, видно в списке анализов и в отчёте
     cur.execute("CREATE TABLE IF NOT EXISTS batch_titles (batch_id TEXT PRIMARY KEY, title TEXT, updated_at TEXT)")
+    # Пометка «выборочная загрузка» (curated): такие батчи набраны вручную (например, «неудачные переписки»),
+    # и сравнение их со случайными загрузками в динамике дало бы артефакт отбора — сравнение предупреждает
+    _add_column(cur, "batch_titles", "curated", "INTEGER DEFAULT 0")
     # Старые одиночные анализы без пакета: каждый — своя загрузка (иначе её не назвать)
     cur.execute("UPDATE analyses SET batch_id = 'solo' || id WHERE batch_id IS NULL OR batch_id = ''")
     # Разовый перенос старых сводок

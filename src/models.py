@@ -84,6 +84,14 @@ class ChatMetrics:
     chars_operator: int
     chars_client: int
     ratio_operator_over_client: Optional[float]  # None — у собеседника нет текста
+    # отброшенные замеры (не видны в n_response): delta < 0 (кривые часы)
+    # и паузы дольше порога сессии
+    n_dropped_negative: int = 0
+    n_dropped_gap: int = 0
+    # вложения без текста (фото, стикер, голосовое, файл) — «объём текста» их не показывает,
+    # а сообщения они полноценные (п.27: счётчик виден в отчёте)
+    n_attachments: int = 0
+    n_voice: int = 0
 
 @dataclass
 class ClientProfile:

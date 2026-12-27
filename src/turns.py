@@ -110,7 +110,8 @@ def attach_turns_to_chat(chat: ParsedChat) -> ParsedChat:
 
     return chat
 
-def compute_response_times(chat: ParsedChat, session_gap_seconds: Optional[float] = None) -> List[Tuple[int, int, float]]:
+def compute_response_times(chat: ParsedChat, session_gap_seconds: Optional[float] = None,
+                           dropped: Optional[dict] = None) -> List[Tuple[int, int, float]]:
     """
     Возвращает список (turn_idx_operator, turn_idx_client_prev, seconds)
     Только для ответов оператора клиенту.
@@ -119,10 +120,16 @@ def compute_response_times(chat: ParsedChat, session_gap_seconds: Optional[float
     Интервалы дольше порога сессии (session_gap_seconds) исключаются как паузы
     между сессиями, а не время ответа. None → порог по умолчанию
     (DEFAULT_SESSION_GAP_SECONDS); 0 или отрицательное → без фильтра.
+
+    Отброшенное считается, а не тихо теряется: если дан словарь dropped,
+    в него пишутся счётчики dropped_negative (кривые часы, delta < 0) и
+    dropped_gap (паузы дольше порога сессии).
     """
     if session_gap_seconds is None:
         session_gap_seconds = DEFAULT_SESSION_GAP_SECONDS
     samples: List[Tuple[int, int, float]] = []
+    neg = 0
+    gap = 0
     turns = chat.turns
     for i in range(1, len(turns)):
         prev = turns[i-1]
@@ -130,8 +137,13 @@ def compute_response_times(chat: ParsedChat, session_gap_seconds: Optional[float
         if prev.author == "client" and curr.author == "operator":
             delta = (curr.start_dt - prev.end_dt).total_seconds()
             if delta < 0:  # защита от кривых часов
+                neg += 1
                 continue
             if session_gap_seconds and session_gap_seconds > 0 and delta > session_gap_seconds:
-                continue  # межсессионная пауза — не считаем временем ответа
+                gap += 1  # межсессионная пауза — не считаем временем ответа
+                continue
             samples.append((curr.turn_index, prev.turn_index, delta))
+    if dropped is not None:
+        dropped["dropped_negative"] = neg
+        dropped["dropped_gap"] = gap
     return samples

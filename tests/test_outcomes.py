@@ -161,6 +161,52 @@ def test_unclear_has_no_reason(seller, monkeypatch):
     assert O.effective(get_outcome_rows([aid])[0])["reason_code"] == ""
 
 
+def test_detect_outcome_followup_in_context(seller, monkeypatch):
+    """Хвост новой переписки того же клиента уходит ИИ контекстом; цитата из продолжения не снимается."""
+    calls = []
+    fake_ai(monkeypatch, {"outcome": "bought", "reason_code": "trust", "reason": "по продолжению", "quote": "оплачу завтра же"}, calls)
+    out = O.detect_outcome("[01.10 10:00] Оператор: привет", False, followup="[02.10 10:00] Клиент: оплачу завтра же")
+    assert "продолжение той же переписки" in calls[0]["user"]
+    assert out["quote"] == "оплачу завтра же"
+    out2 = O.detect_outcome("[01.10 10:00] Оператор: привет", False)
+    assert out2["quote"] == ""                       # без продолжения такой цитаты в тексте нет
+
+
+def test_recheck_same_client_only_suspect_ai_outcomes(seller, monkeypatch):
+    """П.6: новая переписка того же клиента — старые «пока не ясно»/«пропал» ИИ переразматываются
+    с продолжением; ручная отметка, другой исход и другой клиент — не трогаем."""
+    client = _uniq("Рекинг Клиент")
+    old = mk_chat(seller["op"], seller["uid"], client=client)
+    fake_ai(monkeypatch, {"outcome": "unclear", "reason_code": "none", "reason": "переписка оборвалась", "quote": ""})
+    O.start_outcomes([old])
+    assert O.effective(get_outcome_rows([old])[0])["outcome"] == "unclear"
+    # Не кандидаты: другой исход у того же клиента, другой клиент, ручная отметка
+    other_outcome = mk_chat(seller["op"], seller["uid"], client=client)
+    fake_ai(monkeypatch, REFUSE)
+    O.start_outcomes([other_outcome])
+    stranger = mk_chat(seller["op"], seller["uid"])
+    fake_ai(monkeypatch, {"outcome": "ghosted", "reason_code": "silent", "reason": "пропал", "quote": ""})
+    O.start_outcomes([stranger])
+    manual = mk_chat(seller["op"], seller["uid"], client=client)
+    set_outcome_user(manual, {"outcome": "bought", "reason_code": "trust", "reason": ""}, seller["uid"])
+    calls = []
+    fake_ai(monkeypatch, {"outcome": "bought", "reason_code": "own_wish", "reason": "купил по продолжению",
+                          "quote": "оплачу завтра же"}, calls)
+    n = O.recheck_continuations(seller["op"],
+                                [{"analysis_id": manual, "client_name": client,
+                                  "transcript": "[02.10 10:00] " + client + ": оплачу завтра же"}])
+    assert n == 1                                    # только «пока не ясно»
+    assert len(calls) == 1
+    assert "продолжение той же переписки" in calls[0]["user"] and "оплачу завтра же" in calls[0]["user"]
+    e = O.effective(get_outcome_rows([old])[0])
+    assert (e["outcome"], e["source"], e["state"]) == ("bought", "ai", "ok")
+    # Ручная отметка не тронута, чужой исход — тоже
+    assert json.loads(get_outcome_rows([manual])[0]["outcome_user"])["outcome"] == "bought"
+    assert O.effective(get_outcome_rows([other_outcome])[0])["outcome"] == "refused"
+    # Повтор без новой переписки — не ставим в очередь
+    assert O.recheck_continuations(seller["op"], []) == 0
+
+
 def test_user_mark_wins_and_text_refresh_makes_ai_stale(seller, monkeypatch):
     aid = mk_chat(seller["op"], seller["uid"])
     fake_ai(monkeypatch, REFUSE)

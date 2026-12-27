@@ -66,6 +66,11 @@
         .an-cancel:hover { color: var(--ink); text-decoration: underline; }
         .an-sub-k { color: var(--muted); }
         .an-of { font-size: 12px; color: var(--muted); font-weight: 400; }
+        /* Выборочная загрузка (curated): набрана вручную — сравнение в динамике предупредит об артефакте отбора */
+        .an-cur { font-size: 11px; color: var(--muted); border: 1px dashed #C9C4BA; border-radius: 6px; padding: 1px 6px; flex: none; }
+        .an-cur-btn { all: unset; cursor: pointer; font-size: 11px; color: var(--muted); padding: 4px 6px; border-radius: 6px; flex: none; }
+        .an-cur-btn:hover { color: var(--ink); background: #EFEDE7; }
+        .an-cur-btn.on { color: var(--primary); }
         /* Удаление — тихая иконка, красная только при наведении: не бросается в глаза в каждой строке */
         .an-del { all: unset; cursor: pointer; display: inline-flex; padding: 7px; border-radius: 8px; color: var(--muted); }
         .an-del:hover { color: #B42318; background: #FDECEA; }
@@ -143,11 +148,34 @@
                     <tr data-search="{{ (a.title ~ ' ' ~ a.operator_name ~ ' ' ~ a.clients | join(' ') ~ ' ' ~ a.files | join(' ')) | lower }}">
                         <td class="px-4 py-3.5">
                             <div class="font-semibold">{% if is_admin and a.operator_id %}<a href="/admin/operator/{{ a.operator_id }}" class="text-blue-600 hover:underline inline-flex items-center gap-1">{{ a.operator_name }}<i data-lucide="arrow-up-right" class="w-3 h-3"></i></a>{% else %}{{ a.operator_name }}{% endif %}</div>
-                            <div class="an-sub">{{ 'Набивщик' if a.stage == 1 else 'Продажник' }}</div>
+                            <div class="an-sub inline-flex items-center gap-1.5">
+                                <span>{{ 'Набивщик' if a.stage == 1 else 'Продажник' }}</span>
+                                {% if is_admin and a.id %}
+                                {% set to_stage = 1 if a.stage == 1 else 2 %}
+                                {% set to_label = 'Продажник' if to_stage == 2 else 'Набивщик' %}
+                                {% set st_msg = ('Сменить этап всей загрузки «' ~ (a.n ~ ' ' ~ fmt.plural(a.n, 'переписка', 'переписки', 'переписок') if a.n else 'переписки') ~ '» ' ~ (a.operator_name ~ ' — ') ~ 'с «' ~ ('набивщика' if a.stage == 1 else 'продажника') ~ '» на «' ~ (to_label | lower) ~ '»?'
+                                    ~ (' Итог: ' ~ ('загрузка уйдёт из статистики продажника — исход, причины и база продажника по ней пропадут.' if to_stage == 1 else 'переписка станет продажницей: исход и разметку ИИ пересчитаем заново, отчёт встанет в анализ продажника.'))) %}
+                                <form method="post" action="/analysis/{{ a.id }}/stage" class="inline" data-confirm="{{ st_msg }}" data-confirm-title="{{ 'Сменить этап на «' ~ to_label ~ '»?' }}">
+                                    <input type="hidden" name="value" value="{{ to_stage }}">
+                                    <input type="hidden" name="next" value="{{ back_url }}">
+                                    <button type="submit" class="an-cur-btn" title="Этап при загрузке выбирали вручную — ошибка отравляет статистику. Сменить этап всей загрузки ({{ a.n }} {{ fmt.plural(a.n, 'переписка', 'переписки', 'переписок') }}) на «{{ to_label | lower }}»">этап → {{ to_label | lower }}</button>
+                                </form>
+                                {% endif %}
+                            </div>
                         </td>
                         <td class="px-4 py-3.5">
                             <div class="an-name" data-title-view>
                                 <a href="/analysis/{{ a.id }}"{% if not a.title %} class="untitled"{% endif %} title="{{ a.title or 'Название не задано' }}">{{ a.title or 'Без названия' }}</a>
+                                {% if a.curated %}<span class="an-cur" title="Выборочная загрузка: набрана вручную (например, «неудачные переписки»). Сравнение с случайными загрузками предупреждает об артефакте отбора">выборочная</span>{% endif %}
+                                {% if is_admin %}
+                                {% set cur_next = '0' if a.curated else '1' %}
+                                {% set cur_msg = ('Снять пометку «выборочная загрузка»?' if a.curated else 'Пометить «' ~ (a.title or 'загрузку') ~ '» выборочной? После этого сравнение на странице продажника предупредит: часть разницы — артефакт отбора, а не динамика.') %}
+                                <form method="post" action="/analysis/{{ a.id }}/curated" class="inline" data-confirm="{{ cur_msg }}" data-confirm-title="{{ 'Снять пометку?' if a.curated else 'Выборочная загрузка?' }}">
+                                    <input type="hidden" name="value" value="{{ cur_next }}">
+                                    <input type="hidden" name="next" value="{{ back_url }}">
+                                    <button type="submit" class="an-cur-btn{% if a.curated %} on{% endif %}" title="{{ 'Снять пометку «выборочная»' if a.curated else 'Пометить выборочной' }}">{{ 'выборочная ✕' if a.curated else 'выборочная' }}</button>
+                                </form>
+                                {% endif %}
                                 <button type="button" class="an-edit" data-title-edit title="{{ 'Переименовать' if a.title else 'Дать название' }}" aria-label="{{ 'Переименовать анализ' if a.title else 'Дать название анализу' }}"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
                             </div>
                             <form method="post" action="/analysis/{{ a.id }}/title" class="an-title-form" data-title-form hidden>
@@ -167,8 +195,14 @@
                                     <span>Открыть отчёт</span> <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
                                 </a>
                                 {% if is_admin %}
-                                {# Кнопка удаляет именно эту загрузку (все её переписки) — говорим об этом прямо #}
+                                {# П.26: переразбор метрик по сохранённому транскрипту — без повторной загрузки файлов и без ИИ #}
                                 {% set n_words = a.n ~ ' ' ~ fmt.plural(a.n, 'переписка', 'переписки', 'переписок') %}
+                                {% set rp_msg = 'Пересчитать метрики этой загрузки (' ~ n_words ~ ') по сохранённым текстам: время ответа, объём, вложения. Без обращения к ИИ; переписки без текста или с обрезанным текстом будут пропущены.' %}
+                                <form method="post" action="/analysis/{{ a.id }}/reprocess" data-confirm="{{ rp_msg }}" data-confirm-title="Переразобрать метрики?" class="inline">
+                                    <input type="hidden" name="all_chats" value="1">
+                                    <button type="submit" class="an-cur-btn" title="{{ rp_msg }}" aria-label="Переразобрать метрики загрузки"><i data-lucide="refresh-ccw" class="w-4 h-4"></i></button>
+                                </form>
+                                {# Кнопка удаляет именно эту загрузку (все её переписки) — говорим об этом прямо #}
                                 {% set del_msg = ('«' ~ a.title ~ '», загрузка' if a.title else 'Загрузка') ~ ' от ' ~ (a.created_at | dt) ~ ' — ' ~ n_words ~ '.' ~ (' Остальные загрузки оператора останутся.' if a.op_uploads_n > 1 else '') ~ ' Действие необратимо.' %}
                                 <form method="post" action="/analysis/{{ a.id }}/delete" data-confirm="{{ del_msg }}" data-confirm-title="Удалить загрузку · {{ a.operator_name }}?" data-confirm-danger="1" class="inline">
                                     <button type="submit" class="an-del" title="Удалить: {{ del_msg }}" aria-label="Удалить загрузку"><i data-lucide="trash-2" class="w-4 h-4"></i></button>

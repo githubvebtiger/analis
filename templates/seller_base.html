@@ -390,6 +390,7 @@
     </div>
     <p class="sb-kt-note">Крупно — {{ Bu.label }}.{% if not N.before and p.sel_b == 0 %} Первая загрузка — сравнивать пока не с чем.{% endif %}
         {%- if N.before %} Сравнение: {{ 'недавно (' ~ N.recent.span ~ ')' if k_recent else N.recent.span }} против «до этого» ({{ N.before.span }}).{% endif %}
+        {%- if N.curated_warn %} <span class="sb-tip" title="Выборочная загрузка набрана вручную — сравнение со случайными даёт артефакт отбора">{{ N.curated_warn }}</span>{% endif %}
         {%- if k_few_once %} Переписок пока мало, чтобы уверенно сказать, стало лучше или хуже.{% endif %}
         {%- if k_show_v %}{% set k_sure = k_vcodes | select('in', ['better', 'worse']) | list %}{% set k_maybe = k_vcodes | select('in', ['maybe_better', 'maybe_worse']) | list %}
         {%- if k_sure %} Цветом — только то, что изменилось не случайно: зелёным — к лучшему, красным — к худшему.{% endif %}
@@ -559,7 +560,7 @@
     {#- стрелка у числа — только когда изменение не случайно: цветная — уверенно, серая — «похоже» -#}
     {% macro vmark(c) -%}{% if c and c.verdict and c.verdict.code in ('better', 'worse', 'maybe_better', 'maybe_worse') and c.now is not none and c.before is not none %}<span class="sb-vm {{ c.verdict.tone }}" title="{{ c.verdict.label | capitalize }}, чем до этого{% if c.verdict.tone == 'muted' %}: разница есть, но переписок пока мало для твёрдого вывода{% endif %}">{{ '▲' if c.now > c.before else '▼' }}</span>{% endif %}{%- endmacro %}
     {% macro was(v, unit='') -%}{% if has_before %}<span class="sb-was">до этого {{ val(v, unit) }}</span>{% endif %}{%- endmacro %}
-    <div class="sb-h2" id="criteria"><div><h2>Критерии и фазы</h2><p class="sb-h2-lede">{% if has_before %}Недавно — {{ N.recent.span }}, рядом — до этого ({{ N.before.span }}). Стрелка — изменение не случайно, серая — «похоже».{% if scale_off %} Шкалы оценок разные — баллы не сравниваем.{% endif %}{% else %}{{ N.recent.span | capitalize }} — более ранних нет, сравнивать пока не с чем.{% if sb.scale == 'old' %} Оценки — по старой шкале.{% elif sb.scale == 'mixed' %} Часть разборов оценена по другой шкале.{% endif %}{% endif %}</p></div></div>
+    <div class="sb-h2" id="criteria"><div><h2>Критерии и фазы</h2><p class="sb-h2-lede">{% if has_before %}Недавно — {{ N.recent.span }}, рядом — до этого ({{ N.before.span }}). Стрелка — изменение не случайно, серая — «похоже».{% if scale_off %} Шкалы оценок разные — баллы не сравниваем.{% endif %}{% if N.curated_warn %} {{ N.curated_warn }}{% endif %}{% else %}{{ N.recent.span | capitalize }} — более ранних нет, сравнивать пока не с чем.{% if sb.scale == 'old' %} Оценки — по старой шкале.{% elif sb.scale == 'mixed' %} Часть разборов оценена по другой шкале.{% endif %}{% endif %}</p></div></div>
     <div class="sb-grid2 {{ 'mb-4' if p.all_cols | length > 1 else 'mb-8' }}">
         <section class="sb-mini">
             <h3>Оценки ИИ <span>из 10</span></h3>

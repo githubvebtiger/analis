@@ -251,9 +251,12 @@ def _uploads(chats: List[dict]) -> List[dict]:
         u["at"] = min(u["at"] or "", ch["created_at"] or "") or ch["created_at"]
         u["chats"].append(ch)
     ups = sorted(by.values(), key=lambda u: (u["at"] or "", min(c["id"] for c in u["chats"])))
+    from app.db import get_batch_curated
+    curated = get_batch_curated([u["batch_id"] for u in ups])
     for k, u in enumerate(ups, 1):
         u["num"], u["first_id"] = k, min(c["id"] for c in u["chats"])
         u["label"] = f"Загрузка {k} · {(u['at'] or '')[8:10]}.{(u['at'] or '')[5:7]}"
+        u["curated"] = u["batch_id"] in curated
         u["stats"] = upload_stats(u["chats"])
         u["tagging"] = {s: sum(1 for c in u["chats"] if c["tag_state"]["code"] == s)
                         for s in ("done", "running", "error", "none", "stale_text", "interrupted", "analysis_newer",
@@ -368,6 +371,12 @@ def near_block(ups: List[dict], j: int) -> dict:
     (seller_progress.prop_verdict / mean_verdict). Разные шкалы оценок — баллы не сравниваем."""
     wb, wr = P.near_windows(upload_sizes(ups), j)
     R, Bf = _pool(ups, wr), _pool(ups, wb)
+    # выборочные загрузки (curated) в окне сравнения — предупреждение: разница может быть артефактом отбора
+    def _curated_in(w):
+        return any(ups[i].get("curated") for i in range(w[0], w[1] + 1)) if w else False
+    cur_flag = _curated_in(wr) or _curated_in(wb)
+    cur_warn = ("В сравнении есть выборочная загрузка — часть разницы может быть артефактом отбора, "
+                "а не динамикой.") if cur_flag else ""
     cmp = {}
     for key in _NEAR_MEANS:
         k = key.split(":")[-1]
@@ -396,7 +405,8 @@ def near_block(ups: List[dict], j: int) -> dict:
         cmp[key] = e
     return {"recent": {k: R[k] for k in ("first", "last", "span", "pooled")}, "stats_r": R["stats"],
             "before": {k: Bf[k] for k in ("first", "last", "span", "pooled")} if Bf else None,
-            "stats_b": Bf["stats"] if Bf else None, "cmp": cmp}
+            "stats_b": Bf["stats"] if Bf else None, "cmp": cmp,
+            "curated": cur_flag, "curated_warn": cur_warn}
 
 
 TEAM_DAYS = 60          # в «команду» — продажники, чья последняя загрузка не старше 60 дней до последней у этого

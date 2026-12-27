@@ -13,9 +13,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from starlette.concurrency import run_in_threadpool
 
 from app.db import (
-    delete_batch, get_analysis_by_id, get_batch_titles, get_group_summary, get_operator_by_id,
+    delete_batch, get_analysis_by_id, get_analyses_for_batch, get_batch_titles, get_group_summary, get_operator_by_id,
     get_operator_uploads, get_transcript_ids, list_ai_feedback_for_analyses, list_ai_feedback_for_group,
-    list_group_qa, list_scripts, set_batch_title, set_interim,
+    list_group_qa, list_scripts, set_batch_title, set_batch_curated, set_interim, set_batch_stage,
 )
 from app.groups import batch_key, group_rows
 from app.security import csrf_from_request
@@ -32,7 +32,7 @@ from app.services.report_view import (
     attach_daily,
 )
 from app.web import (
-    _analyses_visible, _budget_note, _can_access_analysis, _error_page, _is_admin, _render, _render_md,
+    _analyses_visible, _budget_note, _can_access_analysis, _error_page, _is_admin, _qint, _render, _render_md,
     _scope_for, _sees_all_reports, _uploader_filter, get_current_user, require_admin, templates,
 )
 from src.reply_pool import pool
@@ -56,6 +56,48 @@ def _skipped_notice(raw, refreshed_raw=None) -> str:
         text += (f" У {k} из них обновлён текст переписки: теперь в нём видны голосовые, фото и стикеры. "
                  "Чтобы ИИ учёл новый текст, нажмите «Пересоздать разбор» у этих переписок.")
     return text
+
+
+def _attach_similar_clients(results: list, operator_id) -> None:
+    """П.23: варианты написания одного имени разбивают профиль клиента на два.
+    Для каждой переписки — самое похожее имя клиента этого оператора (не точное совпадение,
+    сходство ≥ 0.85): в карточке покажем «похоже на …»."""
+    import difflib
+    if not operator_id:
+        return
+    from app.db import get_client_names
+    from src.vk_parser import _name_key
+    names = get_client_names(operator_id)
+    if not names:
+        return
+    generic = ("", "неизвестный клиент", "клиент", "собеседник", "default_operator", "клиент 1")
+    for r in results:
+        cn = ((r.get("chat") or {}).get("client_name") or "").strip()
+        r["similar_client"] = None            # ключ есть у всех строк — шаблон и тесты читают его напрямую
+        if _name_key(cn) in generic:
+            continue
+        key = _name_key(cn)
+        best_name, best_ratio = "", 0.0
+        for name in names:
+            nk = _name_key(name)
+            if nk == key:
+                continue                      # тот же клиент — не «похожий»
+            ratio = difflib.SequenceMatcher(None, key, nk).ratio()
+            if ratio >= 0.85 and ratio > best_ratio:
+                best_name, best_ratio = name, ratio
+        r["similar_client"] = best_name or None
+
+
+def _old_notice(raw) -> str:
+    """Переписки длиннее ~2 лет: «круги по дням» их не считает — предупреждение после загрузки (п.25)."""
+    try:
+        n = int(raw or 0)
+    except ValueError:
+        return ""
+    if n <= 0:
+        return ""
+    return (f"Среди загруженных переписок {n} длиннее двух лет: у таких «круги по дням» не считаются — "
+            "дневная активность в отчёте может быть неполной.")
 
 
 def _upload_info(current_user: dict, db_analysis: dict, op_rows: list) -> dict:
@@ -140,6 +182,7 @@ async def view_analysis(request: Request, analysis_id: str):
                                       text_updated_at=a.get("text_updated_at")))
 
     attach_daily(results, op_rows)
+    _attach_similar_clients(results, op_id)
 
     op_chars = sum((r.get("metrics") or {}).get("chars_operator") or 0 for r in results)
     cl_chars = sum((r.get("metrics") or {}).get("chars_client") or 0 for r in results)
@@ -204,6 +247,8 @@ async def view_analysis(request: Request, analysis_id: str):
         "can_add": bool(op) and db_analysis.get("uploaded_by") == current_user.get("id"),
         # Текст собираем на сервере — по ссылке нельзя подсунуть произвольную надпись
         "notice": _skipped_notice(request.query_params.get("skipped"), request.query_params.get("refreshed")),
+        # П.25: слишком старые переписки ломают «круги по дням» — предупреждаем при загрузке
+        "old_notice": _old_notice(request.query_params.get("old")),
         # Разбор не запустился (кнопка без скрипта): причина — фиксированным текстом, не из адреса
         "ai_notice": ("Разбор не запущен: текст этой переписки не сохранён. Загрузите её файл заново."
                       if request.query_params.get("llm_error") else ""),
@@ -487,6 +532,67 @@ async def set_upload_title(analysis_id: str, request: Request, title: str = Form
     set_batch_title(batch_key(db_analysis), afilter.clean_title(title))
     logger.info("upload title of analysis %s set by %s", aid, current_user.get("username"))
     # Возврат — только на список анализов (с теми же фильтрами), не на произвольный адрес
+    return RedirectResponse(url=next if _TITLE_NEXT_RE.fullmatch(next or "") else "/analyses", status_code=303)
+
+
+@router.post("/analysis/{analysis_id}/curated", response_class=RedirectResponse)
+async def set_upload_curated(analysis_id: str, request: Request, value: str = Form("0"), next: str = Form(""),
+                             current_user: dict = Depends(require_admin)):
+    """Пометка «выборочная загрузка» (curated): батч набран вручную (например, «неудачные переписки»).
+    Сравнение на странице продажника предупредит: часть разницы — артефакт отбора, а не динамика.
+    Только админ; возврат — на список анализов (с теми же фильтрами), не на произвольный адрес."""
+    if not current_user:
+        return RedirectResponse(url="/login", status_code=302)
+    try:
+        aid = int(analysis_id)
+    except ValueError:
+        return RedirectResponse(url="/analyses", status_code=303)
+    if not 0 < aid < 2 ** 63:
+        return RedirectResponse(url="/analyses", status_code=303)
+    db_analysis = get_analysis_by_id(aid)
+    if not db_analysis:
+        return _error_page(request, 404, "Возможно, его удалили.", "Отчёт не найден")
+    set_batch_curated(batch_key(db_analysis), value == "1")
+    logger.info("upload %s curated=%s set by %s", aid, value, current_user.get("username"))
+    return RedirectResponse(url=next if _TITLE_NEXT_RE.fullmatch(next or "") else "/analyses", status_code=303)
+
+
+@router.post("/analysis/{analysis_id}/stage", response_class=RedirectResponse)
+async def set_upload_stage(analysis_id: str, request: Request, value: str = Form("2"), next: str = Form(""),
+                           current_user: dict = Depends(require_admin)):
+    """Смена этапа загрузки (набивщик ↔ продажник) — п.7 плана: этап при загрузке выбирали
+    вручную, ошибка отравляет статистику навсегда. Меняется вся загрузка (одна роль на весь батч).
+    Только админ; возврат — на список анализов (с теми же фильтрами), не на произвольный адрес."""
+    if not current_user:
+        return RedirectResponse(url="/login", status_code=302)
+    try:
+        aid = int(analysis_id)
+    except ValueError:
+        return RedirectResponse(url="/analyses", status_code=303)
+    if not 0 < aid < 2 ** 63:
+        return RedirectResponse(url="/analyses", status_code=303)
+    db_analysis = get_analysis_by_id(aid)
+    if not db_analysis:
+        return _error_page(request, 404, "Возможно, его удалили.", "Отчёт не найден")
+    new_stage = 1 if str(value).strip() == "1" else 2
+    n = set_batch_stage(batch_key(db_analysis), new_stage)
+    logger.info("upload %s stage=%s (%s row(s)) set by %s", aid, new_stage, n, current_user.get("username"))
+    # Стали продажниками — исход и разметку ИИ определяли при другой роли: переразметить в фон,
+    # при тех же условиях, что после загрузки (автоматический ИИ включён)
+    if n and new_stage == 2:
+        from app.services import outcomes, seller_tags
+        from app.services.ai_auto import auto_ai
+        if auto_ai():
+            rows = get_analyses_for_batch(batch_key(db_analysis))
+            try:
+                outcomes.start_outcomes([r["id"] for r in rows])
+            except Exception:
+                logger.exception("outcome recheck after stage change failed")
+            for r in rows:
+                try:
+                    seller_tags.after_analysis(r["id"])
+                except Exception:
+                    logger.exception("seller tags recheck after stage change failed: %s", r.get("id"))
     return RedirectResponse(url=next if _TITLE_NEXT_RE.fullmatch(next or "") else "/analyses", status_code=303)
 
 
