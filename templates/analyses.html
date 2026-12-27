@@ -55,7 +55,9 @@
         .an-edit:active, .an-cancel:active { transform: scale(.96); }
         .an-search { flex: 0 1 240px; min-width: 180px; } .an-search .field { width: 100%; }
         .an-filters input[type="date"] { width: 148px; }
-        .an-sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* Подзаголовки (клиенты, «дополнен») переносятся на несколько строк: длинный список
+           собеседников целиком виден, а не обрезан точками */
+        .an-sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
         /* Форма встаёт на место «название + строка собеседников» (46px) — строка таблицы не прыгает */
         .an-title-form { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 46px; }
         .an-title-form[hidden] { display: none; }
