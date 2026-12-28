@@ -493,6 +493,10 @@ function ensureStyle() {
     .an-copy { font-weight: 500; font-size: 12px; border: 1px solid #E4E2DC; border-radius: 8px;
       padding: 6px 12px; cursor: pointer; background: #fff; color: #17191E; margin-top: 6px; font-family: inherit; }
     .an-copy:hover { background: #EFEDE7; }
+    /* конструктор ответа: фразы вариантов кликабельны */
+    .an-sents { margin-top: 6px; border-top: 1px dashed #E4E2DC; padding-top: 6px; }
+    .an-sent { font-size: 13px; color: #1A3399; cursor: pointer; padding: 3px 6px; border-radius: 6px; margin: 2px 0; }
+    .an-sent:hover { background: #EEF1FC; }
     .an-err { background: #FBECEA; border: 1px solid #EE9E95; border-radius: 10px; padding: 10px;
       color: #8A1F17; font-size: 14px; }
     /* карта фаз: вертикальный маршрут с статусами */
@@ -517,6 +521,21 @@ let lastHistory = [];           // последние разборы этого 
 
 const panelKey = () => 'panel:' + dialogKey;
 const historyKey = () => 'history:' + dialogKey;
+
+/* ── Черновик ответа: combine фраз разных вариантов в своё сообщение ───────── */
+let draftText = '';               // собранный черновик (хранится под каждый диалог)
+const draftKey = () => 'draft:' + dialogKey;
+
+/* Разбить вариант на фразы: по предложениям и по строкам — для конструктора */
+function splitSentences(t) {
+  const lines = String(t || '').split(/\n+/);
+  const out = [];
+  for (const line of lines) {
+    const parts = line.split(/(?<=[.!?…])\s+/).map((s) => s.trim()).filter(Boolean);
+    for (const p of parts) out.push(p);
+  }
+  return out;
+}
 
 /* ── Размер панели: больше по умолчанию, тянется за уголок, запоминается ─────── */
 const PANEL_MIN_W = 380, PANEL_MIN_H = 320;
@@ -798,12 +817,20 @@ function razborHtml() {
       }).join('') +
       '</div></details>';
   }
-  // секция «Что отправить» — варианты ответа с кнопками «Копировать»
+  // секция «Что отправить» — конструктор: фразы вариантов кликабельны + готовые варианты
   if (d.variants && d.variants.length) {
     html += '<details class="an-details" open><summary>Что отправить</summary><div class="an-details-body">' +
+      '<div class="an-card"><div class="an-k">Ваш черновик — соберите фразы из вариантов</div>' +
+      '<textarea class="an-in" id="an-draft" placeholder="Кликните «＋» под любой фразой — она соберётся здесь">' + esc(draftText) + '</textarea>' +
+      '<div style="display:flex;gap:8px">' +
+      '<button class="an-copy" id="an-draft-copy" style="flex:1">📋 Копировать черновик</button>' +
+      '<button class="an-copy" id="an-draft-clear" style="flex:1">🗑 Очистить</button>' +
+      '</div></div>' +
       d.variants.map((v, i) => '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) + '</div>' +
         '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
         (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
+        '<div class="an-sents">' + splitSentences(v.text).map((s, j) =>
+          '<div class="an-sent" data-sent="' + i + '|' + j + '" title="взять фразу в черновик">＋ ' + esc(s) + '</div>').join('') + '</div>' +
         '<button class="an-copy" data-copy="' + i + '">📋 Копировать</button></div>').join('') +
       '</div></details>';
   }
@@ -926,6 +953,35 @@ async function bindPanelHandlers() {
     navigator.clipboard.writeText((d.variants[+b.dataset.copy] || {}).text || '');
     b.textContent = 'Скопировано ✓';
   }));
+  // конструктор: клик «＋» на фразе — добавить в черновик; черновик редактируем и сохраняется
+  const draftTa = panel.querySelector('#an-draft');
+  panel.querySelectorAll('.an-sent').forEach((b) => b.addEventListener('click', () => {
+    const [vi, si] = b.dataset.sent.split('|').map(Number);
+    const v = d && d.variants ? d.variants[vi] : null;
+    if (!v) return;
+    const sent = splitSentences(v.text)[si];
+    if (!sent) return;
+    draftText = draftText ? draftText + ' ' + sent : sent;
+    if (draftTa) draftTa.value = draftText;
+    chrome.storage.local.set({[draftKey()]: draftText});
+    b.textContent = '✓ взято';
+    setTimeout(() => { b.textContent = '＋ ' + sent; }, 1200);
+  }));
+  if (draftTa) draftTa.addEventListener('input', () => {
+    draftText = draftTa.value;
+    chrome.storage.local.set({[draftKey()]: draftText});
+  });
+  const dc = panel.querySelector('#an-draft-copy');
+  if (dc) dc.addEventListener('click', () => {
+    navigator.clipboard.writeText(draftText || '');
+    dc.textContent = 'Скопировано ✓';
+  });
+  const dz = panel.querySelector('#an-draft-clear');
+  if (dz) dz.addEventListener('click', () => {
+    draftText = '';
+    if (draftTa) draftTa.value = '';
+    chrome.storage.local.set({[draftKey()]: ''});
+  });
   panel.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => {
     const h = lastHistory[+b.dataset.show];
     if (!h) return;
@@ -964,10 +1020,12 @@ async function loadPanelState() {
   const pk = panelKey();
   const hk = historyKey();
   const profKey = 'profile:' + dialogKey;
-  const stored = await chrome.storage.local.get([pk, hk, profKey]);
+  const dk = draftKey();
+  const stored = await chrome.storage.local.get([pk, hk, profKey, dk]);
   const panelState = stored[pk];
   lastProfile = stored[profKey] || null;
   lastHistory = stored[hk] || [];
+  draftText = stored[dk] || '';
   return panelState;
 }
 
