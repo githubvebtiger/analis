@@ -820,8 +820,11 @@ function razborHtml() {
   // секция «Что отправить» — конструктор: фразы вариантов кликабельны + готовые варианты
   if (d.variants && d.variants.length) {
     html += '<details class="an-details" open><summary>Что отправить</summary><div class="an-details-body">' +
-      '<div class="an-card"><div class="an-k">Ваш черновик — соберите фразы из вариантов</div>' +
-      '<textarea class="an-in" id="an-draft" placeholder="Кликните «＋» под любой фразой — она соберётся здесь">' + esc(draftText) + '</textarea>' +
+      '<div class="an-card"><div class="an-k">Ваш черновик — соберите свой ответ</div>' +
+      '<div class="an-hint">Два способа: кликните «＋» под фразой ИЛИ выделите любой кусок мышкой ' +
+      'в вариантах ниже и нажмите «взять выделенное» — основу одного и конец другого.</div>' +
+      '<textarea class="an-in" id="an-draft" placeholder="Собранный ответ появится здесь">' + esc(draftText) + '</textarea>' +
+      '<button class="an-copy" id="an-draft-grab" style="width:100%;margin-bottom:6px">✂ ＋ взять выделенное мышкой</button>' +
       '<div style="display:flex;gap:8px">' +
       '<button class="an-copy" id="an-draft-copy" style="flex:1">📋 Копировать черновик</button>' +
       '<button class="an-copy" id="an-draft-clear" style="flex:1">🗑 Очистить</button>' +
@@ -981,6 +984,24 @@ async function bindPanelHandlers() {
     draftText = '';
     if (draftTa) draftTa.value = '';
     chrome.storage.local.set({[draftKey()]: ''});
+  });
+  // полная вариативность: любой фрагмент, выделенный мышкой в вариантах, — в черновик.
+  // слушаем pointerdown (до клика), чтобы выделение ещё живо
+  const dg = panel.querySelector('#an-draft-grab');
+  if (dg) dg.addEventListener('pointerdown', () => {
+    const sel = window.getSelection();
+    const txt = sel ? String(sel.toString()).trim() : '';
+    if (!txt) {
+      dg.textContent = 'ничего не выделено — выдели кусок в варианте';
+      setTimeout(() => { dg.textContent = '✂ ＋ взять выделенное мышкой'; }, 1500);
+      return;
+    }
+    draftText = draftText ? draftText + ' ' + txt : txt;
+    if (draftTa) draftTa.value = draftText;
+    chrome.storage.local.set({[draftKey()]: draftText});
+    sel.removeAllRanges();
+    dg.textContent = '✓ взято: ' + txt.slice(0, 40);
+    setTimeout(() => { dg.textContent = '✂ ＋ взять выделенное мышкой'; }, 1500);
   });
   panel.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => {
     const h = lastHistory[+b.dataset.show];
