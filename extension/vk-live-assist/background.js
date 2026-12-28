@@ -5,10 +5,11 @@
  */
 
 const SERVER_KEY = 'serverUrl';
+const DEFAULT_SERVER = 'http://185.237.206.142:8082';   // наш прод; можно переопределить в popup
 
 async function getServer() {
   const data = await chrome.storage.local.get(SERVER_KEY);
-  return (data[SERVER_KEY] || '').trim().replace(/\/+$/, '');
+  return (data[SERVER_KEY] || DEFAULT_SERVER).trim().replace(/\/+$/, '');
 }
 
 async function analyze(text) {

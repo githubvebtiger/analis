@@ -175,10 +175,27 @@ function restore() {
 
 /* ── Кнопка и панель ответа ─────────────────────────────────────────────── */
 
+const STATE_COLORS = {
+  'тёплый': '#1a7f37', 'застрял': '#b45309', 'сложный': '#b91c1c',
+  'остывает': '#6b7280', 'новый': '#2b5fea',
+};
+
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function pill(text, color) {
+  return '<span style="display:inline-block;padding:3px 10px;border-radius:12px;margin-right:6px;' +
+    'background:' + color + '14;color:' + color + ';border:1px solid ' + color + '55;' +
+    'font-weight:600;font-size:12px">' + esc(text) + '</span>';
+}
+
 function updateCount() {
   if (!button) return;
   const b = button.querySelector('#analis-live-go');
-  b.textContent = collected.length ? 'Анализ диалога · ' + collected.length : 'Анализ диалога';
+  b.textContent = collected.length
+    ? '🧠 Анализ диалога · ' + collected.length
+    : '🧠 Анализ диалога';
 }
 
 function mountButton() {
@@ -186,11 +203,15 @@ function mountButton() {
   button = document.createElement('div');
   button.id = 'analis-live-btn';
   button.innerHTML = '<button id="analis-live-go" style="' +
-    'position:fixed;right:18px;bottom:18px;z-index:99999;background:#2b5fea;color:#fff;' +
-    'border:none;border-radius:24px;padding:10px 18px;font:600 14px system-ui;cursor:pointer;' +
-    'box-shadow:0 4px 14px rgba(0,0,0,.25)">Анализ диалога</button>';
+    'position:fixed;right:18px;bottom:18px;z-index:99999;' +
+    'background:linear-gradient(135deg,#3b6fe6,#1e40af);color:#fff;' +
+    'border:none;border-radius:26px;padding:11px 20px;font:600 14px system-ui;cursor:pointer;' +
+    'box-shadow:0 6px 18px rgba(30,64,175,.45);transition:transform .15s">🧠 Анализ диалога</button>';
   document.body.appendChild(button);
-  button.querySelector('#analis-live-go').addEventListener('click', analyze);
+  const b = button.querySelector('#analis-live-go');
+  b.addEventListener('click', analyze);
+  b.addEventListener('mouseenter', () => { b.style.transform = 'scale(1.05)'; });
+  b.addEventListener('mouseleave', () => { b.style.transform = ''; });
   updateCount();
 }
 
@@ -198,41 +219,46 @@ function renderResult(res) {
   closePanel();
   panel = document.createElement('div');
   panel.id = 'analis-live-panel';
-  panel.style.cssText = 'position:fixed;right:18px;bottom:64px;z-index:99999;max-width:420px;' +
-    'background:#fff;color:#222;border-radius:12px;padding:14px;font:14px system-ui;' +
-    'box-shadow:0 6px 20px rgba(0,0,0,.3);max-height:70vh;overflow:auto;';
+  panel.style.cssText = 'position:fixed;right:18px;bottom:66px;z-index:99999;width:400px;' +
+    'background:#fff;color:#1f2937;border-radius:14px;padding:16px;font:14px system-ui;line-height:1.45;' +
+    'box-shadow:0 10px 32px rgba(0,0,0,.28);border:1px solid #e5e7eb;max-height:75vh;overflow:auto;';
+  let html = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">' +
+    '<div style="font-weight:700;font-size:15px">Разбор диалога</div>' +
+    '<button id="analis-close" style="border:none;background:none;color:#9ca3af;cursor:pointer;font-size:13px">Закрыть ✕</button></div>';
   if (!res.ok) {
-    panel.textContent = 'Ошибка: ' + (res.error || 'неизвестная');
+    html += '<div style="background:#fdecea;border:1px solid #f5c2c0;border-radius:10px;padding:10px;color:#b91c1c">' +
+      esc(res.error || 'неизвестная ошибка') + '</div>';
   } else {
     const d = res.data;
-    let html = '<div style="font-weight:600;margin-bottom:8px">';
-    if (d.phase) html += 'Фаза: ' + d.phase + (d.phase_why ? ' — ' + d.phase_why : '');
-    if (d.state) html += '<br>Состояние: ' + d.state + (d.state_why ? ' — ' + d.state_why : '');
-    html += '</div>';
+    let badges = '';
+    if (d.phase) badges += pill('Фаза ' + d.phase, '#2b5fea');
+    if (d.state) badges += pill(d.state, STATE_COLORS[d.state] || '#2b5fea');
+    if (badges) html += '<div style="margin-bottom:8px">' + badges + '</div>';
+    if (d.phase_why) html += '<div style="color:#6b7280;margin-bottom:4px;font-size:13px">' + esc(d.phase_why) + '</div>';
+    if (d.state_why) html += '<div style="color:#6b7280;margin-bottom:8px;font-size:13px">' + esc(d.state_why) + '</div>';
     if (d.signals && d.signals.length) {
-      html += '<div style="margin-bottom:8px">Сигналы: ' + d.signals.map((s) => '«' + s + '»').join(', ') + '</div>';
+      html += '<div style="margin-bottom:10px"><div style="font-weight:600;margin-bottom:5px;font-size:13px">Сигналы клиента</div>' +
+        d.signals.map((s) => '<span style="display:inline-block;margin:2px 6px 2px 0;padding:3px 9px;border-radius:9px;' +
+          'background:#f3f4f6;border:1px solid #e5e7eb;font-size:12px">' + esc(s) + '</span>').join('') + '</div>';
     }
-    html += '<div style="font-weight:600;margin-bottom:6px">Варианты ответа:</div>';
+    html += '<div style="font-weight:600;margin-bottom:6px;font-size:13px">Варианты ответа</div>';
     (d.variants || []).forEach((v, i) => {
-      html += '<div style="margin-bottom:10px"><div style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
-        (v.why ? '<div style="color:#777;font-size:12px">' + esc(v.why) + '</div>' : '') +
-        '<button data-copy="' + i + '" style="margin-top:4px;border:1px solid #bbb;border-radius:8px;' +
-        'padding:6px 12px;cursor:pointer;background:#f6f6f6">Копировать</button></div>';
+      html += '<div style="background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:10px;margin-bottom:8px">' +
+        '<div style="font-weight:700;font-size:11px;color:#2b5fea;margin-bottom:4px;text-transform:uppercase;letter-spacing:.4px">Вариант ' + (i + 1) + '</div>' +
+        '<div style="white-space:pre-wrap;margin-bottom:4px">' + esc(v.text) + '</div>' +
+        (v.why ? '<div style="color:#6b7280;font-size:12px;margin-bottom:6px">' + esc(v.why) + '</div>' : '') +
+        '<button data-copy="' + i + '" style="border:1px solid #d0d7de;border-radius:8px;padding:6px 12px;' +
+        'cursor:pointer;background:#fff;font-size:12px;font-weight:500">📋 Копировать</button></div>';
     });
-    html += '<button id="analis-close" style="border:1px solid #bbb;border-radius:8px;padding:6px 12px;' +
-      'cursor:pointer;background:#f6f6f6">Закрыть</button>';
-    panel.innerHTML = html;
-    panel.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
-      navigator.clipboard.writeText((d.variants[+b.dataset.copy] || {}).text || '');
-      b.textContent = 'Скопировано ✓';
-    }));
-    panel.querySelector('#analis-close').addEventListener('click', closePanel);
   }
+  panel.innerHTML = html;
+  const d = res.ok ? res.data : null;
+  panel.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
+    navigator.clipboard.writeText((d.variants[+b.dataset.copy] || {}).text || '');
+    b.textContent = 'Скопировано ✓';
+  }));
+  panel.querySelector('#analis-close').addEventListener('click', closePanel);
   document.body.appendChild(panel);
-}
-
-function esc(s) {
-  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function closePanel() {
