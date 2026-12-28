@@ -27,7 +27,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 from app import jobs  # noqa: E402
 from app.config import BASE_DIR  # noqa: E402
 from app.db import clear_stale_llm_running, init_db  # noqa: E402
-from app.routers import admin, admin_ai, admin_feedback, agents, ai, analysis, auth, browse, compare, outcome_sets, reasons, sellers, upload  # noqa: E402
+from app.routers import admin, admin_ai, admin_feedback, agents, ai, analysis, auth, browse, compare, live, outcome_sets, reasons, sellers, upload  # noqa: E402
 from app.security import csrf_ok  # noqa: E402
 from app.services.agent_access import MaskKeys, mask_key  # noqa: E402
 from app.services.demo_seed import _seed_accounts, _seed_demo_chats  # noqa: E402
@@ -145,7 +145,7 @@ async def csrf_and_headers(request: Request, call_next):
 
 
 # Пути разных роутеров не пересекаются, кроме одного: /sellers/reasons (reasons) — раньше /sellers/{operator_id} (sellers)
-for _r in (auth, upload, analysis, ai, browse, compare, reasons, sellers, outcome_sets, admin, admin_ai, admin_feedback, agents):
+for _r in (auth, upload, analysis, ai, browse, compare, live, reasons, sellers, outcome_sets, admin, admin_ai, admin_feedback, agents):
     app.include_router(_r.router)
 
 

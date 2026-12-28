@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font: 14px system-ui; margin: 12px; min-width: 320px; color: #222; }
+    label { display: block; margin-bottom: 4px; font-weight: 600; }
+    input, textarea { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+    textarea { height: 90px; }
+    button { border: 1px solid #bbb; border-radius: 8px; padding: 8px 14px; cursor: pointer; background: #f6f6f6; }
+    .ok { color: #1a7f37; } .err { color: #b91c1c; white-space: pre-wrap; }
+    .hint { color: #777; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <label>Адрес сервера анализис</label>
+  <input id="server" placeholder="http://185.237.206.142:8082">
+  <button id="save">Сохранить и дать доступ</button>
+  <div id="saveStatus" class="hint"></div>
+
+  <label style="margin-top:12px">Текст диалога вручную (запасной путь)</label>
+  <textarea id="manual" placeholder="Вставьте переписку: Оператор: … Клиент: … по строкам"></textarea>
+  <button id="go">Проанализировать</button>
+  <div id="result"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

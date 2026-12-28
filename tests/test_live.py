@@ -1,0 +1,117 @@
+"""POST /live/analyze — живой разбор диалога для расширения VK (app/services/live_assist.py)."""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from tests.conftest import login_client
+
+CHAT = ("Привет!\n"
+        "Привет, как дела? давно не общались\n"
+        "Да нормально, работаю потихоньку. А ты как?\n"
+        "Тоже потихоньку, деньги кончились совсем\n")
+
+
+def _client(test_operator):
+    return login_client(TestClient(app), test_operator["name"], test_operator["password"])
+
+
+def _post(c: TestClient, text=CHAT):
+    return c.post("/live/analyze", json={"text": text}, headers={"x-csrf-token": c.cookies.get("csrf_token")})
+
+
+def test_live_analyze_returns_phase_state_and_variants(test_operator, monkeypatch):
+    import app.services.live_assist as LA
+    seen = {}
+
+    def fake(system, user, tool, **kw):
+        seen["system"], seen["user"] = system, user
+        return {"phase": "Ф2", "phase_why": "собеседник сам рассказал про деньги",
+                "state": "тёплый", "state_why": "отвечает охотно",
+                "signals": ["деньги кончились", "  деньги кончились  "],
+                "variants": [{"text": "у меня самому в повышении отказали, тебе сколько платят?", "why": "свой рассказ + вопрос"},
+                             {"text": "", "why": "пустой текст отбрасываем"},
+                             {"text": "а ты как Plans строишь?", "why": "вопрос сценария"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    r = _post(_client(test_operator))
+    assert r.status_code == 200
+    d = r.json()
+    assert d["phase"] == "Ф2" and d["state"] == "тёплый"
+    assert d["signals"] == ["деньги кончились"]          # дубль склеен
+    assert len(d["variants"]) == 2                      # пустой вариант отброшен
+    assert "ЭТАП ПРОДАЖНИКА" in seen["system"]          # правила фаз в промпте
+    assert "деньги кончились совсем" in seen["user"]    # текст диалога дошёл
+
+
+def test_live_analyze_requires_login(test_operator, monkeypatch):
+    import app.services.live_assist as LA
+    monkeypatch.setattr(LA, "_call_claude_structured", lambda *a, **k: pytest.fail("ИИ не должен вызываться"))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    anon = TestClient(app)
+    r = anon.post("/live/analyze", json={"text": CHAT})
+    assert r.status_code in (401, 403)                  # csrf-мидлвэр или обработчик
+
+
+def test_live_analyze_rejects_short_text(test_operator, monkeypatch):
+    import app.services.live_assist as LA
+    monkeypatch.setattr(LA, "_call_claude_structured", lambda *a, **k: pytest.fail("ИИ не должен вызываться"))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    c = _client(test_operator)
+    r = c.post("/live/analyze", json={"text": "привет"}, headers={"x-csrf-token": c.cookies.get("csrf_token")})
+    assert r.status_code == 400
+    # текст длиннее 20 символов, но строк меньше MIN_LINES — сервис сам отрабатывает
+    r2 = _post(c, text="Привет, как дела?\nНормально работаю потихоньку, а у тебя как жизнь?\n")
+    assert r2.status_code == 502                        # LLMCallError «слишком короткий»
+
+
+def test_live_analyze_without_key(test_operator, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    c = _client(test_operator)
+    r = _post(c)
+    assert r.status_code == 400
+    assert "ключ" in r.json()["error"].lower()
+
+
+def test_live_analyze_ai_error_is_502(test_operator, monkeypatch):
+    import app.services.live_assist as LA
+    from app.services.llm_analysis import LLMCallError
+
+    def fake(*a, **k):
+        raise LLMCallError("ИИ недоступен")
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    c = _client(test_operator)
+    r = _post(c)
+    assert r.status_code == 502
+    assert "ИИ недоступен" in r.json()["error"]
+
+
+def test_live_analyze_truncates_long_dialog(test_operator, monkeypatch):
+    import app.services.live_assist as LA
+    seen = {}
+
+    def fake(system, user, tool, **kw):
+        seen["user"] = user
+        return {"phase": "Ф3", "phase_why": "возражения", "state": "сложный", "state_why": "сомневается",
+                "signals": [], "variants": [{"text": "понимаю сомнения, давай так…", "why": "снятие возражения"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    c = _client(test_operator)
+    long_text = ("строка сообщения\n" * (LA.MAX_TEXT // 10 + 50)) + "последнее сообщение клиента\n"
+    r = _post(c, text=long_text)
+    assert r.status_code == 200
+    assert len(seen["user"]) <= LA.MAX_TEXT
+    assert "последнее сообщение" in seen["user"]        # хвост сохранён
+
+
+def test_normalize_drops_unknown_phase_and_caps_lists():
+    import app.services.live_assist as LA
+    raw = {"phase": "Ф9", "phase_why": "не по схеме", "state": "злой", "state_why": "",
+           "signals": [f"сигнал {i}" for i in range(9)],
+           "variants": [{"text": f"вариант ответа номер {i}", "why": "why"} for i in range(6)]}
+    d = LA._normalize(raw)
+    assert d["phase"] == "" and d["state"] == ""
+    assert len(d["signals"]) == LA.MAX_SIGNALS
+    assert len(d["variants"]) == LA.MAX_VARIANTS
