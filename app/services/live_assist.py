@@ -13,6 +13,7 @@ from app import errors
 from app.services.llm_analysis import LLMCallError, _call_claude_structured
 from app.services.llm_usage import llm_purpose
 from app.services.qual_prompts import PHASE_GOALS
+from app.services import phrase_corpus
 
 logger = logging.getLogger("analis.live")
 
@@ -211,5 +212,7 @@ def analyze_dialog(transcript: str, stage: int = 2) -> dict:
     if early:
         blocks.append("=== Ранее (контекст; не текущий момент) ===\n" + early)
     blocks.append("=== Текущий момент (последние реплики — отвечать именно на них) ===\n" + now)
-    raw = _call_claude_structured(SYSTEM, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)
+    # корпус удачных фраз как образцы хода и стиля (пустой корпус — блок не добавляется)
+    system = SYSTEM + phrase_corpus.prompt_block()
+    raw = _call_claude_structured(system, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)
     return _normalize(raw)

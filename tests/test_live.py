@@ -182,3 +182,23 @@ def test_normalize_drops_unknown_phase_and_caps_lists():
     assert len(d["variants"]) == LA.MAX_VARIANTS
     assert len(d["profile"]["facts"]) == LA.PROFILE_MAX    # профиль режется
     assert d["profile"]["objections"] == []                # не-список → пусто
+
+
+def test_live_analyze_injects_corpus(test_operator, monkeypatch):
+    import app.services.live_assist as LA
+    import app.services.phrase_corpus as PC
+    seen = {}
+
+    def fake(system, user, tool, **kw):
+        seen["system"] = system
+        return {"phase": "Ф3", "phase_why": "сомнение в тексте", "state": "сложный", "state_why": "проверяет",
+                "anchor": "а точно откуда инсайд?", "profile": {}, "signals": [],
+                "variants": [{"text": "слушаю, давай разберём твой случай по сути", "why": "отработка"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setattr(PC, "prompt_block",
+                        lambda: "\n\n=== УДАЧНЫЕ ФРАЗЫ ИЗ ЗАКРЫВШИХСЯ ДИАЛОГОВ ===\n- тестовая удачная фраза")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    r = _post(_client(test_operator))
+    assert r.status_code == 200
+    assert "УДАЧНЫЕ ФРАЗЫ" in seen["system"]               # корпус дошёл до промта
+    assert "тестовая удачная фраза" in seen["system"]
