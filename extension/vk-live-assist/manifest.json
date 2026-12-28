@@ -3,8 +3,8 @@
   "name": "Analis: подсказки в диалоге VK",
   "version": "0.1.0",
   "description": "Собирает диалог VK по мере переписки и по кнопке запрашивает у сервера анализис: фаза разговора, состояние, сигналы клиента и варианты следующего сообщения.",
-  "permissions": ["storage", "cookies", "permissions"],
-  "host_permissions": ["https://*.vk.com/*"],
+  "permissions": ["storage", "cookies"],
+  "host_permissions": ["https://*.vk.com/*", "http://185.237.206.142:8082/*"],
   "background": {"service_worker": "background.js"},
   "content_scripts": [
     {

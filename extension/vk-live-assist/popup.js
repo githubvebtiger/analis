@@ -36,14 +36,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       status.innerHTML = '<span class="err">Адрес начинается с http:// или https://</span>';
       return;
     }
-    const origin = new URL(url).origin;
-    const granted = await chrome.permissions.request({origins: [origin + '/*']});
-    if (!granted) {
-      status.innerHTML = '<span class="err">Доступ к серверу не подтверждён</span>';
-      return;
-    }
+    // Доступ к адресу уже зашит в manifest.json (host_permissions) — запрос разрешений не нужен
     await chrome.storage.local.set({[SERVER_KEY]: url.replace(/\/+$/, '')});
-    status.innerHTML = '<span class="ok">Сохранено. Теперь войдите на сайт анализис в этом браузере — ' +
+    status.innerHTML = '<span class="ok">Сохранено. Войдите на сайт анализис в этом браузере — ' +
       'расширение возьмёт сессию автоматически.</span>';
   });
 

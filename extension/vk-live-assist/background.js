@@ -17,11 +17,12 @@ async function analyze(text) {
   if (!base) {
     return {ok: false, error: 'Адрес сервера не задан. Откройте всплывающее окно расширения и сохраните адрес.'};
   }
-  // Доступ к хосту сервера запрашивается в popup; если его нет — пробуем запросить здесь
+  // Адрес сервера разрешён в manifest.json (host_permissions); чужой адрес — ошибка с пояснением
   const origin = new URL(base).origin;
   const granted = await chrome.permissions.contains({origins: [origin + '/*']});
   if (!granted) {
-    return {ok: false, error: 'Нет доступа к серверу. Откройте всплывающее окно расширения и подтвердите доступ.'};
+    return {ok: false, error: 'Этот адрес не разрешён расширением. В манифесте зашит только ' +
+      DEFAULT_SERVER + ' — другой адрес добавляется правкой manifest.json (host_permissions).'};
   }
   const csrf = await chrome.cookies.get({url: base, name: 'csrf_token'});
   const resp = await fetch(base + '/live/analyze', {
