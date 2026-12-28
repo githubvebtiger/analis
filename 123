@@ -1,3 +1,6 @@
 document.querySelectorAll('[class*="ConvoMessageWithoutBubble__wrapper"]').length
 
 !!document.getElementById('analis-live-btn')
+
+
+Creating a TrustedTypePolicy named 'disablemanagepassword' violates the following Content Security policy directive: "trusted-types parse-html-subset sanitize-inner-html static-types lottie-worker-script-loader webui-test-script webui-test-html polymer-html-literal polymer-template-event-attribute-policy lit-html-desktop". The action has been blocked.
