@@ -42,8 +42,10 @@ async def analyze_request(request: Request):
     avoid = body.get("avoid")
     if isinstance(avoid, list):
         avoid = [str(a).strip()[:400] for a in avoid if str(a).strip()][:5] or None
+    regen = body.get("regen")
+    regen = regen if isinstance(regen, int) and 0 <= regen < 3 else None
     try:
-        result = await run_in_threadpool(LA.analyze_dialog, text, avoid=avoid)
+        result = await run_in_threadpool(LA.analyze_dialog, text, avoid=avoid, regen=regen)
     except LLMCallError as e:
         return JSONResponse({"error": str(e)}, status_code=502)
     except Exception:

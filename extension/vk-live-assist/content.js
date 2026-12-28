@@ -854,7 +854,9 @@ function razborHtml() {
         (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
         '<div class="an-sents">' + splitSentences(v.text).map((s, j) =>
           '<div class="an-sent" data-sent="' + i + '|' + j + '" title="взять фразу в черновик">＋ ' + esc(s) + '</div>').join('') + '</div>' +
-        '<button class="an-copy" data-copy="' + i + '">📋 Копировать</button></div>').join('') +
+        '<div style="display:flex;gap:8px">' +
+        '<button class="an-copy" data-copy="' + i + '" style="flex:1">📋 Копировать</button>' +
+        '<button class="an-copy" data-regen="' + i + '" style="flex:1">⟳ Этот вариант</button></div></div>').join('') +
       '</div></details>';
   }
   return html;
@@ -982,6 +984,12 @@ async function bindPanelHandlers() {
     const prev = d && d.variants ? d.variants.map((v) => v.text) : [];
     analyze(dialogText(), prev);
   });
+  // перегенерация одного варианта: только эта позиция, остальные не трогаем
+  panel.querySelectorAll('[data-regen]').forEach((b) => b.addEventListener('click', () => {
+    const i = +b.dataset.regen;
+    const prev = d && d.variants && d.variants[i] ? [d.variants[i].text] : [];
+    analyze(dialogText(), prev, i);
+  }));
   // конструктор: клик «＋» на фразе — добавить в черновик; черновик редактируем и сохраняется
   const draftTa = panel.querySelector('#an-draft');
   panel.querySelectorAll('.an-sent').forEach((b) => b.addEventListener('click', () => {
@@ -1109,7 +1117,7 @@ async function handleResult(res) {
   savePanelState();
 }
 
-function analyze(text, avoid) {
+function analyze(text, avoid, regen) {
   const t = text || dialogText();
   if (!t) {
     // Пустой сбор имеет две разные причины: на странице нет диалога или селекторы не совпали
@@ -1129,7 +1137,7 @@ function analyze(text, avoid) {
   analyzing = true;
   panelOpen = true;
   renderPanel();                          // панель сразу показывает «анализ пошёл»
-  chrome.runtime.sendMessage({type: 'analyze', text: t, avoid: avoid || null}, async (res) => {
+  chrome.runtime.sendMessage({type: 'analyze', text: t, avoid: avoid || null, regen: regen == null ? null : regen}, async (res) => {
     updateCount();
     analyzing = false;
     if (chrome.runtime.lastError) {
@@ -1139,6 +1147,18 @@ function analyze(text, avoid) {
     const r = res || {ok: false, error: 'пустой ответ'};
     if (r.ok && r.data && r.data.profile) {
       lastProfile = await mergeProfile(r.data.profile);
+    }
+    // Перегенерация одного варианта: заменяем только позицию regen, остальные сохраняем
+    if (regen != null && r.ok && r.data && Array.isArray(r.data.variants) && r.data.variants.length) {
+      const oldV = lastResult && lastResult.ok && lastResult.data && lastResult.data.variants
+        ? lastResult.data.variants.slice() : [];
+      const merged = oldV.slice();
+      merged[regen] = r.data.variants[0];
+      lastResult = {ok: true, data: Object.assign({}, r.data, {variants: merged})};
+      analyzing = false;
+      renderPanel();
+      savePanelState();
+      return;
     }
     handleResult(r);
   });

@@ -20,7 +20,7 @@ async function getServer() {
   return (data[SERVER_KEY] || DEFAULT_SERVER).trim().replace(/\/+$/, '');
 }
 
-async function analyze(text, avoid) {
+async function analyze(text, avoid, regen) {
   const base = await getServer();
   if (!base) {
     return {ok: false, error: 'Адрес сервера не задан. Откройте всплывающее окно расширения и сохраните адрес.'};
@@ -44,10 +44,13 @@ async function analyze(text, avoid) {
     const csrf = await chrome.cookies.get({url: base, name: 'csrf_token'});
     headers['x-csrf-token'] = csrf ? csrf.value : '';
   }
+  const payload = {text};
+  if (avoid && avoid.length) payload.avoid = avoid;
+  if (regen != null) payload.regen = regen;
   const resp = await fetch(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify(avoid && avoid.length ? {text, avoid} : {text}),
+    body: JSON.stringify(payload),
   }).catch((e) => ({status: 0, error: String(e)}));
   if (!resp || resp.status === 0) {
     return {ok: false, error: 'Сервер недоступен: ' + ((resp && resp.error) || 'сеть')};
@@ -73,7 +76,7 @@ async function analyze(text, avoid) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'analyze') {
-    analyze(msg.text || '', msg.avoid || null).then(sendResponse);
+    analyze(msg.text || '', msg.avoid || null, msg.regen == null ? null : msg.regen).then(sendResponse);
     return true;                                 // ответ асинхронный
   }
   return false;

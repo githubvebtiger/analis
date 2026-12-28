@@ -218,3 +218,20 @@ def test_live_analyze_avoid_block(monkeypatch):
     LA.analyze_dialog("\n".join(f"строка {i}" for i in range(12)), avoid=["старый вариант один"])
     assert "НЕ ПОНРАВИЛИСЬ" in seen["user"]                 # блок перегенерации дошёл до промта
     assert "старый вариант один" in seen["user"]            # сам вариант тоже указан
+
+
+def test_live_analyze_regen_single(monkeypatch):
+    """Перегенерация одного варианта: блок называет позицию, сам вариант не повторяется."""
+    import app.services.live_assist as LA
+    seen = {}
+
+    def fake(system, user, tool, **kw):
+        seen["user"] = user
+        return {"phase": "Ф3", "phase_why": "w", "state": "сложный", "state_why": "w",
+                "anchor": "а", "profile": {}, "signals": [],
+                "variants": [{"text": "новый вариант для позиции", "why": "иной подход"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    LA.analyze_dialog("\n".join(f"строка {i}" for i in range(12)), avoid=["старый вариант"], regen=1)
+    assert "ПЕРЕГЕНЕРАЦИЯ ОДНОГО ВАРИАНТА" in seen["user"]  # блок одного варианта дошёл
+    assert "позиция 2" in seen["user"]                      # позиция названа верно
+    assert "старый вариант" in seen["user"]                 # непринятый вариант указан
