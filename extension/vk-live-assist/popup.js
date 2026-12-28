@@ -3,19 +3,13 @@
 
 const SERVER_KEY = 'serverUrl';
 const CODE_KEY = 'agentKey';
-/* Код-доступ из гита (файл MCP в истории) — вшит как запасной: копировать не нужно */
-const DEFAULT_CODE = 'eV7YbMn5GAQzXZvwAOAk62dkBRT4lqVTzcqCLM90Xew';
 
 document.addEventListener('DOMContentLoaded', async () => {
   // Номер версии виден сразу: в попапе и в chrome://extensions — чтобы понять, что установлено
   document.getElementById('ver').textContent = 'Версия расширения: ' + chrome.runtime.getManifest().version;
   const data = await chrome.storage.local.get([SERVER_KEY, CODE_KEY]);
   document.getElementById('server').value = data[SERVER_KEY] || '';
-  document.getElementById('code').value = data[CODE_KEY] || DEFAULT_CODE;
-  if (!data[CODE_KEY]) {
-    document.getElementById('codeStatus').innerHTML =
-      '<span class="ok">Код зашит в расширение (взят из гита) — копировать и сохранять не нужно.</span>';
-  }
+  document.getElementById('code').value = data[CODE_KEY] || '';
 
   // тестовый автохват: если ссылка-пропуск открыта в какой-то вкладке — подставляем код
   // в поле и сохраняем сразу, копировать вручную не нужно
