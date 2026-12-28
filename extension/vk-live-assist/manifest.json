@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Analis: подсказки в диалоге VK",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Собирает диалог VK по мере переписки и по кнопке запрашивает у сервера анализис: фаза разговора, состояние, сигналы клиента и варианты следующего сообщения.",
   "permissions": ["storage", "cookies"],
-  "host_permissions": ["https://*.vk.com/*", "http://185.237.206.142:8082/*"],
+  "host_permissions": ["https://*.vk.com/*", "https://vk.com/*", "https://*.vk.ru/*", "https://vk.ru/*", "http://185.237.206.142:8082/*"],
   "background": {"service_worker": "background.js"},
   "content_scripts": [
     {
-      "matches": ["https://*.vk.com/*", "https://vk.com/*"],
+      "matches": ["https://*.vk.com/*", "https://vk.com/*", "https://*.vk.ru/*", "https://vk.ru/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
     }
