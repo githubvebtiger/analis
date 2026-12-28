@@ -202,3 +202,19 @@ def test_live_analyze_injects_corpus(test_operator, monkeypatch):
     assert r.status_code == 200
     assert "УДАЧНЫЕ ФРАЗЫ" in seen["system"]               # корпус дошёл до промта
     assert "тестовая удачная фраза" in seen["system"]
+
+
+def test_live_analyze_avoid_block(monkeypatch):
+    """Перегенерация: прошлые варианты уходят в промпт блоком «не понравились»."""
+    import app.services.live_assist as LA
+    seen = {}
+
+    def fake(system, user, tool, **kw):
+        seen["user"] = user
+        return {"phase": "Ф3", "phase_why": "w", "state": "сложный", "state_why": "w",
+                "anchor": "а", "profile": {}, "signals": [],
+                "variants": [{"text": "другой вариант перегенерации", "why": "иной подход"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    LA.analyze_dialog("\n".join(f"строка {i}" for i in range(12)), avoid=["старый вариант один"])
+    assert "НЕ ПОНРАВИЛИСЬ" in seen["user"]                 # блок перегенерации дошёл до промта
+    assert "старый вариант один" in seen["user"]            # сам вариант тоже указан

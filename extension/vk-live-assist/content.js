@@ -847,6 +847,8 @@ function razborHtml() {
       '<button class="an-copy" id="an-draft-copy" style="flex:1">📋 Копировать черновик</button>' +
       '<button class="an-copy" id="an-draft-clear" style="flex:1">🗑 Очистить</button>' +
       '</div></div>' +
+      '<button class="an-analyze" id="an-regen" style="width:100%;margin-bottom:6px">' +
+      '⟳ Перегенерировать ответы — другие подходы</button>' +
       d.variants.map((v, i) => '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) + '</div>' +
         '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
         (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
@@ -974,6 +976,12 @@ async function bindPanelHandlers() {
     navigator.clipboard.writeText((d.variants[+b.dataset.copy] || {}).text || '');
     b.textContent = 'Скопировано ✓';
   }));
+  // перегенерация ответов: прошлые варианты уходят в avoid, чтобы сервер их не повторял
+  const rg = panel.querySelector('#an-regen');
+  if (rg) rg.addEventListener('click', () => {
+    const prev = d && d.variants ? d.variants.map((v) => v.text) : [];
+    analyze(dialogText(), prev);
+  });
   // конструктор: клик «＋» на фразе — добавить в черновик; черновик редактируем и сохраняется
   const draftTa = panel.querySelector('#an-draft');
   panel.querySelectorAll('.an-sent').forEach((b) => b.addEventListener('click', () => {
@@ -1101,7 +1109,7 @@ async function handleResult(res) {
   savePanelState();
 }
 
-function analyze(text) {
+function analyze(text, avoid) {
   const t = text || dialogText();
   if (!t) {
     // Пустой сбор имеет две разные причины: на странице нет диалога или селекторы не совпали
@@ -1121,7 +1129,7 @@ function analyze(text) {
   analyzing = true;
   panelOpen = true;
   renderPanel();                          // панель сразу показывает «анализ пошёл»
-  chrome.runtime.sendMessage({type: 'analyze', text: t}, async (res) => {
+  chrome.runtime.sendMessage({type: 'analyze', text: t, avoid: avoid || null}, async (res) => {
     updateCount();
     analyzing = false;
     if (chrome.runtime.lastError) {

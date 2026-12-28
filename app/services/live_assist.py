@@ -215,7 +215,7 @@ def _split_dialog(text: str):
 
 
 @llm_purpose("live_assist")
-def analyze_dialog(transcript: str, stage: int = 2) -> dict:
+def analyze_dialog(transcript: str, stage: int = 2, avoid=None) -> dict:
     """Один вызов: фаза, состояние и варианты следующего сообщения по тексту идущего диалога."""
     text = (transcript or "").strip()
     if len(text.splitlines()) < MIN_LINES:
@@ -225,6 +225,13 @@ def analyze_dialog(transcript: str, stage: int = 2) -> dict:
     if early:
         blocks.append("=== Ранее (контекст; не текущий момент) ===\n" + early)
     blocks.append("=== Текущий момент (последние реплики — отвечать именно на них) ===\n" + now)
+    if avoid:
+        # перегенерация: прошлые варианты не повторять — другие подходы и формулировки
+        lines = [f"{i + 1}. {_clip(a, 400)}" for i, a in enumerate(avoid)]
+        blocks.append("=== ВАРИАНТЫ, КОТОРЫЕ НЕ ПОНРАВИЛИСЬ (перегенерация) ===\n" +
+                      "Продажник не принял эти варианты. Дай ДРУГИЕ подходы и формулировки — не повторяй " +
+                      "их смысл и тон, но сохраняй привязку к тексту диалога и к шагу next_step:\n" +
+                      "\n".join(lines))
     # корпус удачных фраз как образцы хода и стиля (пустой корпус — блок не добавляется)
     system = SYSTEM + phrase_corpus.prompt_block()
     raw = _call_claude_structured(system, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)

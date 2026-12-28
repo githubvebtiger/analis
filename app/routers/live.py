@@ -39,8 +39,11 @@ async def analyze_request(request: Request):
         text = text[-LA.MAX_TEXT:]                    # хвост важнее: свежие сообщения
     if not os.environ.get("ANTHROPIC_API_KEY"):
         return JSONResponse({"error": errors.AI_NO_KEY}, status_code=400)
+    avoid = body.get("avoid")
+    if isinstance(avoid, list):
+        avoid = [str(a).strip()[:400] for a in avoid if str(a).strip()][:5] or None
     try:
-        result = await run_in_threadpool(LA.analyze_dialog, text)
+        result = await run_in_threadpool(LA.analyze_dialog, text, avoid=avoid)
     except LLMCallError as e:
         return JSONResponse({"error": str(e)}, status_code=502)
     except Exception:

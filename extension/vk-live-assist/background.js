@@ -20,7 +20,7 @@ async function getServer() {
   return (data[SERVER_KEY] || DEFAULT_SERVER).trim().replace(/\/+$/, '');
 }
 
-async function analyze(text) {
+async function analyze(text, avoid) {
   const base = await getServer();
   if (!base) {
     return {ok: false, error: 'Адрес сервера не задан. Откройте всплывающее окно расширения и сохраните адрес.'};
@@ -47,7 +47,7 @@ async function analyze(text) {
   const resp = await fetch(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify({text}),
+    body: JSON.stringify(avoid && avoid.length ? {text, avoid} : {text}),
   }).catch((e) => ({status: 0, error: String(e)}));
   if (!resp || resp.status === 0) {
     return {ok: false, error: 'Сервер недоступен: ' + ((resp && resp.error) || 'сеть')};
@@ -73,7 +73,7 @@ async function analyze(text) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'analyze') {
-    analyze(msg.text || '').then(sendResponse);
+    analyze(msg.text || '', msg.avoid || null).then(sendResponse);
     return true;                                 // ответ асинхронный
   }
   return false;
