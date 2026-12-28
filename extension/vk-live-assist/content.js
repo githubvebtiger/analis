@@ -1104,8 +1104,13 @@ async function handleResult(res) {
 function analyze(text) {
   const t = text || dialogText();
   if (!t) {
-    lastResult = {ok: false, error: 'Не удалось собрать диалог. Если вёрстка VK изменилась — ' +
-      'поправьте SELECTORS в content.js или вставьте текст вручную во всплывающем окне расширения.'};
+    // Пустой сбор имеет две разные причины: на странице нет диалога или селекторы не совпали
+    const onDialog = firstMatches(SELECTORS.bubbles, document.body, 1).length > 0;
+    lastResult = {ok: false, error: onDialog
+      ? 'Не удалось собрать диалог: сообщения на странице видны, но селекторы не совпали с вёрсткой VK — ' +
+        'поправьте SELECTORS в content.js или вставьте текст вручную во всплывающем окне расширения.'
+      : 'На этой странице нет открытого диалога (список или лента). Откройте переписку и нажмите ' +
+        '«Анализ диалога» снова — или вставьте текст вручную во всплывающем окне расширения.'};
     panelOpen = true;
     renderPanel();
     savePanelState();
