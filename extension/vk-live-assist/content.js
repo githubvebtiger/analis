@@ -159,6 +159,7 @@ async function switchDialog(peer) {
   } else if (panelOpen) {
     renderPanel();
   }
+  updateCount();                                    // бейдж фазы/состояния под новый диалог
 }
 
 /* ── Сбор сообщений ──────────────────────────────────────────────────────── */
@@ -524,6 +525,13 @@ function ensureStyle() {
     .an-phase-ic { font-size: 15px; font-weight: 700; }
     .an-moves { margin-top: 6px; }
     .an-moves .an-item { font-size: 13px; margin: 3px 0; }
+    /* превью в чате: пузыри как в переписке VK — как ответ будет выглядеть собеседнику */
+    .an-prev { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; margin-top: 4px; }
+    .an-prev-msg { max-width: 88%; padding: 8px 12px; border-radius: 14px; font-size: 13px;
+      white-space: pre-wrap; word-break: break-word; }
+    .an-prev-cl { background: #EFEDE7; color: #33373F; border-bottom-right-radius: 4px; align-self: flex-start; }
+    .an-prev-op { background: #4A66D6; color: #fff; border-bottom-left-radius: 4px; }
+    .an-prev-empty { background: #EFEDE7; color: #6B7280; font-style: italic; }
   `;
   document.head.appendChild(st);
 }
@@ -542,6 +550,28 @@ const historyKey = () => 'history:' + dialogKey;
 /* ── Черновик ответа: combine фраз разных вариантов в своё сообщение ───────── */
 let draftText = '';               // собранный черновик (хранится под каждый диалог)
 const draftKey = () => 'draft:' + dialogKey;
+
+/* Превью в чате: как собранный ответ будет выглядеть в переписке — последнее сообщение
+ * клиента и наш пузырь оператора. Обновляется при каждом изменении черновика. */
+function previewHtml() {
+  const cl = collected.filter((m) => m.side === 'cl').slice(-1)[0];
+  const t = (draftText || '').trim();
+  return '<div class="an-k" style="margin-top:10px">Превью в чате — как ответ выглядит в переписке</div>' +
+    '<div class="an-prev">' +
+    (cl ? '<div class="an-prev-msg an-prev-cl" title="последнее сообщение клиента">' +
+      esc(cl.text.length > 240 ? cl.text.slice(0, 240) + '…' : cl.text) + '</div>' : '') +
+    '<div class="an-prev-msg an-prev-op' + (t ? '' : ' an-prev-empty') + '" id="an-preview">' +
+    esc(t || 'пусто — соберите ответ выше') + '</div>' +
+    '</div>';
+}
+
+function refreshPreview() {
+  const el = panel && panel.querySelector('#an-preview');
+  if (!el) return;
+  const t = (draftText || '').trim();
+  el.textContent = t || 'пусто — соберите ответ выше';
+  el.classList.toggle('an-prev-empty', !t);
+}
 
 /* Разбить вариант на фразы: по предложениям и по строкам — для конструктора */
 function splitSentences(t) {
@@ -584,9 +614,18 @@ async function savePanelState() {
 function updateCount() {
   if (!button) return;
   const b = button.querySelector('#analis-live-go');
-  b.textContent = collected.length
-    ? '🧠 Анализ диалога · ' + collected.length
-    : '🧠 Анализ диалога';
+  const n = collected.length ? ' · ' + collected.length : '';
+  const d = lastResult && lastResult.ok ? lastResult.data : null;
+  const ver = 'Analis live-assist v' + chrome.runtime.getManifest().version +
+    ' — клик открывает/закрывает панель';
+  if (d && (d.phase || d.state)) {
+    // Бейдж фазы и состояния прямо на кнопке: видно без открытия панели
+    b.textContent = '🧠 ' + [d.phase, d.state].filter(Boolean).join(' · ') + n;
+    b.title = ver + '; фаза и состояние — из последнего разбора этого диалога';
+  } else {
+    b.textContent = collected.length ? '🧠 Анализ диалога' + n : '🧠 Анализ диалога';
+    b.title = ver;
+  }
 }
 
 /* ── Авто-обновление разбора: при новых сообщениях переанализ (с дебаунсом) ──
@@ -748,6 +787,35 @@ const PHASE_MAP = [
       'Вытянуть вывод о везении; перевести на Прода (старт ~45 тыс).'] },
 ];
 
+/* Каким фразам корпуса какая фаза подходит: подбор по ключевым словам — фазе соответствующие
+ * фразы поднимаются наверх панели. Корпус взят из вторых половин сделок, поэтому Ф3/Ф4
+ * покрывают чаще всего; Ф1/Ф2 — фразы про контакт, работу, цели и личное. */
+const PHASE_CORPUS_WORDS = {
+  'Ф1': /(работ|занят|как дела|отдых|привет|познаком|встреч|увидел)/,
+  'Ф2': /(семь|дет|ипотек|цел|мечт|план|запар|устал|коп|деньг|зарат|стрем|хочу)/,
+  'Ф3': /(рис|довер|подтвер|пруф|дат|скам|сомнен|поддел|провер|откаж|безопас)/,
+  'Ф4': /(куп|оформ|депозит|прибыл|заработ|суббот|пятниц|беру|возьму|залечу|вложу|инсай)/,
+};
+
+function corpusSectionHtml(d) {
+  const corpus = d.corpus && d.corpus.length ? d.corpus : [];
+  if (!corpus.length) return '';
+  const words = PHASE_CORPUS_WORDS[d.phase] || null;
+  const ranked = corpus
+    .map((t, i) => ({t, i, fit: words ? words.test(String(t).toLowerCase()) : false}))
+    .sort((a, b) => (b.fit ? 1 : 0) - (a.fit ? 1 : 0));
+  return '<details class="an-details"><summary>Готовые фразы из закрытых сделок (' + corpus.length + ')</summary>' +
+    '<div class="an-details-body">' +
+    '<div class="an-hint">Слова операторов, доведших клиентов до покупки — как образцы хода и стиля. ' +
+    'Клик по фразе — она уходит в черновик; дословно не копируй, адаптируй под тон этого диалога. ' +
+    (words
+      ? '● — фразы, подходящие фазе ' + d.phase + ' (подняты наверх).'
+      : 'Проанализируй диалог — фразы отсортируются под текущую фазу.') + '</div>' +
+    ranked.map((r) => '<div class="an-sent" data-corpus="' + r.i + '" title="взять фразу в черновик">' +
+      (r.fit ? '● ' : '＋ ') + esc(r.t) + '</div>').join('') +
+    '</div></details>';
+}
+
 function phaseMapHtml() {
   const d = lastResult && lastResult.ok ? lastResult.data : null;
   const cur = d && d.phase ? d.phase : '';
@@ -846,7 +914,9 @@ function razborHtml() {
       '<div style="display:flex;gap:8px">' +
       '<button class="an-copy" id="an-draft-copy" style="flex:1">📋 Копировать черновик</button>' +
       '<button class="an-copy" id="an-draft-clear" style="flex:1">🗑 Очистить</button>' +
-      '</div></div>' +
+      '</div>' +
+      previewHtml() +
+      '</div>' +
       '<button class="an-analyze" id="an-regen" style="width:100%;margin-bottom:6px">' +
       '⟳ Перегенерировать ответы — другие подходы</button>' +
       d.variants.map((v, i) => '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) + '</div>' +
@@ -859,6 +929,8 @@ function razborHtml() {
         '<button class="an-copy" data-regen="' + i + '" style="flex:1">⟳ Этот вариант</button></div></div>').join('') +
       '</div></details>';
   }
+  // готовые фразы из закрытых сделок как образцы хода — подбор под текущую фазу
+  html += corpusSectionHtml(d);
   return html;
 }
 
@@ -992,7 +1064,7 @@ async function bindPanelHandlers() {
   }));
   // конструктор: клик «＋» на фразе — добавить в черновик; черновик редактируем и сохраняется
   const draftTa = panel.querySelector('#an-draft');
-  panel.querySelectorAll('.an-sent').forEach((b) => b.addEventListener('click', () => {
+  panel.querySelectorAll('.an-sent[data-sent]').forEach((b) => b.addEventListener('click', () => {
     const [vi, si] = b.dataset.sent.split('|').map(Number);
     const v = d && d.variants ? d.variants[vi] : null;
     if (!v) return;
@@ -1001,12 +1073,26 @@ async function bindPanelHandlers() {
     draftText = draftText ? draftText + ' ' + sent : sent;
     if (draftTa) draftTa.value = draftText;
     chrome.storage.local.set({[draftKey()]: draftText});
+    refreshPreview();
     b.textContent = '✓ взято';
     setTimeout(() => { b.textContent = '＋ ' + sent; }, 1200);
+  }));
+  // готовые фразы корпуса: клик — фраза уходит в черновик (образец хода, адаптируй под тон)
+  panel.querySelectorAll('[data-corpus]').forEach((b) => b.addEventListener('click', () => {
+    const t = d && d.corpus ? d.corpus[+b.dataset.corpus] : null;
+    if (!t) return;
+    const orig = b.textContent;
+    draftText = draftText ? draftText + ' ' + t : t;
+    if (draftTa) draftTa.value = draftText;
+    chrome.storage.local.set({[draftKey()]: draftText});
+    refreshPreview();
+    b.textContent = '✓ взято';
+    setTimeout(() => { b.textContent = orig; }, 1200);
   }));
   if (draftTa) draftTa.addEventListener('input', () => {
     draftText = draftTa.value;
     chrome.storage.local.set({[draftKey()]: draftText});
+    refreshPreview();
   });
   const dc = panel.querySelector('#an-draft-copy');
   if (dc) dc.addEventListener('click', () => {
@@ -1018,6 +1104,7 @@ async function bindPanelHandlers() {
     draftText = '';
     if (draftTa) draftTa.value = '';
     chrome.storage.local.set({[draftKey()]: ''});
+    refreshPreview();
   });
   // полная вариативность: любой фрагмент, выделенный мышкой в вариантах, — в черновик.
   // слушаем pointerdown (до клика), чтобы выделение ещё живо
@@ -1034,6 +1121,7 @@ async function bindPanelHandlers() {
     if (draftTa) draftTa.value = draftText;
     chrome.storage.local.set({[draftKey()]: draftText});
     sel.removeAllRanges();
+    refreshPreview();
     dg.textContent = '✓ взято: ' + txt.slice(0, 40);
     setTimeout(() => { dg.textContent = '✂ ＋ взять выделенное мышкой'; }, 1500);
   });
@@ -1045,6 +1133,7 @@ async function bindPanelHandlers() {
     renderPanel();
     savePanelState();
   }));
+  refreshPreview();                            // превью сразу показывает текущий черновик
   // растянуть за уголок: тянем вверх-влево — панель растёт (угол прижат к низу-правому экрана);
   // по отпуску запоминаем размер и пересобираем раскладку (широкая → колонки, узкая → одна колонка)
   const rh = panel.querySelector('#an-resize');
@@ -1091,6 +1180,7 @@ async function togglePanel() {
   const stored = await loadPanelState();
   lastResult = (stored && stored.result) || null;   // есть прошлый разбор — показать его
   currentTab = (stored && stored.tab) || 'razbor';
+  updateCount();                                    // бейдж фазы/состояния подтянуть
   panelOpen = true;
   renderPanel();                                    // нет разбора — панель пустая, запуск по кнопке
 }
@@ -1115,6 +1205,7 @@ async function handleResult(res) {
   }
   renderPanel();
   savePanelState();
+  updateCount();                        // бейдж фазы/состояния на кнопке
 }
 
 function analyze(text, avoid, regen) {
@@ -1184,6 +1275,7 @@ async function start() {
     currentTab = stored.tab || 'razbor';
     panelOpen = true;
     renderPanel();
+    updateCount();                                 // бейдж фазы/состояния после восстановления
   }
   observer.observe(document.body, {childList: true, subtree: true});
   // автосбор НЕ запускается сам — только по кнопке «⬆ Собрать весь диалог» в панели,

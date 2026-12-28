@@ -21,6 +21,7 @@ MAX_TEXT = 60_000          # лимит символов диалога: дал�
 MIN_LINES = 3              # меньше трёх строк — анализировать нечего
 MAX_VARIANTS = 3
 MAX_SIGNALS = 5
+CORPUS_LIMIT = 12          # предел готовых фраз корпуса, которые показываем в панели
 MAX_WHY = 220
 TAIL_MESSAGES = 10         # сколько последних реплик идут в блок «Текущий момент» дословно
 
@@ -242,4 +243,11 @@ def analyze_dialog(transcript: str, stage: int = 2, avoid=None, regen=None) -> d
     # корпус удачных фраз как образцы хода и стиля (пустой корпус — блок не добавляется)
     system = SYSTEM + phrase_corpus.prompt_block()
     raw = _call_claude_structured(system, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)
-    return _normalize(raw)
+    result = _normalize(raw)
+    # готовые фразы из закрытых сделок — показать в панели как образцы хода (расширение фильтрует по фазе)
+    try:
+        result["corpus"] = phrase_corpus.get()[:CORPUS_LIMIT]
+    except Exception:
+        logger.exception("Корпус: не удалось получить фразы для панели — разбор без них")
+        result["corpus"] = []
+    return result

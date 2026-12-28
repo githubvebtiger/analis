@@ -220,6 +220,43 @@ def test_live_analyze_avoid_block(monkeypatch):
     assert "старый вариант один" in seen["user"]            # сам вариант тоже указан
 
 
+def test_live_analyze_returns_corpus_for_panel(test_operator, monkeypatch):
+    """Готовые фразы корпуса уходят в ответ — панель показывает их как образцы хода."""
+    import app.services.live_assist as LA
+    import app.services.phrase_corpus as PC
+
+    def fake(system, user, tool, **kw):
+        return {"phase": "Ф3", "phase_why": "w", "state": "сложный", "state_why": "w",
+                "anchor": "а", "profile": {}, "signals": [],
+                "variants": [{"text": "вариант ответа", "why": "why"}]}
+    phrases = [f"удачная фраза {i}" for i in range(LA.CORPUS_LIMIT + 5)]
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setattr(PC, "prompt_block", lambda: "")
+    monkeypatch.setattr(PC, "get", lambda force=False: phrases)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    r = _post(_client(test_operator))
+    assert r.status_code == 200
+    assert r.json()["corpus"] == phrases[:LA.CORPUS_LIMIT]      # режется по пределу
+
+
+def test_live_analyze_corpus_failure_does_not_break(test_operator, monkeypatch):
+    """Корпус упал — разбор всё равно отвечает, corpus пустой."""
+    import app.services.live_assist as LA
+    import app.services.phrase_corpus as PC
+
+    def fake(system, user, tool, **kw):
+        return {"phase": "Ф2", "phase_why": "w", "state": "тёплый", "state_why": "w",
+                "anchor": "а", "profile": {}, "signals": [],
+                "variants": [{"text": "вариант ответа", "why": "why"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setattr(PC, "prompt_block", lambda: "")
+    monkeypatch.setattr(PC, "get", lambda force=False: (_ for _ in ()).throw(RuntimeError("БД упала")))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    r = _post(_client(test_operator))
+    assert r.status_code == 200
+    assert r.json()["corpus"] == []
+
+
 def test_live_analyze_regen_single(monkeypatch):
     """Перегенерация одного варианта: блок называет позицию, сам вариант не повторяется."""
     import app.services.live_assist as LA
