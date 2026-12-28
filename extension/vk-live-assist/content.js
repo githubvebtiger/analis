@@ -243,6 +243,9 @@ function ensureStyle() {
     .an-tool { border: 1px solid #E4E2DC; border-radius: 8px; padding: 5px 10px; font: 500 12px 'Golos Text', system-ui, sans-serif;
       background: #fff; color: #17191E; cursor: pointer; margin-left: 6px; font-family: inherit; }
     .an-tool:hover { background: #EFEDE7; }
+    .an-analyze { border: none; border-radius: 8px; padding: 6px 12px; margin-left: 6px; cursor: pointer;
+      background: #2747C9; color: #fff; font: 600 12px 'Golos Text', system-ui, sans-serif; font-family: inherit; }
+    .an-analyze:hover { background: #1A3399; }
     .an-close { border: none; background: none; color: #5B606B; cursor: pointer; font-size: 13px; font-family: inherit; }
     .an-close:hover { color: #17191E; text-decoration: underline; }
     .an-tabs { display: flex; gap: 6px; margin: 8px 0 12px; flex-wrap: wrap; }
@@ -362,7 +365,7 @@ function fmtTime(at) {
 }
 
 function razborHtml() {
-  if (!lastResult) return '<div class="an-hint">Разбора ещё нет — нажми «Обновить».</div>';
+  if (!lastResult) return '<div class="an-hint">Разбора ещё нет — нажмите «Проанализировать» в шапке.</div>';
   if (!lastResult.ok) return '<div class="an-err">' + esc(lastResult.error || 'неизвестная ошибка') + '</div>';
   const d = lastResult.data;
   let html = '';
@@ -410,7 +413,7 @@ function renderPanel() {
     document.body.appendChild(panel);
   }
   let html = '<div class="an-h"><b>Analis · разбор диалога</b><div class="an-tools">' +
-    '<button class="an-tool" id="an-refresh">🔄 Обновить</button>' +
+    '<button class="an-analyze" id="an-analyze">▶ Проанализировать</button>' +
     '<button class="an-close" id="analis-close">Закрыть ✕</button></div></div>' +
     '<div class="an-tabs">' + TABS.map(([id, name]) =>
       '<button class="an-tab' + (currentTab === id ? ' on' : '') + '" data-tab="' + id + '">' + name + '</button>'
@@ -429,7 +432,7 @@ async function bindPanelHandlers() {
     savePanelState();
   }));
   panel.querySelector('#analis-close').addEventListener('click', closePanel);
-  panel.querySelector('#an-refresh').addEventListener('click', () => analyze());
+  panel.querySelector('#an-analyze').addEventListener('click', () => analyze());
   const d = lastResult && lastResult.ok ? lastResult.data : null;
   panel.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
     navigator.clipboard.writeText((d.variants[+b.dataset.copy] || {}).text || '');
@@ -457,18 +460,14 @@ async function loadPanelState() {
   return panelState;
 }
 
-/* ── Открыть/закрыть: кнопка-переключатель, результат хранится ───────────── */
+/* ── Общая кнопка только открывает/закрывает панель; анализ — по кнопке внутри ── */
 async function togglePanel() {
   if (panel && panelOpen) { closePanel(); return; }
   const stored = await loadPanelState();
-  if (stored && stored.result) {
-    lastResult = stored.result;
-    currentTab = stored.tab || 'razbor';
-    panelOpen = true;
-    renderPanel();
-    return;
-  }
-  analyze();   // сохранённого разбора нет — запускаем новый
+  lastResult = (stored && stored.result) || null;   // есть прошлый разбор — показать его
+  currentTab = (stored && stored.tab) || 'razbor';
+  panelOpen = true;
+  renderPanel();                                    // нет разбора — панель пустая, запуск по кнопке
 }
 
 function closePanel() {
