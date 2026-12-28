@@ -1,6 +1,7 @@
 /* Всплывающее окно: адрес сервера + ручной анализ вставленного текста. */
 
 const SERVER_KEY = 'serverUrl';
+const CODE_KEY = 'agentKey';
 
 function esc(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -28,8 +29,20 @@ function render(res) {
 document.addEventListener('DOMContentLoaded', async () => {
   // Номер версии виден сразу: в попапе и в chrome://extensions — чтобы понять, что установлено
   document.getElementById('ver').textContent = 'Версия расширения: ' + chrome.runtime.getManifest().version;
-  const data = await chrome.storage.local.get(SERVER_KEY);
+  const data = await chrome.storage.local.get([SERVER_KEY, CODE_KEY]);
   document.getElementById('server').value = data[SERVER_KEY] || '';
+  document.getElementById('code').value = data[CODE_KEY] || '';
+
+  document.getElementById('saveCode').addEventListener('click', async () => {
+    const code = document.getElementById('code').value.trim();
+    const status = document.getElementById('codeStatus');
+    if (!code) {
+      status.innerHTML = '<span class="err">Вставьте код пропуска (или полную ссылку …/a/…/)</span>';
+      return;
+    }
+    await chrome.storage.local.set({[CODE_KEY]: code});
+    status.innerHTML = '<span class="ok">Код сохранён — кнопка на странице VK работает без входа на сайт.</span>';
+  });
 
   document.getElementById('save').addEventListener('click', async () => {
     const url = document.getElementById('server').value.trim();

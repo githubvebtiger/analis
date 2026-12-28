@@ -5,7 +5,15 @@
  */
 
 const SERVER_KEY = 'serverUrl';
+const CODE_KEY = 'agentKey';
 const DEFAULT_SERVER = 'http://185.237.206.142:8082';   // наш прод; можно переопределить в popup
+
+function tokenFromCode(raw) {
+  // Поле «Код доступа» принимает и сам код, и полную ссылку вида …/a/<код>/… — берём код
+  const s = (raw || '').trim();
+  const m = s.match(/\/a\/([^/?#\s]+)/);
+  return m ? m[1] : s;
+}
 
 async function getServer() {
   const data = await chrome.storage.local.get(SERVER_KEY);
@@ -19,21 +27,39 @@ async function analyze(text) {
   }
   // Адрес сервера разрешён в manifest.json (host_permissions); чужой адрес — ошибка с пояснением
   const origin = new URL(base).origin;
-  const granted = await chrome.permissions.contains({origins: [origin + '/*']});
+  const granted = chrome.permissions && chrome.permissions.contains
+    ? await chrome.permissions.contains({origins: [origin + '/*']}) : true;
   if (!granted) {
     return {ok: false, error: 'Этот адрес не разрешён расширением. В манифесте зашит только ' +
       DEFAULT_SERVER + ' — другой адрес добавляется правкой manifest.json (host_permissions).'};
   }
-  const csrf = await chrome.cookies.get({url: base, name: 'csrf_token'});
-  const resp = await fetch(base + '/live/analyze', {
+  const stored = await chrome.storage.local.get([SERVER_KEY, CODE_KEY]);
+  const code = tokenFromCode(stored[CODE_KEY]);
+  // Два входа на сервер: с кодом пропуска (вход на сайт не нужен) или по cookie сессии
+  let url = base + '/live/analyze';
+  const headers = {'Content-Type': 'application/json'};
+  if (code) {
+    url = base + '/a/' + code + '/live/analyze';
+  } else {
+    const csrf = await chrome.cookies.get({url: base, name: 'csrf_token'});
+    headers['x-csrf-token'] = csrf ? csrf.value : '';
+  }
+  const resp = await fetch(url, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json', 'x-csrf-token': csrf ? csrf.value : ''},
+    headers,
     body: JSON.stringify({text}),
   }).catch((e) => ({status: 0, error: String(e)}));
   if (!resp || resp.status === 0) {
     return {ok: false, error: 'Сервер недоступен: ' + ((resp && resp.error) || 'сеть')};
   }
-  if (resp.status === 401 || resp.status === 403) {
+  if (resp.status === 401) {
+    return {ok: false, error: 'Сессия истекла — войдите на сайт анализис в этом же браузере ' +
+      'или вставьте код доступа в настройках расширения.'};
+  }
+  if (resp.status === 403 && code) {
+    return {ok: false, error: 'Код доступа недействителен или истёк — попросите новый пропуск в админке.'};
+  }
+  if (resp.status === 403) {
     return {ok: false, error: 'Сессия истекла — войдите на сайт анализис в этом же браузере и повторите.'};
   }
   let data = null;

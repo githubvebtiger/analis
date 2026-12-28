@@ -31,6 +31,15 @@
   </div>
 
   <div class="card">
+    <label>Код доступа <span class="badge">пропуск</span></label>
+    <input id="code" placeholder="сам код или полная ссылка вида …/a/…/">
+    <div class="hint">Код выдаёт владелец в админке (раздел «Пропуски»), привязанный к продажнику.
+      С ним вход на сайт не нужен — вставили код и работаете.</div>
+    <button class="primary" id="saveCode" style="margin-top:8px">Сохранить код</button>
+    <div id="codeStatus" class="hint"></div>
+  </div>
+
+  <div class="card">
     <label>Адрес сервера анализис</label>
     <input id="server" value="http://185.237.206.142:8082">
     <div class="hint">Зашит по умолчанию — менять только при переезде сайта.</div>

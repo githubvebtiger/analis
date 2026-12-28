@@ -1,7 +1,11 @@
-"""Живой разбор для браузерного расширения VK (extension/vk-live-assist): POST /live/analyze.
+"""Живой разбор для браузерного расширения VK (extension/vk-live-assist).
 
-Расширение шлёт JSON {text: текст диалога} с cookie сессии и заголовком x-csrf-token (csrf-мидлвэр
-проверяет их для любого не-GET). Ответ — тот же JSON: фаза, состояние, сигналы, варианты ответа.
+Два входа, оба отвечают одним JSON: фаза, состояние, сигналы, варианты ответа.
+- POST /live/analyze — по cookie сессии сайта (csrf-мидлвэр требует x-csrf-token);
+- POST /a/<код>/live/analyze — по коду пропуска (админка → /admin/agents): когда продажник
+  не залогинен на сайте в этом браузере. Код проверяется как у пропусков ИИ-агентов
+  (хэш, срок, отзыв); пропуск обязан быть привязан к оператору.
+Тело запроса в обоих случаях — JSON {text: текст диалога}.
 """
 from __future__ import annotations
 
@@ -22,11 +26,8 @@ logger = logging.getLogger("analis")
 router = APIRouter()
 
 
-@router.post("/live/analyze")
-async def live_analyze(request: Request):
-    current_user = get_current_user(request)
-    if not current_user:
-        return JSONResponse({"error": errors.LOGIN_AGAIN}, status_code=401)
+async def analyze_request(request: Request):
+    """Общая часть: тело запроса, лимиты, вызов ИИ. Аутентификация — у вызывающего роутера."""
     try:
         body = await request.json()
     except Exception:
@@ -46,3 +47,11 @@ async def live_analyze(request: Request):
         logger.exception("live analysis failed")
         return JSONResponse({"error": errors.AI_INTERNAL}, status_code=500)
     return JSONResponse(result)
+
+
+@router.post("/live/analyze")
+async def live_analyze(request: Request):
+    current_user = get_current_user(request)
+    if not current_user:
+        return JSONResponse({"error": errors.LOGIN_AGAIN}, status_code=401)
+    return await analyze_request(request)

@@ -90,7 +90,10 @@ def test_link_gives_no_way_into_the_site(world):
         assert c.get(u, follow_redirects=False).status_code in (302, 401, 403), u
     from app.routers import agents
     routes = [r for r in agents.router.routes if r.path.startswith("/a/")]
-    assert len(routes) == 6 and all(r.methods <= {"GET", "HEAD"} for r in routes)
+    gets = [r for r in routes if r.methods <= {"GET", "HEAD"}]
+    posts = [r for r in routes if "POST" in r.methods]
+    # раздел остался только для просмотра, кроме единственного не-GET: живой разбор по коду
+    assert len(gets) == 6 and [r.path for r in posts] == ["/a/{token}/live/analyze"]
     for u in _pages(world, base):
         for r in (c.post(u), c.delete(u), c.put(u)):
             assert r.status_code == 405 and "set-cookie" not in r.headers and "только для просмотра" in r.text

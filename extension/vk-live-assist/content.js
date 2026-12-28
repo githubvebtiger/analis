@@ -121,22 +121,47 @@ function classSide(wrapper) {
   return '';
 }
 
+function toMsg(el, text, peer) {
+  let side = classSide(el);
+  if (!side && peer) {
+    const author = normName(authorName(el));
+    side = author && (author.includes(peer) || peer.includes(author)) ? 'cl' : 'op';
+  }
+  return {side, text};
+}
+
 function scan() {
   const wrappers = firstMatches(SELECTORS.bubbles, document.body, 3);
   if (!wrappers.length) return;
   const peer = interlocutorName();
+  // ВК рисует диалог «окном»: при прокрутке вверх сверху появляются СТАРЫЕ сообщения.
+  // Поэтому свежие вставляем не в конец, а по позиции: выше уже собранного — в начало,
+  // ниже — в конец. Иначе после прокрутки порядок диалога ломается.
+  const fresh = [];
+  let firstKnownEl = null;
   for (const el of wrappers) {
     const text = messageText(el);
     if (!text) continue;
     const h = hash(text);
-    if (known.has(h)) continue;
-    known.add(h);
-    let side = classSide(el);
-    if (!side && peer) {
-      const author = normName(authorName(el));
-      side = author && (author.includes(peer) || peer.includes(author)) ? 'cl' : 'op';
+    if (known.has(h)) {
+      if (firstKnownEl === null) firstKnownEl = el;
+      continue;
     }
-    collected.push({side, text});
+    known.add(h);
+    fresh.push({el, msg: toMsg(el, text, peer)});
+  }
+  if (!fresh.length) { save(); updateCount(); return; }
+  if (firstKnownEl === null) {
+    // первая сборка — всё подряд, порядок как в DOM
+    collected.push(...fresh.map((f) => f.msg));
+  } else {
+    const top = [], bottom = [];
+    for (const f of fresh) {
+      const above = (f.el.compareDocumentPosition(firstKnownEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      (above ? top : bottom).push(f.msg);
+    }
+    collected.unshift(...top);
+    collected.push(...bottom);
   }
   if (collected.length > MAX_MESSAGES) {
     collected = collected.slice(-MAX_MESSAGES);

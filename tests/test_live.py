@@ -106,6 +106,43 @@ def test_live_analyze_truncates_long_dialog(test_operator, monkeypatch):
     assert "последнее сообщение" in seen["user"]        # хвост сохранён
 
 
+def _answer():
+    return {"phase": "Ф2", "phase_why": "спрашивает о деньгах", "state": "тёплый", "state_why": "отвечает охотно",
+            "signals": [], "variants": [{"text": "вариант ответа оператору", "why": "шаг сценария"}]}
+
+
+def test_agent_pass_live_analyze(test_operator, monkeypatch):
+    """Вход по коду пропуска: продажник не залогинен, но пропуск привязан к оператору."""
+    import app.services.live_assist as LA
+    from app.db import create_user
+    from app.services import agent_access as A
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(LA, "_call_claude_structured", lambda *a, **k: _answer())
+    # пропуск выдаёт админ: в тестовой БД своего админа нет — заводим временного
+    adm = create_user(f"adm_live_{test_operator['id']}", "adminpass12345", role="admin")
+    token = A.create_link("тест", adm, "7d", test_operator["id"], False)
+    c = TestClient(app)
+    r = c.post(f"/a/{token}/live/analyze", json={"text": CHAT})
+    assert r.status_code == 200
+    assert r.json()["phase"] == "Ф2"
+
+
+def test_agent_pass_bad_and_unbound(test_operator, monkeypatch):
+    import app.services.live_assist as LA
+    from app.db import create_user
+    from app.services import agent_access as A
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(LA, "_call_claude_structured", lambda *a, **k: _answer())
+    adm = create_user(f"adm_live2_{test_operator['id']}", "adminpass12345", role="admin")
+    c = TestClient(app)
+    bad = c.post("/a/неверный-код/live/analyze", json={"text": CHAT})
+    assert bad.status_code == 403
+    token = A.create_link("без оператора", adm, "7d", None, False)
+    r = c.post(f"/a/{token}/live/analyze", json={"text": CHAT})
+    assert r.status_code == 400
+    assert "оператор" in r.json()["error"]
+
+
 def test_normalize_drops_unknown_phase_and_caps_lists():
     import app.services.live_assist as LA
     raw = {"phase": "Ф9", "phase_why": "не по схеме", "state": "злой", "state_why": "",

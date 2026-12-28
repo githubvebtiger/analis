@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 from dotenv import load_dotenv
 
@@ -106,9 +107,14 @@ async def csrf_and_headers(request: Request, call_next):
     as_head = request.method == "HEAD"
     if as_head:
         request.scope["method"] = "GET"
+    # Живой разбор по пропуску — единственная не-GET-нода в /a/: аутентификация самим кодом,
+    # csrf-мидлвэр до неё не доходит (см. agents.agent_live)
+    live_agent = re.compile(r"^/a/[^/]+/live/analyze$")
     if request.method != "GET" and request.url.path.startswith("/a/"):
-        return agents.read_only_page()
-    if request.method not in ("GET", "HEAD", "OPTIONS", "TRACE") and request.url.path != "/health":
+        if not live_agent.match(request.url.path):
+            return agents.read_only_page()
+    if (request.method not in ("GET", "HEAD", "OPTIONS", "TRACE")
+            and request.url.path != "/health" and not live_agent.match(request.url.path)):
         # Кэшируем тело, иначе parse form в middleware съедает stream и Form() даёт 422.
         body = await request.body()
 

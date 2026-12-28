@@ -6,7 +6,7 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from app.db import (
     get_all_operators, get_analysis_by_id, get_chat_transcript, list_agent_links, revoke_agent_link, touch_agent_link,
@@ -163,6 +163,22 @@ def agent_chat(token: str, analysis_id: str):
     # Пункты, скрытые после спора, агенту не показываем — как и в выгрузках
     md = qual_md_from_llm(_fb_export_llm(_fb_hidden_chat([a]))(analysis_id), one["client"] or "Собеседник")
     return _page("chat", link=link, c=one, review=_render_md(md), transcript=get_chat_transcript(analysis_id) or "")
+
+
+@router.post("/a/{token}/live/analyze", include_in_schema=False)
+async def agent_live(token: str, request: Request):
+    """Живой разбор по коду пропуска: продажник не залогинен на сайте в этом браузере
+    (расширение VK шлёт сюда код из popup). Пропуск обязан быть привязан к оператору —
+    иначе неясно, чей это продажник; общие лимиты и вызов ИИ — в app.routers.live."""
+    link = A.open_link(token)
+    if not link:
+        return JSONResponse({"error": NO_LINK}, status_code=403)
+    touch_agent_link(link["id"])
+    if not link.get("operator_id"):
+        return JSONResponse({"error": "Пропуск не привязан к продажнику: в админке создайте его с выбранным оператором."},
+                            status_code=400)
+    from app.routers.live import analyze_request
+    return await analyze_request(request)
 
 
 @router.get("/a/{token}/{rest:path}", include_in_schema=False)
