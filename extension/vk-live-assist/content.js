@@ -371,6 +371,71 @@ function updateCount() {
     : '🧠 Анализ диалога';
 }
 
+/* ── Автосбор: сами прокручиваем диалог вверх, пока ВК успевает отрисовать всё ──
+ * Быстрая ручная прокрутка пропускает сообщения (виртуальный список рисует только
+ * видимое окно). Поэтому сборщик сам идёт вверх по шагам с паузами на отрисовку,
+ * а в конце возвращается к текущему моменту (низ). */
+let collecting = false;
+let collectStatus = '';
+
+function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+function scrollContainer() {
+  // контейнер прокрутки: поднимаемся от первого сообщения до скроллящегося предка
+  const w = firstMatch(SELECTORS.bubbles, document.body);
+  if (!w) return null;
+  let node = w.parentElement;
+  while (node && node !== document.body) {
+    const st = getComputedStyle(node).overflowY;
+    if ((st === 'auto' || st === 'scroll' || st === 'overlay') && node.scrollHeight > node.clientHeight + 20) return node;
+    node = node.parentElement;
+  }
+  node = w.parentElement;                       // запасной путь: любой «высокий» предок
+  while (node && node !== document.body) {
+    if (node.scrollHeight > node.clientHeight + 20) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+async function autoScrollCollect(manual) {
+  if (collecting) return;
+  const el = scrollContainer();
+  if (!el) {
+    collectStatus = 'Не нашёл контейнер прокрутки — прокрутите диалог вручную, соберу что отрисовано';
+    if (panelOpen) renderPanel();
+    return;
+  }
+  collecting = true;
+  collectStatus = 'Собираю весь диалог…';
+  const b = button && button.querySelector('#analis-live-go');
+  if (b) b.textContent = '⬆ Собираю диалог…';
+  if (panelOpen) renderPanel();
+  const step = Math.max(250, Math.floor(el.clientHeight * 0.5));   // половина экрана — с запасом на отрисовку
+  let steps = 0;
+  while (steps < 150) {
+    const before = el.scrollTop;
+    el.scrollTop = Math.max(0, before - step);
+    if (el.scrollTop === before) break;          // упёрлись в потолок — это самое начало диалога
+    await wait(450);                             // даём ВК отрисовать пачку сообщений
+    scan();
+    steps++;
+    if (el.scrollTop <= 0) break;
+    collectStatus = 'Собираю весь диалог… ' + collected.length + ' сообщений';
+    if (steps % 2 === 0 && panelOpen) renderPanel();
+  }
+  await wait(300);
+  el.scrollTop = el.scrollHeight;                // вернуться к текущему моменту (низ)
+  await wait(450);
+  scan();
+  collecting = false;
+  collectStatus = '';
+  save();
+  updateCount();
+  chrome.storage.local.set({['full:' + dialogKey]: Date.now()});
+  if (panelOpen) renderPanel();
+}
+
 function mountButton() {
   if (button) { updateCount(); return; }
   ensureStyle();
@@ -435,6 +500,12 @@ function fmtTime(at) {
 }
 
 function razborHtml() {
+  if (collecting) {
+    // идёт автосбор: показываем прогресс (сколько сообщений уже собрано)
+    return '<div class="an-card"><div class="an-k">Сбор диалога</div>' +
+      '<div class="an-item">' + esc(collectStatus || 'Собираю весь диалог…') + '</div>' +
+      '<div class="an-bar"><div class="an-bar-in"></div></div></div>';
+  }
   if (analyzing) {
     // визуальное подтверждение, что анализ пошёл: полоса-прогресс, кнопка заблокирована
     return '<div class="an-card"><div class="an-k">Анализ пошёл</div>' +
@@ -503,8 +574,11 @@ function renderPanel() {
     document.body.appendChild(panel);
   }
   let html = '<div class="an-h"><b>Analis · разбор диалога</b><div class="an-tools">' +
+    '<button class="an-tool" id="an-collect"' +
+    (collecting || analyzing ? ' disabled style="opacity:.55;cursor:default"' : '') +
+    '>⬆ Собрать весь диалог</button>' +
     '<button class="an-analyze" id="an-analyze"' +
-    (analyzing ? ' disabled style="opacity:.55;cursor:default"' : '') +
+    (analyzing || collecting ? ' disabled style="opacity:.55;cursor:default"' : '') +
     '>▶ Проанализировать</button>' +
     '<button class="an-close" id="analis-close">Закрыть ✕</button></div></div>' +
     '<div class="an-tabs">' + TABS.map(([id, name]) =>
@@ -525,6 +599,8 @@ async function bindPanelHandlers() {
     savePanelState();
   }));
   panel.querySelector('#analis-close').addEventListener('click', closePanel);
+  const col = panel.querySelector('#an-collect');
+  if (col) col.addEventListener('click', () => autoScrollCollect(true));
   panel.querySelector('#an-analyze').addEventListener('click', () => analyze());
   const d = lastResult && lastResult.ok ? lastResult.data : null;
   panel.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
@@ -635,6 +711,9 @@ async function start() {
     renderPanel();
   }
   observer.observe(document.body, {childList: true, subtree: true});
+  // автосбор: через 2.5с после загрузки сами прокручиваем диалог вверх и собираем всё —
+  // быстрая ручная прокрутка пропускает сообщения виртуального списка
+  setTimeout(() => { if (!collecting && !analyzing) autoScrollCollect(false); }, 2500);
 }
 
 if (document.readyState === 'loading') {
