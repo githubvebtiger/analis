@@ -29,6 +29,7 @@ def test_live_analyze_returns_phase_state_and_variants(test_operator, monkeypatc
         seen["system"], seen["user"] = system, user
         return {"phase": "Ф2", "phase_why": "собеседник сам рассказал про деньги",
                 "state": "тёплый", "state_why": "отвечает охотно",
+                "anchor": "деньги кончились совсем",
                 "signals": ["деньги кончились", "  деньги кончились  "],
                 "variants": [{"text": "у меня самому в повышении отказали, тебе сколько платят?", "why": "свой рассказ + вопрос"},
                              {"text": "", "why": "пустой текст отбрасываем"},
@@ -39,6 +40,7 @@ def test_live_analyze_returns_phase_state_and_variants(test_operator, monkeypatc
     assert r.status_code == 200
     d = r.json()
     assert d["phase"] == "Ф2" and d["state"] == "тёплый"
+    assert d["anchor"] == "деньги кончились совсем"     # якорь дошёл до панели
     assert d["signals"] == ["деньги кончились"]          # дубль склеен
     assert len(d["variants"]) == 2                      # пустой вариант отброшен
     assert "ЭТАП ПРОДАЖНИКА" in seen["system"]          # правила фаз в промпте
@@ -102,8 +104,31 @@ def test_live_analyze_truncates_long_dialog(test_operator, monkeypatch):
     long_text = ("строка сообщения\n" * (LA.MAX_TEXT // 10 + 50)) + "последнее сообщение клиента\n"
     r = _post(c, text=long_text)
     assert r.status_code == 200
-    assert len(seen["user"]) <= LA.MAX_TEXT
+    assert len(seen["user"]) <= LA.MAX_TEXT + 200      # сам диалог ≤ MAX_TEXT, плюс заголовки блоков
     assert "последнее сообщение" in seen["user"]        # хвост сохранён
+
+
+def test_live_prompt_splits_context_and_current_moment(test_operator, monkeypatch):
+    """Длинный диалог режется на «Ранее (контекст)» и «Текущий момент» — модель не цепляется за середину."""
+    import app.services.live_assist as LA
+    seen = {}
+
+    def fake(system, user, tool, **kw):
+        seen["user"] = user
+        return {"phase": "Ф3", "phase_why": "возражения", "state": "сложный", "state_why": "сомневается",
+                "anchor": "реплика номер 30",
+                "signals": [], "variants": [{"text": "понимаю сомнения, давай так…", "why": "снятие возражения"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    c = _client(test_operator)
+    text = "\n".join(f"реплика номер {i}" for i in range(1, 31))
+    r = _post(c, text=text)
+    assert r.status_code == 200
+    assert "Ранее (контекст" in seen["user"]
+    assert "Текущий момент" in seen["user"]
+    assert "реплика номер 1" in seen["user"]            # начало ушло в контекст
+    assert "реплика номер 30" in seen["user"]           # хвост — в текущий момент
+    assert r.json()["anchor"] == "реплика номер 30"
 
 
 def _answer():

@@ -17,6 +17,7 @@ function render(res) {
   let html = '<div class="ok">';
   if (d.phase) html += 'Фаза: ' + esc(d.phase) + (d.phase_why ? ' — ' + esc(d.phase_why) : '') + '<br>';
   if (d.state) html += 'Состояние: ' + esc(d.state) + (d.state_why ? ' — ' + esc(d.state_why) : '') + '<br>';
+  if (d.anchor) html += 'Отвечаем на: «' + esc(d.anchor) + '»<br>';
   if (d.signals && d.signals.length) html += 'Сигналы: ' + d.signals.map((s) => '«' + esc(s) + '»').join(', ') + '<br>';
   html += '</div><div><b>Варианты ответа:</b></div>';
   (d.variants || []).forEach((v) => {

@@ -21,6 +21,7 @@ MIN_LINES = 3              # меньше трёх строк — анализи
 MAX_VARIANTS = 3
 MAX_SIGNALS = 5
 MAX_WHY = 220
+TAIL_MESSAGES = 10         # сколько последних реплик идут в блок «Текущий момент» дословно
 
 STATES = ("тёплый", "застрял", "сложный", "остывает", "новый")
 PHASES = ("Ф1", "Ф2", "Ф3", "Ф4")
@@ -52,6 +53,15 @@ SYSTEM = f"""\
    как отработать возражение; если тёплый — какой следующий шаг сценария. В why каждого варианта —
    одна фраза: зачем именно так.
 
+   ГДЕ ОТВЕТВАТЬ: диалог разделён на блоки «Ранее (контекст)» и «Текущий момент». Твой вариант —
+   прямое продолжение ПОСЛЕДНЕГО сообщения из «Текущего момента»; не цепляйся за середину диалога:
+   если там была тема, но собеседник её уже отпустил или сменил её — не возвращайся к ней без
+   необходимости. Если в «Текущий момент» последняя реплика от оператора и собеседник не ответил —
+   это пауза в ожидании: предлагай мягкое напоминание или новый зацеп, без «ну что?» и давления;
+   состояние при этом — «остывает» или «застрял».
+   В поле anchor — дословная цитата последнего сообщения из «Текущего момента», на которое ты
+   отвечаешь (до 200 символов; если последним писал оператор — цитата его же реплики).
+
 === МЕТОДИЧКА ЭТАПА 2 ===
 {_methodology()}
 
@@ -72,6 +82,8 @@ _LIVE_TOOL = {
             "state": {"type": "string", "enum": list(STATES)},
             "state_why": {"type": "string"},
             "signals": {"type": "array", "items": {"type": "string"}},
+            "anchor": {"type": "string",
+                       "description": "Дословная цитата последнего сообщения из «Текущего момента» — на что отвечаем."},
             "variants": {
                 "type": "array",
                 "items": {
@@ -81,7 +93,7 @@ _LIVE_TOOL = {
                 },
             },
         },
-        "required": ["phase", "phase_why", "state", "state_why", "signals", "variants"],
+        "required": ["phase", "phase_why", "state", "state_why", "signals", "anchor", "variants"],
     },
 }
 
@@ -100,6 +112,7 @@ def _normalize(raw) -> dict:
         "phase_why": _clip(raw.get("phase_why"), MAX_WHY),
         "state": raw.get("state") if raw.get("state") in STATES else "",
         "state_why": _clip(raw.get("state_why"), MAX_WHY),
+        "anchor": _clip(raw.get("anchor"), 300),        # на какую реплику отвечаем — показываем в панели
         "signals": [],
         "variants": [],
     }
@@ -123,11 +136,26 @@ def _normalize(raw) -> dict:
     return out
 
 
+def _split_dialog(text: str):
+    """Разрез на контекст и текущий момент: последние TAIL_MESSAGES строк — дословно, остальное —
+    ранее. Так модель не цепляется за середину длинного диалога и не предлагает ответ,
+    оторванный от текущего момента."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) <= TAIL_MESSAGES:
+        return "", text
+    return "\n".join(lines[:-TAIL_MESSAGES]), "\n".join(lines[-TAIL_MESSAGES:])
+
+
 @llm_purpose("live_assist")
 def analyze_dialog(transcript: str, stage: int = 2) -> dict:
     """Один вызов: фаза, состояние и варианты следующего сообщения по тексту идущего диалога."""
     text = (transcript or "").strip()
     if len(text.splitlines()) < MIN_LINES:
         raise LLMCallError("Диалог слишком короткий — анализировать нечего.")
-    raw = _call_claude_structured(SYSTEM, text[-MAX_TEXT:], _LIVE_TOOL, max_tokens=3000)
+    early, now = _split_dialog(text[-MAX_TEXT:])
+    blocks = []
+    if early:
+        blocks.append("=== Ранее (контекст; не текущий момент) ===\n" + early)
+    blocks.append("=== Текущий момент (последние реплики — отвечать именно на них) ===\n" + now)
+    raw = _call_claude_structured(SYSTEM, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)
     return _normalize(raw)

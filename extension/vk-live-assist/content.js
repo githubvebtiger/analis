@@ -264,7 +264,8 @@ function renderResult(res) {
     if (d.state) badges += pill(d.state, STATE_COLORS[d.state] || '#2b5fea');
     if (badges) html += '<div style="margin-bottom:8px">' + badges + '</div>';
     if (d.phase_why) html += '<div style="color:#6b7280;margin-bottom:4px;font-size:13px">' + esc(d.phase_why) + '</div>';
-    if (d.state_why) html += '<div style="color:#6b7280;margin-bottom:8px;font-size:13px">' + esc(d.state_why) + '</div>';
+    if (d.state_why) html += '<div style="color:#6b7280;margin-bottom:4px;font-size:13px">' + esc(d.state_why) + '</div>';
+    if (d.anchor) html += '<div style="color:#6b7280;margin-bottom:8px;font-size:13px">Отвечаем на: «' + esc(d.anchor) + '»</div>';
     if (d.signals && d.signals.length) {
       html += '<div style="margin-bottom:10px"><div style="font-weight:600;margin-bottom:5px;font-size:13px">Сигналы клиента</div>' +
         d.signals.map((s) => '<span style="display:inline-block;margin:2px 6px 2px 0;padding:3px 9px;border-radius:9px;' +
