@@ -39,16 +39,6 @@
     .ok { color: var(--win-ink); background: var(--win-bg); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
     .err { color: var(--lose-ink); background: var(--lose-bg); border-radius: 10px; padding: 8px 12px;
            font-size: 14px; white-space: pre-wrap; }
-    .res-item { background: var(--bg-faint); border: 1px solid var(--line); border-radius: 12px;
-                padding: 10px 12px; margin-top: 8px; }
-    .res-item .k { font-size: 11px; font-weight: 600; color: var(--tint-blue-ink); text-transform: uppercase;
-                   letter-spacing: .4px; margin-bottom: 4px; }
-    .res-item .txt { white-space: pre-wrap; font-size: 14px; color: var(--t-main); }
-    .res-item .why { color: var(--muted); font-size: 13px; margin-top: 4px; }
-    .res-item .copy { font: 500 12px 'Golos Text', system-ui, sans-serif; border: 1px solid var(--line);
-                      border-radius: 8px; padding: 5px 10px; background: var(--surface); cursor: pointer;
-                      color: var(--ink); margin-top: 6px; }
-    .res-item .copy:hover { background: var(--bg-soft); }
   </style>
 </head>
 <body>
@@ -56,8 +46,8 @@
     <div class="head">
       <h1>Analis · подсказки в диалоге VK</h1>
       <div class="ver" id="ver"></div>
-      <div class="hint">Здесь — настройки (код, сервер, запасной путь). Рабочие разделы
-        (разбор, профиль, история) — в панели, которая открывается кнопкой на странице VK.</div>
+      <div class="hint">Здесь — только настройки доступа (код, сервер). Разбор, профиль, история
+        и ручной ввод текста — в панели на странице VK.</div>
     </div>
 
     <div class="card">
@@ -78,10 +68,9 @@
     </div>
 
     <div class="card">
-      <h2>Текст диалога вручную <span class="pill">запасной путь</span></h2>
-      <textarea id="manual" placeholder="Вставьте переписку:&#10;Оператор: …&#10;Клиент: …"></textarea>
-      <button class="primary" id="go" style="margin-top:8px">Проанализировать</button>
-      <div id="result"></div>
+      <h2>Как это работает</h2>
+      <div class="hint">Разбор диалога, профиль клиента, история и ручной ввод текста — всё в панели,
+        которая открывается кнопкой на странице VK. Здесь только настройки доступа.</div>
     </div>
   </div>
   <script src="popup.js"></script>

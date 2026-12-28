@@ -385,11 +385,27 @@ function ensureStyle() {
     @keyframes anrun { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
     .an-close { border: none; background: none; color: #5B606B; cursor: pointer; font-size: 13px; font-family: inherit; }
     .an-close:hover { color: #17191E; text-decoration: underline; }
-    .an-tabs { display: flex; gap: 6px; margin: 8px 0 12px; flex-wrap: wrap; }
+    .an-tabs { display: flex; gap: 6px; margin: 8px 0 10px; flex-wrap: wrap; }
     .an-tab { border: 1px solid #E4E2DC; border-radius: 9999px; padding: 4px 12px; font: 500 13px 'Golos Text', system-ui, sans-serif;
       background: #fff; color: #5B606B; cursor: pointer; font-family: inherit; }
     .an-tab:hover { background: #EFEDE7; }
     .an-tab.on { background: #EEF1FC; color: #1A3399; border-color: #C9D3F5; font-weight: 600; }
+    .an-tab .an-count { font-size: 11px; color: #6B7280; margin-left: 4px; }
+    /* строка действий под вкладками — кнопки не переносятся и не обрезаются */
+    .an-toolbar { display: flex; gap: 8px; margin: 0 0 12px; }
+    .an-toolbar .an-tool, .an-toolbar .an-analyze { flex: 1; margin: 0; text-align: center;
+      padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+    /* закреплённая сводка: фаза + состояние + «отвечаем на» остаются при прокрутке */
+    .an-summary { position: sticky; top: 0; z-index: 3; background: #fff; padding: 6px 0 8px;
+      border-bottom: 1px solid #E4E2DC; margin-bottom: 6px; }
+    /* сворачиваемые секции разбора */
+    .an-details { border: 1px solid #E4E2DC; border-radius: 12px; background: #FAF9F6; margin-bottom: 8px; }
+    .an-details > summary { cursor: pointer; padding: 9px 12px; font-weight: 600; font-size: 13px;
+      color: #17191E; list-style: none; display: flex; align-items: center; gap: 6px; }
+    .an-details > summary::-webkit-details-marker { display: none; }
+    .an-details > summary::before { content: '▸'; color: #5B606B; font-size: 11px; transition: transform .15s; }
+    .an-details[open] > summary::before { transform: rotate(90deg); }
+    .an-details > .an-details-body { padding: 4px 12px 12px; }
     .an-meta { color: #6B7280; font-size: 12px; }
     .an-in { width: 100%; box-sizing: border-box; border: 1px solid #E4E2DC; border-radius: 10px;
       padding: 8px 10px; font: 14px 'Golos Text', system-ui, sans-serif; background: #fff; color: #17191E; margin: 4px 0; }
@@ -569,7 +585,7 @@ function fmtTime(at) {
 
 function razborHtml() {
   if (collecting) {
-    // идёт автосбор: показываем прогресс (сколько сообщений уже собрано)
+    // идёт сбор: показываем прогресс (сколько сообщений уже собрано)
     return '<div class="an-card"><div class="an-k">Сбор диалога</div>' +
       '<div class="an-item">' + esc(collectStatus || 'Собираю весь диалог…') + '</div>' +
       '<div class="an-bar"><div class="an-bar-in"></div></div></div>';
@@ -580,28 +596,39 @@ function razborHtml() {
       '<div class="an-item">Анализирую диалог… обычно 10–30 секунд</div>' +
       '<div class="an-bar"><div class="an-bar-in"></div></div></div>';
   }
-  if (!lastResult) return '<div class="an-hint">Разбора ещё нет — нажмите «Проанализировать» в шапке.</div>';
+  if (!lastResult) return '<div class="an-hint">Разбора ещё нет — нажмите «▶ Проанализировать».</div>';
   if (!lastResult.ok) return '<div class="an-err">' + esc(lastResult.error || 'неизвестная ошибка') + '</div>';
   const d = lastResult.data;
-  let html = '';
+  // закреплённая сводка: фаза + состояние + на что отвечаем — не уезжают при прокрутке
   let badges = '';
   if (d.phase) badges += pill('Фаза ' + d.phase, TONE_BLUE);
   if (d.state) badges += pill(d.state, STATE_TONES[d.state] || TONE_BLUE);
-  if (badges) html += '<div style="margin-bottom:8px">' + badges + '</div>';
-  if (d.phase_why) html += '<div class="an-hint">' + esc(d.phase_why) + '</div>';
-  if (d.state_why) html += '<div class="an-hint">' + esc(d.state_why) + '</div>';
-  if (d.anchor) html += '<div class="an-hint">Отвечаем на: «' + esc(d.anchor) + '»</div>';
-  if (d.signals && d.signals.length) {
-    html += '<div class="an-sec">Сигналы клиента</div><div>' +
-      d.signals.map((s) => '<span class="an-chip">' + esc(s) + '</span>').join('') + '</div>';
+  let html = '<div class="an-summary">' +
+    (badges ? '<div style="margin-bottom:6px">' + badges + '</div>' : '') +
+    (d.anchor ? '<div class="an-hint">Отвечаем на: «' + esc(d.anchor) + '»</div>' : '') +
+    '</div>';
+  // секция «Диагноз» — почему такая фаза и состояние
+  if (d.phase_why || d.state_why) {
+    html += '<details class="an-details" open><summary>Диагноз</summary><div class="an-details-body">' +
+      (d.phase_why ? '<div class="an-hint">' + esc(d.phase_why) + '</div>' : '') +
+      (d.state_why ? '<div class="an-hint">' + esc(d.state_why) + '</div>' : '') +
+      '</div></details>';
   }
-  html += '<div class="an-sec">Варианты ответа</div>';
-  (d.variants || []).forEach((v, i) => {
-    html += '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) + '</div>' +
-      '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
-      (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
-      '<button class="an-copy" data-copy="' + i + '">📋 Копировать</button></div>';
-  });
+  // секция «Сигналы клиента»
+  if (d.signals && d.signals.length) {
+    html += '<details class="an-details" open><summary>Сигналы клиента</summary><div class="an-details-body">' +
+      d.signals.map((s) => '<span class="an-chip">' + esc(s) + '</span>').join('') +
+      '</div></details>';
+  }
+  // секция «Что отправить» — варианты ответа с кнопками «Копировать»
+  if (d.variants && d.variants.length) {
+    html += '<details class="an-details" open><summary>Что отправить</summary><div class="an-details-body">' +
+      d.variants.map((v, i) => '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) + '</div>' +
+        '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
+        (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
+        '<button class="an-copy" data-copy="' + i + '">📋 Копировать</button></div>').join('') +
+      '</div></details>';
+  }
   return html;
 }
 
@@ -619,21 +646,33 @@ function istoriyaHtml() {
   }).join('');
 }
 
-/* ── Вкладка «Диалог»: что именно собрано и в каком порядке — для проверки ── */
-function dialogTabHtml() {
-  if (!collected.length) {
-    return '<div class="an-hint">Диалог ещё не собран — прокрутите переписку или проверьте вёрстку (SELECTORS).</div>';
-  }
-  const label = (m) => (m.side === 'op' ? 'Оператор' : m.side === 'cl' ? 'Клиент' : 'Без метки стороны');
-  const head = (m) => label(m) + (m.when ? ' · ' + esc(m.when) : '');
-  return '<div class="an-meta">Собрано сообщений: ' + collected.length +
-    ' — порядок как в диалоге (сверху старые, снизу свежие), у каждой реплики дата. ' +
-    'Здесь видно, на что цепляется анализ и нет ли затишья.</div>' +
-    collected.map((m) => '<div class="an-card"><div class="an-k">' + head(m) + '</div>' +
-      '<div class="an-item" style="white-space:pre-wrap">' + esc(m.text) + '</div></div>').join('');
+/* ── Ручной ввод текста (запасной путь, если сборщик что-то пропустил) ────── */
+function manualSectionHtml(open) {
+  return '<details class="an-details"' + (open ? ' open' : '') + '><summary>Вставить текст вручную</summary>' +
+    '<div class="an-details-body">' +
+    '<div class="an-hint">Если сборщик что-то пропустил — вставьте переписку сюда ' +
+    '(«Оператор: …» / «Клиент: …», с новой строки).</div>' +
+    '<textarea class="an-in" id="an-manual" placeholder="Оператор: …\nКлиент: …"></textarea>' +
+    '<button class="an-analyze" id="an-manual-go" style="width:100%">▶ Проанализировать текст</button>' +
+    '</div></details>';
 }
 
-/* ── Сборка панели: шапка + вкладки + содержимое активной ────────────────── */
+/* ── Вкладка «Диалог»: что именно собрано и в каком порядке — для проверки ── */
+function dialogTabHtml() {
+  const head = (m) => (m.side === 'op' ? 'Оператор' : m.side === 'cl' ? 'Клиент' : 'Без метки стороны') +
+    (m.when ? ' · ' + esc(m.when) : '');
+  if (!collected.length) {
+    return '<div class="an-hint">Диалог пока не собран. Нажмите «⬆ Собрать весь диалог» выше — ' +
+      'или вставьте текст вручную ниже.</div>' + manualSectionHtml(true);
+  }
+  return '<div class="an-meta">Собрано сообщений: ' + collected.length +
+    ' — порядок как в диалоге (сверху старые, снизу свежие), у каждой реплики дата.</div>' +
+    collected.map((m) => '<div class="an-card"><div class="an-k">' + head(m) + '</div>' +
+      '<div class="an-item" style="white-space:pre-wrap">' + esc(m.text) + '</div></div>').join('') +
+    manualSectionHtml(false);
+}
+
+/* ── Сборка панели: шапка + вкладки (со счётчиками) + тулбар + содержимое ──── */
 function renderPanel() {
   ensureStyle();
   if (!panel) {
@@ -641,17 +680,21 @@ function renderPanel() {
     panel.id = 'analis-live-panel';
     document.body.appendChild(panel);
   }
-  let html = '<div class="an-h"><b>Analis · разбор диалога</b><div class="an-tools">' +
-    '<button class="an-tool" id="an-collect"' +
-    (collecting || analyzing ? ' disabled style="opacity:.55;cursor:default"' : '') +
-    '>⬆ Собрать весь диалог</button>' +
-    '<button class="an-analyze" id="an-analyze"' +
-    (analyzing || collecting ? ' disabled style="opacity:.55;cursor:default"' : '') +
-    '>▶ Проанализировать</button>' +
-    '<button class="an-close" id="analis-close">Закрыть ✕</button></div></div>' +
-    '<div class="an-tabs">' + TABS.map(([id, name]) =>
-      '<button class="an-tab' + (currentTab === id ? ' on' : '') + '" data-tab="' + id + '">' + name + '</button>'
-    ).join('') + '</div>';
+  const busy = collecting || analyzing;
+  // шапка: название + закрытие (кнопки действий ушли в тулбар под вкладками)
+  let html = '<div class="an-h"><b>Analis · разбор диалога</b>' +
+    '<button class="an-close" id="analis-close">Закрыть ✕</button></div>' +
+    '<div class="an-tabs">' + TABS.map(([id, name]) => {
+      const count = id === 'dialog' ? collected.length : id === 'istoriya' ? lastHistory.length : 0;
+      const cnt = count ? '<span class="an-count">(' + count + ')</span>' : '';
+      return '<button class="an-tab' + (currentTab === id ? ' on' : '') + '" data-tab="' + id + '">' +
+        name + cnt + '</button>';
+    }).join('') + '</div>' +
+    // тулбар действий: две кнопки на всю ширину, без переносов
+    '<div class="an-toolbar">' +
+    '<button class="an-tool" id="an-collect"' + (busy ? ' disabled' : '') + '>⬆ Собрать весь диалог</button>' +
+    '<button class="an-analyze" id="an-analyze"' + (busy ? ' disabled' : '') + '>▶ Проанализировать</button>' +
+    '</div>';
   html += currentTab === 'razbor' ? razborHtml()
     : currentTab === 'profil' ? profileSectionHtml((lastProfile || {}).profile || {}, (lastProfile || {}).marks || {})
     : currentTab === 'dialog' ? dialogTabHtml()
@@ -670,6 +713,18 @@ async function bindPanelHandlers() {
   const col = panel.querySelector('#an-collect');
   if (col) col.addEventListener('click', () => autoScrollCollect(true));
   panel.querySelector('#an-analyze').addEventListener('click', () => analyze());
+  // ручной ввод (запасной путь): взять текст из textarea и проанализировать его
+  const mg = panel.querySelector('#an-manual-go');
+  if (mg) mg.addEventListener('click', () => {
+    const ta = panel.querySelector('#an-manual');
+    const t = (ta ? ta.value.trim() : '');
+    if (!t) {
+      lastResult = {ok: false, error: 'Вставьте текст диалога в поле выше'};
+      renderPanel();
+      return;
+    }
+    analyze(t);
+  });
   const d = lastResult && lastResult.ok ? lastResult.data : null;
   panel.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
     navigator.clipboard.writeText((d.variants[+b.dataset.copy] || {}).text || '');
