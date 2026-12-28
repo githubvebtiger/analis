@@ -26,6 +26,8 @@ function render(res) {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  // Номер версии виден сразу: в попапе и в chrome://extensions — чтобы понять, что установлено
+  document.getElementById('ver').textContent = 'Версия расширения: ' + chrome.runtime.getManifest().version;
   const data = await chrome.storage.local.get(SERVER_KEY);
   document.getElementById('server').value = data[SERVER_KEY] || '';
 

@@ -209,6 +209,7 @@ function mountButton() {
     'box-shadow:0 6px 18px rgba(30,64,175,.45);transition:transform .15s">🧠 Анализ диалога</button>';
   document.body.appendChild(button);
   const b = button.querySelector('#analis-live-go');
+  b.title = 'Analis live-assist v' + chrome.runtime.getManifest().version;
   b.addEventListener('click', analyze);
   b.addEventListener('mouseenter', () => { b.style.transform = 'scale(1.05)'; });
   b.addEventListener('mouseleave', () => { b.style.transform = ''; });
