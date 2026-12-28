@@ -33,6 +33,8 @@ const SELECTORS = {
   text: ['.ConvoMessageWithoutBubble__text', '.MessageText', '[class*="MessageText"]', '[class*="__text"]'],
   // Имя автора сообщения
   author: ['.ConvoMessageHeader__authorLink', '[class*="authorLink"]', '.im-msg-chat'],
+  // Дата/время сообщения («сегодня в 14:32», «вчера», «22 декабря») — для контекста и порядка
+  date: ['.ConvoMessageInfoWithoutBubbles__date', '[class*="MessageInfo"][class*="date"]', '[class*="__date"]', '[class*="date"]'],
   // Шапка диалога: имя собеседника (запасной источник после document.title)
   header: ['.ConversationHeader', '[class*="DialogHeader"]', '.im-DialogChatHeader', '[class*="messHeader"]'],
   // Контейнер ленты (нужен только для запасного пути «весь текст подряд»)
@@ -133,6 +135,21 @@ function authorName(wrapper) {
   return t.length > 1 && t.length < 60 ? t : '';
 }
 
+// Дата/время сообщения. Ищем внутри обёртки, затем рядом (у ВК дата может быть
+// отдельным элементом в той же строке). Приводим к короткому человеку-формату.
+function messageDate(wrapper) {
+  const el = firstMatch(SELECTORS.date, wrapper);
+  let t = el ? norm(el.innerText || '') : '';
+  if (!t && wrapper.parentElement) {
+    const near = firstMatch(SELECTORS.date, wrapper.parentElement);
+    t = near ? norm(near.innerText || '') : '';
+  }
+  // «Сегодня в 14:32» / «Вчера в 09:10» / «22 декабря 2026» — оставляем как есть,
+  // но режем хвосты-мусор (статусы «прочитано», галочки) если они прилипли
+  t = t.replace(/\s+( прочитано|прочитана|доставлено)\s*$/i, '').trim();
+  return t.length > 0 && t.length < 40 ? t : '';
+}
+
 function classSide(wrapper) {
   // Старый интерфейс: «наше»/«чужое» по подстрокам в классах
   let node = wrapper;
@@ -151,7 +168,7 @@ function toMsg(el, text, peer) {
     const author = normName(authorName(el));
     side = author && (author.includes(peer) || peer.includes(author)) ? 'cl' : 'op';
   }
-  return {side, text};
+  return {side, text, when: messageDate(el)};
 }
 
 function scan() {
@@ -214,8 +231,13 @@ function dialogText() {
     return raw.length >= 20 ? raw : '';
   }
   return collected.map((m) => {
-    const who = m.side === 'op' ? 'Оператор: ' : m.side === 'cl' ? 'Клиент: ' : '';
-    return who + m.text;
+    const who = m.side === 'op' ? 'Оператор' : m.side === 'cl' ? 'Клиент' : '';
+    // дату ставим в скобках после роли — ИИ видит свежесть реплик и заметит затишье
+    const parts = [];
+    if (who) parts.push(who);
+    if (m.when) parts.push('[' + m.when + ']');
+    const prefix = parts.length ? parts.join(' ') + ': ' : '';
+    return prefix + m.text;
   }).join('\n');
 }
 
@@ -464,9 +486,11 @@ function dialogTabHtml() {
     return '<div class="an-hint">Диалог ещё не собран — прокрутите переписку или проверьте вёрстку (SELECTORS).</div>';
   }
   const label = (m) => (m.side === 'op' ? 'Оператор' : m.side === 'cl' ? 'Клиент' : 'Без метки стороны');
+  const head = (m) => label(m) + (m.when ? ' · ' + esc(m.when) : '');
   return '<div class="an-meta">Собрано сообщений: ' + collected.length +
-    ' — порядок как в диалоге (сверху старые, снизу свежие). Здесь видно, на что цепляется анализ.</div>' +
-    collected.map((m) => '<div class="an-card"><div class="an-k">' + label(m) + '</div>' +
+    ' — порядок как в диалоге (сверху старые, снизу свежие), у каждой реплики дата. ' +
+    'Здесь видно, на что цепляется анализ и нет ли затишья.</div>' +
+    collected.map((m) => '<div class="an-card"><div class="an-k">' + head(m) + '</div>' +
       '<div class="an-item" style="white-space:pre-wrap">' + esc(m.text) + '</div></div>').join('');
 }
 
