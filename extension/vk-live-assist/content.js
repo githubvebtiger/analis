@@ -353,7 +353,7 @@ function profileSectionHtml(profile, marks) {
 }
 
 /* ── Вкладки панели ───────────────────────────────────────────────────────── */
-const TABS = [['razbor', 'Разбор'], ['profil', 'Профиль'], ['istoriya', 'История'], ['nastroiki', 'Настройки']];
+const TABS = [['razbor', 'Разбор'], ['profil', 'Профиль'], ['istoriya', 'История']];
 
 function fmtTime(at) {
   const d = new Date(at);
@@ -401,21 +401,6 @@ function istoriyaHtml() {
   }).join('');
 }
 
-function nastroikiHtml(stored) {
-  return '<div class="an-card"><div class="an-k">Код доступа (пропуск)</div>' +
-    '<input class="an-in" id="an-code" placeholder="код или полная ссылка …/a/…/" value="' + esc(stored.agentKey || '') + '">' +
-    '<button class="an-copy" id="an-save-code">Сохранить код</button>' +
-    '<div class="an-hint" id="an-code-st"></div></div>' +
-    '<div class="an-card"><div class="an-k">Адрес сервера</div>' +
-    '<input class="an-in" id="an-server" value="' + esc(stored.serverUrl || '') + '">' +
-    '<button class="an-copy" id="an-save-server">Сохранить адрес</button>' +
-    '<div class="an-hint">Зашит по умолчанию — менять только при переезде сайта.</div></div>' +
-    '<div class="an-card"><div class="an-k">Текст диалога вручную</div>' +
-    '<textarea class="an-in" id="an-manual" placeholder="Оператор: …&#10;Клиент: …"></textarea>' +
-    '<button class="an-copy" id="an-manual-go">Проанализировать</button>' +
-    '<div class="an-hint" id="an-manual-st"></div></div>';
-}
-
 /* ── Сборка панели: шапка + вкладки + содержимое активной ────────────────── */
 function renderPanel() {
   ensureStyle();
@@ -432,8 +417,7 @@ function renderPanel() {
     ).join('') + '</div>';
   html += currentTab === 'razbor' ? razborHtml()
     : currentTab === 'profil' ? profileSectionHtml((lastProfile || {}).profile || {}, (lastProfile || {}).marks || {})
-    : currentTab === 'istoriya' ? istoriyaHtml()
-    : nastroikiHtml({agentKey: '', serverUrl: ''});   // значения подставим ниже из хранилища
+    : istoriyaHtml();
   panel.innerHTML = html;
   bindPanelHandlers();
 }
@@ -459,39 +443,6 @@ async function bindPanelHandlers() {
     renderPanel();
     savePanelState();
   }));
-  // Настройки: подставить сохранённые значения и повесить кнопки
-  const stored = await chrome.storage.local.get(['serverUrl', 'agentKey']);
-  const codeIn = panel.querySelector('#an-code');
-  const serverIn = panel.querySelector('#an-server');
-  if (codeIn) codeIn.value = stored.agentKey || '';
-  if (serverIn) serverIn.value = stored.serverUrl || '';
-  const saveCode = panel.querySelector('#an-save-code');
-  if (saveCode) saveCode.addEventListener('click', async () => {
-    const v = codeIn.value.trim();
-    await chrome.storage.local.set({agentKey: v});
-    panel.querySelector('#an-code-st').innerHTML = v
-      ? '<span class="ok" style="color:#0F5C45">Код сохранён — панель работает без входа на сайт.</span>'
-      : '<span style="color:#8A1F17">Поле пустое — код удалён.</span>';
-  });
-  const saveServer = panel.querySelector('#an-save-server');
-  if (saveServer) saveServer.addEventListener('click', async () => {
-    const v = serverIn.value.trim();
-    if (!/^https?:\/\/.+/.test(v)) {
-      panel.querySelector('#an-save-server').nextElementSibling.innerHTML =
-        '<span style="color:#8A1F17">Адрес должен начинаться с http:// или https://</span>';
-      return;
-    }
-    await chrome.storage.local.set({serverUrl: v.replace(/\/+$/, '')});
-  });
-  const manualGo = panel.querySelector('#an-manual-go');
-  if (manualGo) manualGo.addEventListener('click', () => {
-    const t = panel.querySelector('#an-manual').value.trim();
-    if (!t) {
-      panel.querySelector('#an-manual-st').innerHTML = '<span style="color:#8A1F17">Вставьте текст диалога</span>';
-      return;
-    }
-    analyze(t);
-  });
 }
 
 /* ── Подтянуть сохранённое состояние панели (разбор, вкладка, профиль, история) ── */
@@ -544,7 +495,7 @@ function analyze(text) {
   const t = text || dialogText();
   if (!t) {
     lastResult = {ok: false, error: 'Не удалось собрать диалог. Если вёрстка VK изменилась — ' +
-      'поправьте SELECTORS в content.js или вставьте текст вручную в настройках панели.'};
+      'поправьте SELECTORS в content.js или вставьте текст вручную во всплывающем окне расширения.'};
     panelOpen = true;
     renderPanel();
     savePanelState();
