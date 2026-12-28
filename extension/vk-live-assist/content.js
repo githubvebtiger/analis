@@ -422,10 +422,20 @@ function ensureStyle() {
       font-weight: 600; font-size: 14px; cursor: pointer; box-shadow: 0 6px 18px rgba(39,71,201,.35);
       transition: background .15s, transform .15s; }
     #analis-live-btn button:hover { background: #1A3399; transform: scale(1.04); }
-    #analis-live-panel { position: fixed; right: 18px; bottom: 66px; z-index: 99999; width: 440px;
+    #analis-live-panel { position: fixed; right: 18px; bottom: 66px; z-index: 99999; width: 560px;
       background: #fff; color: #33373F; border-radius: 16px; padding: 16px 18px; font-size: 14px;
       line-height: 1.5; box-shadow: 0 16px 44px rgba(2,6,23,.17); border: 1px solid #E4E2DC;
       max-height: 78vh; overflow: auto; }
+    /* растянуть панель за уголок: размер запоминается между открытиями */
+    .an-resize { position: absolute; right: 5px; bottom: 5px; width: 16px; height: 16px; cursor: nwse-resize; }
+    .an-resize::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px;
+      border-right: 2px solid #9AA0AA; border-bottom: 2px solid #9AA0AA; border-radius: 0 0 4px 0; }
+    .an-resize:hover::after { border-color: #2747C9; }
+    /* широкий режим: разбор слева, а карта фаз и профиль клиента всегда рядом справа */
+    .an-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+    .an-side { border-left: 1px solid #E4E2DC; padding-left: 14px; min-width: 0; }
+    .an-side-title { font-size: 11px; font-weight: 600; color: #5B606B; text-transform: uppercase;
+      letter-spacing: .4px; margin: 0 0 6px; }
     .an-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
     .an-h b { font-size: 15px; font-weight: 700; color: #17191E; letter-spacing: -.01em; }
     .an-tools { display: flex; align-items: center; }
@@ -507,6 +517,29 @@ let lastHistory = [];           // последние разборы этого 
 
 const panelKey = () => 'panel:' + dialogKey;
 const historyKey = () => 'history:' + dialogKey;
+
+/* ── Размер панели: больше по умолчанию, тянется за уголок, запоминается ─────── */
+const PANEL_MIN_W = 380, PANEL_MIN_H = 320;
+const PANEL_WIDE_MIN = 700;                // с этой ширины — двухколоночная раскладка
+const sizeKey = 'panelSize';
+let panelSize = null;                      // {w, h} — подтянутый из хранилища
+
+function defaultPanelSize() {
+  return {w: 560, h: Math.max(360, Math.min(Math.round(window.innerHeight * 0.75), window.innerHeight - 90))};
+}
+
+function applyPanelSize() {
+  if (!panel) return;
+  const s = panelSize || defaultPanelSize();
+  panel.style.width = Math.min(s.w, window.innerWidth - 36) + 'px';
+  panel.style.height = Math.min(s.h, window.innerHeight - 84) + 'px';
+  panel.style.maxHeight = 'none';          // высотой теперь управляем сами
+}
+
+async function loadPanelSize() {
+  const s = (await chrome.storage.local.get(sizeKey))[sizeKey];
+  if (s && s.w && s.h) panelSize = {w: s.w, h: s.h};
+}
 
 async function savePanelState() {
   await chrome.storage.local.set({[panelKey()]: {open: panelOpen, tab: currentTab, result: lastResult}});
@@ -828,6 +861,7 @@ function renderPanel() {
     panel.id = 'analis-live-panel';
     document.body.appendChild(panel);
   }
+  applyPanelSize();
   const busy = collecting || analyzing;
   // шапка: название + закрытие (кнопки действий ушли в тулбар под вкладками)
   let html = '<div class="an-h"><b>Analis · разбор диалога</b>' +
@@ -843,11 +877,24 @@ function renderPanel() {
     '<button class="an-tool" id="an-collect"' + (busy ? ' disabled' : '') + '>⬆ Собрать весь диалог</button>' +
     '<button class="an-analyze" id="an-analyze"' + (busy ? ' disabled' : '') + '>▶ Проанализировать</button>' +
     '</div>';
-  html += currentTab === 'razbor' ? razborHtml()
+  const wide = panel.offsetWidth >= PANEL_WIDE_MIN;
+  const main = currentTab === 'razbor' ? razborHtml()
     : currentTab === 'karta' ? phaseMapHtml()
     : currentTab === 'profil' ? profileSectionHtml((lastProfile || {}).profile || {}, (lastProfile || {}).marks || {})
     : currentTab === 'dialog' ? dialogTabHtml()
     : istoriyaHtml();
+  if (wide && currentTab === 'razbor') {
+    // широкий режим: разбор слева, справа — карта фаз и профиль под рукой
+    html += '<div class="an-cols"><div class="an-main">' + main + '</div>' +
+      '<div class="an-side">' +
+      '<div class="an-side-title">Карта фаз</div>' + phaseMapHtml() +
+      '<div class="an-side-title" style="margin-top:12px">Профиль клиента</div>' +
+      profileSectionHtml((lastProfile || {}).profile || {}, (lastProfile || {}).marks || {}) +
+      '</div></div>';
+  } else {
+    html += main;
+  }
+  html += '<div class="an-resize" id="an-resize" title="тяни за уголок — изменить размер"></div>';
   panel.innerHTML = html;
   bindPanelHandlers();
 }
@@ -887,6 +934,29 @@ async function bindPanelHandlers() {
     renderPanel();
     savePanelState();
   }));
+  // растянуть за уголок: тянем вверх-влево — панель растёт (угол прижат к низу-правому экрана);
+  // по отпуску запоминаем размер и пересобираем раскладку (широкая → колонки, узкая → одна колонка)
+  const rh = panel.querySelector('#an-resize');
+  if (rh) rh.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY;
+    const sw = panel.offsetWidth, sh = panel.offsetHeight;
+    const move = (ev) => {
+      const w = Math.max(PANEL_MIN_W, Math.min(sw + (sx - ev.clientX), window.innerWidth - 36));
+      const h = Math.max(PANEL_MIN_H, Math.min(sh + (sy - ev.clientY), window.innerHeight - 84));
+      panel.style.width = w + 'px';
+      panel.style.height = h + 'px';
+      panelSize = {w, h};
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (panelSize) chrome.storage.local.set({[sizeKey]: panelSize});
+      renderPanel();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  });
 }
 
 /* ── Подтянуть сохранённое состояние панели (разбор, вкладка, профиль, история) ── */
@@ -904,6 +974,7 @@ async function loadPanelState() {
 /* ── Общая кнопка только открывает/закрывает панель; анализ — по кнопке внутри ── */
 async function togglePanel() {
   if (panel && panelOpen) { closePanel(); return; }
+  await loadPanelSize();
   const stored = await loadPanelState();
   lastResult = (stored && stored.result) || null;   // есть прошлый разбор — показать его
   currentTab = (stored && stored.tab) || 'razbor';
@@ -975,6 +1046,7 @@ async function start() {
   restore();
   scan();
   mountButton();
+  await loadPanelSize();
   // если панель была открыта для этого диалога — восстановить с последним результатом
   const stored = await loadPanelState();
   if (stored && stored.open && stored.result) {
