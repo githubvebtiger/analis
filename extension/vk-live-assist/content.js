@@ -135,6 +135,9 @@ async function switchDialog(peer) {
   save();                                         // текущий диалог — под прежним ключом
   collected = [];
   known = new Set();
+  collectionComplete = false;                     // полнота сбора — под новый диалог
+  clearTimeout(autoUpdateTimer);                  // отменить авто-обновление старого диалога
+  lastAnalyzedCount = 0;
   dialogKey = location.pathname + '|' + peer;     // новый ключ; перенос данных не нужен
   const key = 'dialog:' + dialogKey;
   const data = await chrome.storage.local.get(key);
@@ -329,6 +332,7 @@ function scan() {
   known = new Set(collected.map((m) => hash(m.text)));
   save();
   updateCount();
+  maybeAutoUpdate();
 }
 
 function dialogText() {
@@ -391,6 +395,19 @@ function esc(s) {
 
 function pill(text, tone) {
   return '<span class="an-pill" style="background:' + tone[0] + ';color:' + tone[1] + '">' + esc(text) + '</span>';
+}
+
+/* Тип ключевого момента по сигналу клиента: [фон, текст, рамка, подпись].
+ * Покупательский интерес — зелёный, возражение — красный, пауза/затихание — янтарный. */
+function signalTone(s) {
+  const t = (s || '').toLowerCase();
+  if (/(хочу|беру|возьму|сколько стоит|сколько стоит|как купить|оформлю|готов|согласен|согласна|интерес|хочу так же|залечу|вложу)/.test(t))
+    return ['#E7F4EE', '#0F5C45', '#BFE3D2', 'сигнал покупки — можно подвести к сделке'];
+  if (/(дорого|не доверяю|доверия нет|скам|сомнение|сомнева|подозр|не верю|возраж|обман|мошенник|рискован|не видно|подделать|фейк)/.test(t))
+    return ['#FBECEA', '#8A1F17', '#EE9E95', 'возражение — отработать доводом'];
+  if (/(не отвечает|не ответ|затих|пропал|пропа|молчит|молча|пауза|тишин|замер|завис|отвал)/.test(t))
+    return ['#FBEFD9', '#6B3F00', '#EAD9B8', 'пауза/затихание — мягко вернуть контакт'];
+  return ['#EFEDE7', '#33373F', '#E4E2DC', 'сигнал собеседника'];
 }
 
 function ensureStyle() {
@@ -503,12 +520,29 @@ function updateCount() {
     : '🧠 Анализ диалога';
 }
 
+/* ── Авто-обновление разбора: при новых сообщениях переанализ (с дебаунсом) ──
+ * Только после первого разбора и когда панель открыта — guidance свежий без флуда запросов. */
+const AUTO_UPDATE_MS = 15000;
+let autoUpdateTimer = null;
+let lastAnalyzedCount = 0;
+
+function maybeAutoUpdate() {
+  if (!panelOpen || !lastResult || !lastResult.ok) return;
+  if (analyzing || collecting) return;
+  if (collected.length <= lastAnalyzedCount) return;      // новых сообщений нет
+  clearTimeout(autoUpdateTimer);
+  autoUpdateTimer = setTimeout(() => {
+    if (panelOpen && !analyzing && !collecting && lastResult && lastResult.ok) analyze();
+  }, AUTO_UPDATE_MS);
+}
+
 /* ── Автосбор: сами прокручиваем диалог вверх, пока ВК успевает отрисовать всё ──
  * Быстрая ручная прокрутка пропускает сообщения (виртуальный список рисует только
  * видимое окно). Поэтому сборщик сам идёт вверх по шагам с паузами на отрисовку,
  * а в конце возвращается к текущему моменту (низ). */
 let collecting = false;
 let collectStatus = '';
+let collectionComplete = false;    // дошёл ли автосбор до самого начала диалога (полнота сбора)
 
 function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -545,17 +579,19 @@ async function autoScrollCollect(manual) {
   if (panelOpen) renderPanel();
   const step = Math.max(250, Math.floor(el.clientHeight * 0.5));   // половина экрана — с запасом на отрисовку
   let steps = 0;
+  let reachedTop = false;
   while (steps < 150) {
     const before = el.scrollTop;
     el.scrollTop = Math.max(0, before - step);
-    if (el.scrollTop === before) break;          // упёрлись в потолок — это самое начало диалога
+    if (el.scrollTop === before) { reachedTop = true; break; }   // упёрлись в потолок — это самое начало диалога
     await wait(450);                             // даём ВК отрисовать пачку сообщений
     scan();
     steps++;
-    if (el.scrollTop <= 0) break;
+    if (el.scrollTop <= 0) { reachedTop = true; break; }
     collectStatus = 'Собираю весь диалог… ' + collected.length + ' сообщений';
     if (steps % 2 === 0 && panelOpen) renderPanel();
   }
+  collectionComplete = reachedTop;               // дошли до начала — сбор полный; иначе мог что-то пропустить
   await wait(300);
   el.scrollTop = el.scrollHeight;                // вернуться к текущему моменту (низ)
   await wait(450);
@@ -654,6 +690,13 @@ function phaseMapHtml() {
   };
   let html = '<div class="an-hint">Карта сценария продажника: что пройдено и что ещё нужно. ' +
     (cur ? 'Текущая фаза определена по разбору диалога.' : 'Нажмите «▶ Проанализировать», чтобы увидеть статус фаз.') + '</div>';
+  // движение по сценарию across разборов: как менялась фаза (старые → новые), уникальные переходы
+  const phases = (lastHistory || []).map((h) => (h.data || {}).phase).filter(Boolean).reverse();
+  const journey = phases.filter((p, i) => i === 0 || p !== phases[i - 1]);
+  if (journey.length > 1) {
+    html += '<div class="an-hint" style="margin-bottom:6px">Движение по сценарию: ' +
+      journey.map((p) => esc(p)).join(' → ') + ' — видно продвижение по фазам.</div>';
+  }
   html += PHASE_MAP.map((p, i) => {
     const status = p.prePassed ? 'passed'
       : idx === -1 ? 'needed' : (i < idx ? 'passed' : i === idx ? 'current' : 'needed');
@@ -712,10 +755,14 @@ function razborHtml() {
       (d.state_why ? '<div class="an-hint">' + esc(d.state_why) + '</div>' : '') +
       '</div></details>';
   }
-  // секция «Сигналы клиента»
+  // секция «Сигналы клиента» — ключевые моменты подсвечены по типу
   if (d.signals && d.signals.length) {
     html += '<details class="an-details" open><summary>Сигналы клиента</summary><div class="an-details-body">' +
-      d.signals.map((s) => '<span class="an-chip">' + esc(s) + '</span>').join('') +
+      d.signals.map((s) => {
+        const tn = signalTone(s);
+        return '<span class="an-chip" style="background:' + tn[0] + ';color:' + tn[1] + ';border-color:' + tn[2] + '" ' +
+          'title="' + esc(tn[3]) + '">' + esc(s) + '</span>';
+      }).join('') +
       '</div></details>';
   }
   // секция «Что отправить» — варианты ответа с кнопками «Копировать»
@@ -763,7 +810,10 @@ function dialogTabHtml() {
     return '<div class="an-hint">Диалог пока не собран. Нажмите «⬆ Собрать весь диалог» выше — ' +
       'или вставьте текст вручную ниже.</div>' + manualSectionHtml(true);
   }
-  return '<div class="an-meta">Собрано сообщений: ' + collected.length +
+  const complete = collectionComplete
+    ? '<span class="an-chip" style="background:#E7F4EE;color:#0F5C45;border-color:#BFE3D2">✓ весь диалог собран</span>'
+    : '<span class="an-chip" style="background:#FBEFD9;color:#6B3F00;border-color:#EAD9B8">⚠ возможен пропуск — нажмите «Собрать весь диалог»</span>';
+  return '<div class="an-meta">Собрано сообщений: ' + collected.length + ' ' + complete +
     ' — порядок как в диалоге (сверху старые, снизу свежие), у каждой реплики дата.</div>' +
     collected.map((m) => '<div class="an-card"><div class="an-k">' + head(m) + '</div>' +
       '<div class="an-item" style="white-space:pre-wrap">' + esc(m.text) + '</div></div>').join('') +
@@ -870,6 +920,7 @@ function closePanel() {
 async function handleResult(res) {
   analyzing = false;
   lastResult = res;
+  lastAnalyzedCount = collected.length;   // этот сбор уже разобран — авто-обновление ждёт новых сообщений
   panelOpen = true;
   currentTab = 'razbor';
   if (res.ok && res.data) {
