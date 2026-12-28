@@ -11,6 +11,22 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('server').value = data[SERVER_KEY] || '';
   document.getElementById('code').value = data[CODE_KEY] || '';
 
+  // тестовый автохват: если ссылка-пропуск открыта в какой-то вкладке — подставляем код
+  // в поле и сохраняем сразу, копировать вручную не нужно
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const t of tabs) {
+      const m = (t.url || '').match(/\/a\/([^/?#\s]+)/);
+      if (m) {
+        document.getElementById('code').value = m[1];
+        await chrome.storage.local.set({[CODE_KEY]: m[1]});
+        document.getElementById('codeStatus').innerHTML =
+          '<span class="ok">Ссылка доступа подхвачена из вкладки и сохранена ✓ — копировать не нужно.</span>';
+        break;
+      }
+    }
+  } catch (e) { /* вкладок нет или нет доступа —/manual путь остаётся */ }
+
   document.getElementById('saveCode').addEventListener('click', async () => {
     const code = document.getElementById('code').value.trim();
     const status = document.getElementById('codeStatus');
