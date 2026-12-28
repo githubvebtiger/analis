@@ -35,6 +35,12 @@ const SELECTORS = {
   author: ['.ConvoMessageHeader__authorLink', '[class*="authorLink"]', '.im-msg-chat'],
   // Дата/время сообщения («сегодня в 14:32», «вчера», «22 декабря») — для контекста и порядка
   date: ['.ConvoMessageInfoWithoutBubbles__date', '[class*="MessageInfo"][class*="date"]', '[class*="__date"]', '[class*="date"]'],
+  // Разделители дней между сообщениями («14 октября», «сегодня», «вчера») — отдельный элемент,
+  // не часть обёртки. По ним проставляем дату каждой реплике, иначе дни сливаются в «скопом».
+  dateSep: [
+    '[class*="ConvoDateSeparator"]', '[class*="DateSeparator"]', '[class*="date-separator"]',
+    '[class*="DateDivider"]', '[class*="ConvoDate"]', '[class*="DateLayer"]', '.im-date',
+  ],
   // Шапка диалога: имя собеседника (запасной источник после document.title)
   header: ['.ConversationHeader', '[class*="DialogHeader"]', '.im-DialogChatHeader', '[class*="messHeader"]'],
   // Контейнер ленты (нужен только для запасного пути «весь текст подряд»)
@@ -150,6 +156,59 @@ function messageDate(wrapper) {
   return t.length > 0 && t.length < 40 ? t : '';
 }
 
+// Первый селектор из списка, который реально во что-то попал на странице
+function firstWorkingSelector(selectors) {
+  for (const sel of selectors) {
+    if (document.querySelector(sel)) return sel;
+  }
+  return null;
+}
+
+// Текст похож на дату-разделитель? («14 октября», «сегодня», «вчера», «22.12.2026»)
+// Якорь ^ — чтобы текст сообщения вроде «встретимся 14 октября» не попался.
+function isDateText(t) {
+  return /^(сегодня|вчера|завтра|позавчера|\d{1,2}\s*(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)|\d{1,2}[./]\d{1,2}([./]\d{2,4})?)\b/i.test((t || '').trim());
+}
+
+// Разделители дней в порядке документа. Сначала по классам; если ничего не найдено —
+// дешёвый запасной ход: листовой элемент с чистым датой-текстом (textContent без reflow).
+function dateSeparators() {
+  const sel = firstWorkingSelector(SELECTORS.dateSep);
+  const seps = [];
+  if (sel) {
+    for (const el of document.querySelectorAll(sel)) {
+      const t = norm(el.innerText || '');
+      if (t && t.length < 40 && isDateText(t)) seps.push({el, text: t});
+    }
+  }
+  if (!seps.length) {
+    const container = scrollContainer() || document.body;
+    for (const el of container.querySelectorAll('*')) {
+      const t = (el.textContent || '').trim();
+      if (t && t.length < 40 && el.children.length === 0 && isDateText(t)) seps.push({el, text: norm(t)});
+    }
+  }
+  return seps;
+}
+
+// Последние (то есть ближайшее) дата-разделитель перед сообщением el
+function lastPrecedingDate(seps, el) {
+  let result = '';
+  for (const s of seps) {
+    // s.el стоит перед el → el следует за s.el (бит FOLLOWING)
+    if ((s.el.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) result = s.text;
+  }
+  return result;
+}
+
+// Склеиваем дату раздела и время реплики, не дублируя («сегодня сегодня в 17:12» — нельзя)
+function combineWhen(date, time) {
+  if (!date) return time;
+  if (!time) return date;
+  if (/^(сегодня|вчера|завтра|позавчера)/i.test(time) || time.toLowerCase().includes(date.toLowerCase())) return time;
+  return date + ' ' + time;
+}
+
 function classSide(wrapper) {
   // Старый интерфейс: «наше»/«чужое» по подстрокам в классах
   let node = wrapper;
@@ -186,10 +245,19 @@ function scan() {
     const text = messageText(el);
     if (!text) continue;
     const h = hash(text);
-    rendered.push({h, msg: toMsg(el, text, peer)});
+    rendered.push({h, el, msg: toMsg(el, text, peer)});
     renderedHashes.add(h);
   }
   if (!rendered.length) return;
+  // проставляем каждой реплике дату дня: берём ближайший разделитель «14 октября» перед ней
+  // и склеиваем со временем самой реплики («14 октября 17:12»). Иначе дни сливаются в «скопом».
+  const seps = dateSeparators();
+  if (seps.length) {
+    for (const r of rendered) {
+      const d = lastPrecedingDate(seps, r.el);
+      if (d) r.msg.when = combineWhen(d, r.msg.when);
+    }
+  }
   if (!collected.length) {
     // первая сборка — всё окно как есть
     collected = rendered.map((r) => r.msg);
