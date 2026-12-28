@@ -1,1 +1,3 @@
 document.querySelectorAll('[class*="ConvoMessageWithoutBubble__wrapper"]').length
+
+!!document.getElementById('analis-live-btn')
