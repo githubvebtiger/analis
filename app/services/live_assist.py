@@ -244,9 +244,11 @@ def analyze_dialog(transcript: str, stage: int = 2, avoid=None, regen=None) -> d
     system = SYSTEM + phrase_corpus.prompt_block()
     raw = _call_claude_structured(system, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)
     result = _normalize(raw)
-    # готовые фразы из закрытых сделок — показать в панели как образцы хода (расширение фильтрует по фазе)
+    # готовые фразы корпуса (основной + запасной слои) — показать в панели как образцы хода
+    # (расширение фильтрует по фазе); тот же список, что видела модель в промпте
     try:
-        result["corpus"] = phrase_corpus.get()[:CORPUS_LIMIT]
+        items, extra = phrase_corpus.get()
+        result["corpus"] = (list(items) + list(extra))[:CORPUS_LIMIT]
     except Exception:
         logger.exception("Корпус: не удалось получить фразы для панели — разбор без них")
         result["corpus"] = []

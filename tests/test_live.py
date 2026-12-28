@@ -221,7 +221,7 @@ def test_live_analyze_avoid_block(monkeypatch):
 
 
 def test_live_analyze_returns_corpus_for_panel(test_operator, monkeypatch):
-    """Готовые фразы корпуса уходят в ответ — панель показывает их как образцы хода."""
+    """Готовые фразы корпуса (основной + запасной слои) уходят в ответ — панель показывает их."""
     import app.services.live_assist as LA
     import app.services.phrase_corpus as PC
 
@@ -229,14 +229,15 @@ def test_live_analyze_returns_corpus_for_panel(test_operator, monkeypatch):
         return {"phase": "Ф3", "phase_why": "w", "state": "сложный", "state_why": "w",
                 "anchor": "а", "profile": {}, "signals": [],
                 "variants": [{"text": "вариант ответа", "why": "why"}]}
-    phrases = [f"удачная фраза {i}" for i in range(LA.CORPUS_LIMIT + 5)]
+    items = [f"удачная фраза {i}" for i in range(10)]
+    extras = [f"запасная фраза {i}" for i in range(4)]
     monkeypatch.setattr(LA, "_call_claude_structured", fake)
     monkeypatch.setattr(PC, "prompt_block", lambda: "")
-    monkeypatch.setattr(PC, "get", lambda force=False: phrases)
+    monkeypatch.setattr(PC, "get", lambda force=False: (items, extras))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     r = _post(_client(test_operator))
     assert r.status_code == 200
-    assert r.json()["corpus"] == phrases[:LA.CORPUS_LIMIT]      # режется по пределу
+    assert r.json()["corpus"] == (items + extras)[:LA.CORPUS_LIMIT]   # оба слоя, режется по пределу
 
 
 def test_live_analyze_corpus_failure_does_not_break(test_operator, monkeypatch):
@@ -255,6 +256,54 @@ def test_live_analyze_corpus_failure_does_not_break(test_operator, monkeypatch):
     r = _post(_client(test_operator))
     assert r.status_code == 200
     assert r.json()["corpus"] == []
+
+
+def test_corpus_build_two_layers(monkeypatch):
+    """Мало фраз из купивших сделок — запасной слой из nezakrytyh диалогов добирает минимум."""
+    import app.services.phrase_corpus as PC
+    rows = [{"id": 1}, {"id": 2}, {"id": 3}]
+    outcomes = {1: "bought", 2: "refused", 3: "ghosted"}
+    texts = {
+        1: "Оператор: единственная фраза из купившей сделки здесь",
+        2: "Оператор: фраза из отказавшегося диалога номер один",
+        3: "Оператор: фраза из пропавшего диалога номер два",
+    }
+    monkeypatch.setattr(PC, "get_outcome_rows", lambda: rows)
+    monkeypatch.setattr(PC, "outcome_has_text", lambda row: True)
+    monkeypatch.setattr(PC, "effective", lambda row: {"state": "ok", "outcome": outcomes[row["id"]]})
+    monkeypatch.setattr(PC, "get_chat_transcript", lambda cid: texts.get(cid, ""))
+    good, extra = PC.build()
+    assert good == ["единственная фраза из купившей сделки здесь"]
+    assert extra == ["фраза из отказавшегося диалога номер один",
+                     "фраза из пропавшего диалога номер два"]      # добраны до MIN_ITEMS
+
+
+def test_corpus_build_no_fallback_when_successes_enough(monkeypatch):
+    """Успешных сделок достаточно — запасной слой не подключается."""
+    import app.services.phrase_corpus as PC
+    monkeypatch.setattr(PC, "PER_CHAT", 8)
+    rows = [{"id": 1}, {"id": 2}]
+    texts = {
+        1: "\n".join(f"Оператор: фраза купившей сделки номер {i}" for i in range(1, 13)),
+        2: "Оператор: фраза из отказавшегося диалога",
+    }
+    monkeypatch.setattr(PC, "get_outcome_rows", lambda: rows)
+    monkeypatch.setattr(PC, "outcome_has_text", lambda row: True)
+    monkeypatch.setattr(PC, "effective",
+                        lambda row: {"state": "ok", "outcome": "bought" if row["id"] == 1 else "refused"})
+    monkeypatch.setattr(PC, "get_chat_transcript", lambda cid: texts.get(cid, ""))
+    good, extra = PC.build()
+    assert len(good) >= PC.MIN_ITEMS and extra == []
+
+
+def test_corpus_prompt_block_labels_fallback(monkeypatch):
+    """Запасной слой в промпте помечен: брать стиль и краткость, но не сами ходы."""
+    import app.services.phrase_corpus as PC
+    monkeypatch.setattr(PC, "get", lambda force=False: (["фраза купившей сделки"], ["фраза отказавшегося"]))
+    block = PC.prompt_block()
+    assert "УДАЧНЫЕ ФРАЗЫ ИЗ ЗАКРЫВШИХСЯ ДИАЛОГОВ" in block
+    assert "НЕ ЗАКРЫЛИСЯ ПОКУПКОЙ" in block
+    assert "НЕ сами ходы" in block
 
 
 def test_live_analyze_regen_single(monkeypatch):

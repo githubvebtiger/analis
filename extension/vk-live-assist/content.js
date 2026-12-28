@@ -532,6 +532,11 @@ function ensureStyle() {
     .an-prev-cl { background: #EFEDE7; color: #33373F; border-bottom-right-radius: 4px; align-self: flex-start; }
     .an-prev-op { background: #4A66D6; color: #fff; border-bottom-left-radius: 4px; }
     .an-prev-empty { background: #EFEDE7; color: #6B7280; font-style: italic; }
+    /* метки источника фраз: ИИ — сгенерировано под этот диалог, база — из сохранённых переписок */
+    .an-src { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9999px;
+      font-size: 10px; font-weight: 600; vertical-align: middle; }
+    .an-src-ai { background: #EEF1FC; color: #1A3399; }
+    .an-src-base { background: #E7F4EE; color: #0F5C45; }
   `;
   document.head.appendChild(st);
 }
@@ -804,15 +809,19 @@ function corpusSectionHtml(d) {
   const ranked = corpus
     .map((t, i) => ({t, i, fit: words ? words.test(String(t).toLowerCase()) : false}))
     .sort((a, b) => (b.fit ? 1 : 0) - (a.fit ? 1 : 0));
-  return '<details class="an-details"><summary>Готовые фразы из закрытых сделок (' + corpus.length + ')</summary>' +
+  return '<details class="an-details"><summary>Готовые фразы из базы (' + corpus.length + ')' +
+    '<span class="an-src an-src-base" title="фразы из сохранённых переписок операторов">база</span></summary>' +
     '<div class="an-details-body">' +
-    '<div class="an-hint">Слова операторов, доведших клиентов до покупки — как образцы хода и стиля. ' +
-    'Клик по фразе — она уходит в черновик; дословно не копируй, адаптируй под тон этого диалога. ' +
+    '<div class="an-hint">Слова операторов из сохранённых переписок — образцы хода и стиля. Когда ' +
+    'купивших сделок мало, в список добавлены фразы из незакрытых (отказ/пропал): бери из них стиль, ' +
+    'но не сами ходы. Клик по фразе — она уходит в черновик; дословно не копируй, адаптируй под тон ' +
+    'этого диалога. Если под фазу в базе ничего нет — ответ всё равно напишет ИИ по тексту этого ' +
+    'диалога и сценарию (база лишь образцы, не обязательный источник). ' +
     (words
       ? '● — фразы, подходящие фазе ' + d.phase + ' (подняты наверх).'
       : 'Проанализируй диалог — фразы отсортируются под текущую фазу.') + '</div>' +
     ranked.map((r) => '<div class="an-sent" data-corpus="' + r.i + '" title="взять фразу в черновик">' +
-      (r.fit ? '● ' : '＋ ') + esc(r.t) + '</div>').join('') +
+      '<span class="an-src an-src-base">база</span>' + (r.fit ? ' ● ' : ' ＋ ') + esc(r.t) + '</div>').join('') +
     '</div></details>';
 }
 
@@ -903,12 +912,15 @@ function razborHtml() {
       }).join('') +
       '</div></details>';
   }
-  // секция «Что отправить» — конструктор: фразы вариантов кликабельны + готовые варианты
+  // секция «Что отправить» — конструктор: фразы вариантов кликабельны + готовые варианты.
+  // Источник каждой фразы помечен: ИИ — сгенерировано под этот диалог, база — из сохранённых переписок
   if (d.variants && d.variants.length) {
     html += '<details class="an-details" open><summary>Что отправить</summary><div class="an-details-body">' +
       '<div class="an-card"><div class="an-k">Ваш черновик — соберите свой ответ</div>' +
       '<div class="an-hint">Два способа: кликните «＋» под фразой ИЛИ выделите любой кусок мышкой ' +
-      'в вариантах ниже и нажмите «взять выделенное» — основу одного и конец другого.</div>' +
+      'в вариантах ниже и нажмите «взять выделенное» — основу одного и конец другого. ' +
+      'Метки источников: <span class="an-src an-src-ai">ИИ</span> — сгенерировано моделью под этот диалог, ' +
+      '<span class="an-src an-src-base">база</span> — фраза из сохранённых переписок операторов.</div>' +
       '<textarea class="an-in" id="an-draft" placeholder="Собранный ответ появится здесь">' + esc(draftText) + '</textarea>' +
       '<button class="an-copy" id="an-draft-grab" style="width:100%;margin-bottom:6px">✂ ＋ взять выделенное мышкой</button>' +
       '<div style="display:flex;gap:8px">' +
@@ -919,7 +931,8 @@ function razborHtml() {
       '</div>' +
       '<button class="an-analyze" id="an-regen" style="width:100%;margin-bottom:6px">' +
       '⟳ Перегенерировать ответы — другие подходы</button>' +
-      d.variants.map((v, i) => '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) + '</div>' +
+      d.variants.map((v, i) => '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) +
+        '<span class="an-src an-src-ai" title="сгенерировано моделью под этот диалог">ИИ</span></div>' +
         '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
         (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
         '<div class="an-sents">' + splitSentences(v.text).map((s, j) =>
@@ -929,7 +942,7 @@ function razborHtml() {
         '<button class="an-copy" data-regen="' + i + '" style="flex:1">⟳ Этот вариант</button></div></div>').join('') +
       '</div></details>';
   }
-  // готовые фразы из закрытых сделок как образцы хода — подбор под текущую фазу
+  // фразы из базы (сохранённые переписки) как образцы хода — подбор под текущую фазу
   html += corpusSectionHtml(d);
   return html;
 }
