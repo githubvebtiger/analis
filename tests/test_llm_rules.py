@@ -563,7 +563,8 @@ def test_summary_system_prompt_is_cached(monkeypatch):
     sysblock = sent[-1]["system"]
     assert isinstance(sysblock, list) and sysblock[0]["cache_control"] == {"type": "ephemeral"}
     assert sysblock[0]["text"] == L.SYSTEM_GROUP_STAGE2
-    assert sent[-1]["messages"][0]["content"].startswith("В группе 2 переписки.")
+    content = sent[-1]["messages"][0]["content"]
+    assert content.startswith(L._DATA_FRAME) and "В группе 2 переписки." in content
     # Без cache_system системный промпт уходит строкой
     L._call_claude("системный промпт", "контекст", max_tokens=4000)
     assert isinstance(sent[-1]["system"], str)

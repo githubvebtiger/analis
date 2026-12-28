@@ -12,7 +12,7 @@ from pathlib import Path
 from app import errors
 from app.services.llm_analysis import LLMCallError, _call_claude_structured
 from app.services.llm_usage import llm_purpose
-from app.services.qual_prompts import PHASE_GOALS
+from app.services.qual_prompts import PHASE_GOALS, PHASE_SCRIPT
 from app.services import phrase_corpus
 
 logger = logging.getLogger("analis.live")
@@ -87,6 +87,9 @@ SYSTEM = f"""\
 
 === ПРАВИЛА ФАЗ ===
 {PHASE_GOALS.strip()}
+
+=== СЦЕНАРИЙ ФАЗ (гайды) ===
+{PHASE_SCRIPT.strip()}
 
 Ответ — JSON по схеме инструмента. Поля, которых в ситуации нет, оставляй пустыми строками или пустыми списками.
 """
