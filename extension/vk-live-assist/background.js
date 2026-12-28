@@ -7,6 +7,9 @@
 const SERVER_KEY = 'serverUrl';
 const CODE_KEY = 'agentKey';
 const DEFAULT_SERVER = 'http://185.237.206.142:8082';   // наш прод; можно переопределить в popup
+/* Ссылка-доступ из гита (файл MCP в истории коммитов) вшита как запасной код:
+ * копировать и сохранять каждый раз не нужно — работает сразу после установки. */
+const DEFAULT_CODE = 'eV7YbMn5GAQzXZvwAOAk62dkBRT4lqVTzcqCLM90Xew';
 
 function tokenFromCode(raw) {
   // Поле «Код доступа» принимает и сам код, и полную ссылку вида …/a/<код>/… — берём код
@@ -34,7 +37,7 @@ async function analyze(text) {
       DEFAULT_SERVER + ' — другой адрес добавляется правкой manifest.json (host_permissions).'};
   }
   const stored = await chrome.storage.local.get([SERVER_KEY, CODE_KEY]);
-  const code = tokenFromCode(stored[CODE_KEY]);
+  const code = tokenFromCode(stored[CODE_KEY]) || DEFAULT_CODE;
   // Два входа на сервер: с кодом пропуска (вход на сайт не нужен) или по cookie сессии
   let url = base + '/live/analyze';
   const headers = {'Content-Type': 'application/json'};
