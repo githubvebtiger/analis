@@ -711,9 +711,8 @@ async function start() {
     renderPanel();
   }
   observer.observe(document.body, {childList: true, subtree: true});
-  // автосбор: через 2.5с после загрузки сами прокручиваем диалог вверх и собираем всё —
-  // быстрая ручная прокрутка пропускает сообщения виртуального списка
-  setTimeout(() => { if (!collecting && !analyzing) autoScrollCollect(false); }, 2500);
+  // автосбор НЕ запускается сам — только по кнопке «⬆ Собрать весь диалог» в панели,
+  // чтобы не дергать прокруткой без запроса пользователя
 }
 
 if (document.readyState === 'loading') {
