@@ -132,9 +132,13 @@ def test_call_json_output_accepts_blocks_and_effort(monkeypatch):
     monkeypatch.setattr(L, "_send", lambda payload, timeout, **kw: sent.append(payload) or R())
     blocks = [{"type": "text", "text": "a", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "b"}]
     assert L._call_json_output("sys", blocks, {"type": "object"}, 100, model="claude-opus-5-5", effort="high") == {"items": [], "added": []}
-    assert sent[0]["messages"][0]["content"] == blocks and sent[0]["output_config"]["effort"] == "high"
+    # Оговорка о материале идёт в начало; сами блоки идут за ней без изменений
+    c0 = sent[0]["messages"][0]["content"]
+    assert c0[0] == {"type": "text", "text": L._DATA_FRAME} and c0[1:] == blocks
+    assert sent[0]["output_config"]["effort"] == "high"
     L._call_json_output("sys", "text", {"type": "object"}, 100, model="claude-opus-5-5")   # прежний вызов
-    assert sent[1]["messages"][0]["content"] == "text" and sent[1]["output_config"]["effort"] == L.STRUCTURED_EFFORT
+    assert sent[1]["messages"][0]["content"] == L._DATA_FRAME + "\n\n" + "text"
+    assert sent[1]["output_config"]["effort"] == L.STRUCTURED_EFFORT
 
 
 # ── Задача 5: запросы, цитаты, сведение ───────────────────────────────────────
@@ -430,9 +434,10 @@ def test_real_requests_share_prefix_byte_for_byte(monkeypatch):
     p1, p2 = sent
     for key in ("system", "output_config", "model", "max_tokens"):
         assert d(p1[key]) == d(p2[key]), key
-    assert d(p1["messages"][0]["content"][0]) == d(p2["messages"][0]["content"][0])
-    assert p1["messages"][0]["content"][0]["cache_control"] == {"type": "ephemeral"}
-    assert p1["messages"][0]["content"][1] != p2["messages"][0]["content"][1]
+    assert d(p1["messages"][0]["content"][0]) == d(p2["messages"][0]["content"][0])   # оговорка одинакова в обоих
+    assert d(p1["messages"][0]["content"][1]) == d(p2["messages"][0]["content"][1])
+    assert p1["messages"][0]["content"][1]["cache_control"] == {"type": "ephemeral"}
+    assert p1["messages"][0]["content"][2] != p2["messages"][0]["content"][2]
 
 
 def test_never_applicable_rows_collapse_with_two_uploads():
