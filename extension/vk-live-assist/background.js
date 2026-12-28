@@ -52,6 +52,11 @@ async function analyze(text) {
   if (!resp || resp.status === 0) {
     return {ok: false, error: 'Сервер недоступен: ' + ((resp && resp.error) || 'сеть')};
   }
+  // Сначала текст ошибки от сервера — он честнее любого кода: «пропуск не привязан»,
+  // «нет ключа ИИ», «пустой диалог» и т.п. Общий код — только если тело не разобрано.
+  let data = null;
+  try { data = await resp.json(); } catch (e) { /* тело не JSON */ }
+  if (data && data.error) return {ok: false, error: data.error};
   if (resp.status === 401) {
     return {ok: false, error: 'Сессия истекла — войдите на сайт анализис в этом же браузере ' +
       'или вставьте код доступа в настройках расширения.'};
@@ -62,12 +67,9 @@ async function analyze(text) {
   if (resp.status === 403) {
     return {ok: false, error: 'Сессия истекла — войдите на сайт анализис в этом же браузере и повторите.'};
   }
-  let data = null;
-  try { data = await resp.json(); } catch (e) { /* тело не JSON */ }
   if (!resp.ok || !data) {
     return {ok: false, error: 'Сервер ответил кодом ' + resp.status};
   }
-  if (data.error) return {ok: false, error: data.error};
   return {ok: true, data};
 }
 
