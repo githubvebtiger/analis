@@ -57,6 +57,7 @@ let collected = [];                // [{side: 'op'|'cl'|'', text}]
 let known = new Set();             // хэши уже собранных сообщений (от дублей при перерисовке)
 let dialogKey = '';                // ключ хранилища: страница диалога
 let lastPeer = '';                 // последнее имя собеседника — ловим переключение на другой диалог
+let lastUrl = '';                  // последний URL страницы — ловим переключение и уход по смене адреса (SPA)
 let panel = null;                  // элемент панели ответа
 let button = null;
 
@@ -264,19 +265,35 @@ function toMsg(el, text, peer) {
 }
 
 function scan() {
-  const wrappers = firstMatches(SELECTORS.bubbles, document.body, 3);
-  if (!wrappers.length) return;
+  const urlKey = location.pathname + location.search;
   const peer = interlocutorName();
-  // переключение на другой диалог без перезагрузки: имя собеседника сменилось —
-  // сохраняем прежний диалог, сбрасываем сбор и подтягиваем новый (иначе смешивание)
-  if (peer && lastPeer && normName(peer) !== normName(lastPeer)) {
-    lastPeer = peer;
-    switchDialog(peer);
+  // Переключение между диалогами/экранами без перезагрузки (ВК — SPA): имя собеседника
+  // сменилось ИЛИ адрес страницы сменился — сохраняем прежний диалог, сбрасываем сбор,
+  // подтягиваем сохранённое новое (иначе счётчик и сообщения висят со старого экрана)
+  const peerChanged = !!(peer && lastPeer && normName(peer) !== normName(lastPeer));
+  const urlChanged = !!(lastUrl && lastUrl !== urlKey);
+  if (peerChanged || urlChanged) {
+    lastPeer = peer || '';
+    lastUrl = urlKey;
+    switchDialog(peer || '');
     return;
   }
   // имя обновляем только когда оно реально видно: пустой переход (заголовок ВК ещё
   // не перерисовался) не должен стирать последнее имя — иначе переключение теряется
   if (peer) lastPeer = peer;
+  lastUrl = urlKey;
+  const wrappers = firstMatches(SELECTORS.bubbles, document.body, 3);
+  if (!wrappers.length) {
+    // Ушли с экрана диалога (список/лента): счётчик сбрасываем, чтобы он не висел
+    // с прошлого диалога. Хранилище прежнего диалога не трогаем — при возврате подтянется.
+    if (collected.length) {
+      collected = [];
+      known = new Set();
+      collectionComplete = false;
+      updateCount();
+    }
+    return;
+  }
   ensureDialogKey(peer);
   // ВК рисует диалог сплошным «окном» в DOM: сверху старые, снизу новые, порядок — правильный.
   // Поэтому порядок НЕ дописываем инкрементально, а пересобираем на каждом скане:
