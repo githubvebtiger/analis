@@ -229,8 +229,8 @@ def test_live_analyze_returns_corpus_for_panel(test_operator, monkeypatch):
         return {"phase": "Ф3", "phase_why": "w", "state": "сложный", "state_why": "w",
                 "anchor": "а", "profile": {}, "signals": [],
                 "variants": [{"text": "вариант ответа", "why": "why"}]}
-    items = [f"удачная фраза {i}" for i in range(10)]
-    extras = [f"запасная фраза {i}" for i in range(4)]
+    items = [{"text": f"удачная фраза {i}", "ctx": ""} for i in range(10)]
+    extras = [{"text": f"запасная фраза {i}", "ctx": ""} for i in range(4)]
     monkeypatch.setattr(LA, "_call_claude_structured", fake)
     monkeypatch.setattr(PC, "prompt_block", lambda: "")
     monkeypatch.setattr(PC, "get", lambda force=False: (items, extras))
@@ -273,9 +273,9 @@ def test_corpus_build_two_layers(monkeypatch):
     monkeypatch.setattr(PC, "effective", lambda row: {"state": "ok", "outcome": outcomes[row["id"]]})
     monkeypatch.setattr(PC, "get_chat_transcript", lambda cid: texts.get(cid, ""))
     good, extra = PC.build()
-    assert good == ["единственная фраза из купившей сделки здесь"]
-    assert extra == ["фраза из отказавшегося диалога номер один",
-                     "фраза из пропавшего диалога номер два"]      # добраны до MIN_ITEMS
+    assert good == [{"text": "единственная фраза из купившей сделки здесь", "ctx": ""}]
+    assert extra == [{"text": "фраза из отказавшегося диалога номер один", "ctx": ""},
+                     {"text": "фраза из пропавшего диалога номер два", "ctx": ""}]  # добраны до MIN_ITEMS
 
 
 def test_corpus_build_no_fallback_when_successes_enough(monkeypatch):
@@ -297,13 +297,34 @@ def test_corpus_build_no_fallback_when_successes_enough(monkeypatch):
 
 
 def test_corpus_prompt_block_labels_fallback(monkeypatch):
-    """Запасной слой в промпте помечен: брать стиль и краткость, но не сами ходы."""
+    """Запасной слой в промпте помечен: брать стиль и краткость, но не сами ходы; каждая фраза
+    показывает ситуацию, на которую она была ответом."""
     import app.services.phrase_corpus as PC
-    monkeypatch.setattr(PC, "get", lambda force=False: (["фраза купившей сделки"], ["фраза отказавшегося"]))
+    monkeypatch.setattr(PC, "get", lambda force=False: (
+        [{"text": "фраза купившей сделки", "ctx": "сомнение в тексте"}],
+        [{"text": "фраза отказавшегося", "ctx": ""}]))
     block = PC.prompt_block()
     assert "УДАЧНЫЕ ФРАЗЫ ИЗ ЗАКРЫВШИХСЯ ДИАЛОГОВ" in block
     assert "НЕ ЗАКРЫЛИСЯ ПОКУПКОЙ" in block
     assert "НЕ сами ходы" in block
+    assert "была ответом на ситуацию: «сомнение в тексте»" in block   # ситуация показана
+    assert "ТОЛЬКО когда" in block                                    # правило: брать только при похожей ситуации
+
+
+def test_corpus_phrase_keeps_situation_context(monkeypatch):
+    """Фразу хранят вместе с ситуацией, на которую она была ответом — предшествующая реплика клиента."""
+    import app.services.phrase_corpus as PC
+    rows = [{"id": 1}]
+    transcript = ("Клиент: а точно откуда инсайд, не подделать что ли?\n"
+                  "Оператор: смотри дату и время внутри ВК — подделать такую нельзя\n")
+    monkeypatch.setattr(PC, "get_outcome_rows", lambda: rows)
+    monkeypatch.setattr(PC, "outcome_has_text", lambda row: True)
+    monkeypatch.setattr(PC, "effective", lambda row: {"state": "ok", "outcome": "bought"})
+    monkeypatch.setattr(PC, "get_chat_transcript", lambda cid: transcript)
+    good, extra = PC.build()
+    assert len(good) == 1
+    assert good[0]["text"] == "смотри дату и время внутри ВК — подделать такую нельзя"
+    assert good[0]["ctx"] == "а точно откуда инсайд, не подделать что ли?"
 
 
 def test_live_analyze_regen_single(monkeypatch):

@@ -537,6 +537,8 @@ function ensureStyle() {
       font-size: 10px; font-weight: 600; vertical-align: middle; }
     .an-src-ai { background: #EEF1FC; color: #1A3399; }
     .an-src-base { background: #E7F4EE; color: #0F5C45; }
+    /* ситуация, на которую фразу из базы было ответом — под фразой, мелким шрифтом */
+    .an-ctx { font-size: 11px; color: #6B7280; margin: 2px 0 0 4px; }
   `;
   document.head.appendChild(st);
 }
@@ -803,25 +805,33 @@ const PHASE_CORPUS_WORDS = {
 };
 
 function corpusSectionHtml(d) {
-  const corpus = d.corpus && d.corpus.length ? d.corpus : [];
-  if (!corpus.length) return '';
+  const raw = d.corpus && d.corpus.length ? d.corpus : [];
+  if (!raw.length) return '';
+  // элементы могут быть объектами {text, ctx} (с ситуацией) или обычными строками (старый формат)
+  const corpus = raw.map((x) => (typeof x === 'string'
+    ? {text: x, ctx: ''}
+    : {text: String((x && x.text) || ''), ctx: String((x && x.ctx) || '')}));
   const words = PHASE_CORPUS_WORDS[d.phase] || null;
   const ranked = corpus
-    .map((t, i) => ({t, i, fit: words ? words.test(String(t).toLowerCase()) : false}))
+    .map((it, i) => ({it, i, fit: words ? words.test(String(it.text).toLowerCase()) : false}))
     .sort((a, b) => (b.fit ? 1 : 0) - (a.fit ? 1 : 0));
   return '<details class="an-details"><summary>Готовые фразы из базы (' + corpus.length + ')' +
     '<span class="an-src an-src-base" title="фразы из сохранённых переписок операторов">база</span></summary>' +
     '<div class="an-details-body">' +
-    '<div class="an-hint">Слова операторов из сохранённых переписок — образцы хода и стиля. Когда ' +
-    'купивших сделок мало, в список добавлены фразы из незакрытых (отказ/пропал): бери из них стиль, ' +
-    'но не сами ходы. Клик по фразе — она уходит в черновик; дословно не копируй, адаптируй под тон ' +
-    'этого диалога. Если под фазу в базе ничего нет — ответ всё равно напишет ИИ по тексту этого ' +
-    'диалога и сценарию (база лишь образцы, не обязательный источник). ' +
+    '<div class="an-hint">Слова операторов из сохранённых переписок — образцы хода и стиля. Каждая ' +
+    'фраза привязана к ситуации своего диалога: показано, на какую реплику клиента она была ответом ' +
+    '(«было ответом на…») — бери её только когда в текущем диалоге похожая ситуация: тот же тип ' +
+    'возражения или интереса; ситуация другая — напиши своё, не натягивай пример. Когда купивших ' +
+    'сделок мало, добавлены фразы из незакрытых (отказ/пропал): бери из них стиль, но не сами ходы. ' +
+    'Клик по фразе — она уходит в черновик; дословно не копируй, адаптируй под тон этого диалога. ' +
+    'Если под фазу в базе ничего нет — ответ всё равно напишет ИИ по тексту этого диалога и сценарию ' +
+    '(база лишь образцы, не обязательный источник). ' +
     (words
       ? '● — фразы, подходящие фазе ' + d.phase + ' (подняты наверх).'
       : 'Проанализируй диалог — фразы отсортируются под текущую фазу.') + '</div>' +
     ranked.map((r) => '<div class="an-sent" data-corpus="' + r.i + '" title="взять фразу в черновик">' +
-      '<span class="an-src an-src-base">база</span>' + (r.fit ? ' ● ' : ' ＋ ') + esc(r.t) + '</div>').join('') +
+      '<span class="an-src an-src-base">база</span>' + (r.fit ? ' ● ' : ' ＋ ') + esc(r.it.text) +
+      (r.it.ctx ? '<div class="an-ctx">было ответом на: «' + esc(r.it.ctx) + '»</div>' : '') + '</div>').join('') +
     '</div></details>';
 }
 
@@ -1092,7 +1102,8 @@ async function bindPanelHandlers() {
   }));
   // готовые фразы корпуса: клик — фраза уходит в черновик (образец хода, адаптируй под тон)
   panel.querySelectorAll('[data-corpus]').forEach((b) => b.addEventListener('click', () => {
-    const t = d && d.corpus ? d.corpus[+b.dataset.corpus] : null;
+    const it = d && d.corpus ? d.corpus[+b.dataset.corpus] : null;
+    const t = it ? (typeof it === 'string' ? it : String(it.text || '')) : '';
     if (!t) return;
     const orig = b.textContent;
     draftText = draftText ? draftText + ' ' + t : t;
