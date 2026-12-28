@@ -3,57 +3,85 @@
 <head>
   <meta charset="utf-8">
   <style>
-    body { font: 14px system-ui; margin: 0; min-width: 340px; color: #1f2937; background: #f3f4f6; }
-    .head { background: linear-gradient(135deg, #3b6fe6, #1e40af); color: #fff; padding: 12px 16px; }
-    .head h1 { margin: 0; font-size: 15px; font-weight: 700; }
-    .head .ver { font-size: 11px; opacity: .8; }
-    .card { background: #fff; margin: 10px 12px; border-radius: 12px; padding: 12px 14px;
-            box-shadow: 0 2px 8px rgba(0,0,0,.08); border: 1px solid #e5e7eb; }
-    label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 13px; }
-    input, textarea { width: 100%; box-sizing: border-box; border: 1px solid #d0d7de; border-radius: 8px;
-                      padding: 8px 10px; font: 13px system-ui; background: #fff; }
-    textarea { height: 90px; }
+    /* Дизайн в стиле сайта анализис: шрифт Golos Text, те же цвета и радиусы из base.html */
+    @import url('https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap');
+    :root {
+      --primary: #2747C9; --ink: #17191E; --muted: #5B606B; --surface: #ffffff; --bg: #F5F4F0;
+      --line: #E4E2DC; --bg-soft: #EFEDE7; --bg-faint: #FAF9F6; --t-main: #33373F; --t-soft: #4A4F59;
+      --win-bg: #E7F4EE; --win-ink: #0F5C45; --lose-bg: #FBECEA; --lose-ink: #8A1F17;
+      --tint-blue: #EEF1FC; --tint-blue-ink: #1A3399;
+    }
+    body { font-family: 'Golos Text', system-ui, sans-serif; margin: 0; min-width: 360px;
+           background: var(--bg); color: var(--t-main); font-size: 15px; line-height: 1.5; }
+    .wrap { padding: 14px 14px 20px; }
+    .head { background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+            padding: 14px 18px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .head h1 { margin: 0; font-size: 17px; font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
+    .head .ver { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+            padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .card h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--ink); }
+    label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--ink); }
+    input, textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px;
+                      padding: 9px 12px; font: 14px 'Golos Text', system-ui, sans-serif;
+                      background: var(--surface); color: var(--ink); }
+    input:focus, textarea:focus { outline: 2px solid var(--primary); border-color: var(--primary); }
+    textarea { height: 84px; }
     button.primary { width: 100%; border: none; border-radius: 10px; padding: 10px 14px; cursor: pointer;
-                     background: linear-gradient(135deg, #3b6fe6, #1e40af); color: #fff; font-weight: 600; font-size: 13px; }
-    button.primary:hover { filter: brightness(1.08); }
-    button.plain { border: 1px solid #d0d7de; border-radius: 8px; padding: 8px 12px; cursor: pointer;
-                   background: #fff; font-size: 12px; font-weight: 500; }
-    .hint { color: #6b7280; font-size: 12px; margin-top: 6px; }
-    .ok { color: #1a7f37; } .err { color: #b91c1c; white-space: pre-wrap; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #eef2ff;
-             color: #2b5fea; font-size: 11px; font-weight: 600; margin-right: 6px; }
+                     background: var(--primary); color: #fff; font: 600 14px 'Golos Text', system-ui, sans-serif; }
+    button.primary:hover { background: #1A3399; }
+    button.plain { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer;
+                   background: var(--surface); font: 500 13px 'Golos Text', system-ui, sans-serif; color: var(--ink); }
+    button.plain:hover { background: var(--bg-soft); }
+    .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 9999px; font-size: 13px; font-weight: 500;
+            background: var(--tint-blue); color: var(--tint-blue-ink); margin-right: 6px; white-space: nowrap; }
+    .ok { color: var(--win-ink); background: var(--win-bg); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+    .err { color: var(--lose-ink); background: var(--lose-bg); border-radius: 10px; padding: 8px 12px;
+           font-size: 14px; white-space: pre-wrap; }
+    .res-item { background: var(--bg-faint); border: 1px solid var(--line); border-radius: 12px;
+                padding: 10px 12px; margin-top: 8px; }
+    .res-item .k { font-size: 11px; font-weight: 600; color: var(--tint-blue-ink); text-transform: uppercase;
+                   letter-spacing: .4px; margin-bottom: 4px; }
+    .res-item .txt { white-space: pre-wrap; font-size: 14px; color: var(--t-main); }
+    .res-item .why { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .res-item .copy { font: 500 12px 'Golos Text', system-ui, sans-serif; border: 1px solid var(--line);
+                      border-radius: 8px; padding: 5px 10px; background: var(--surface); cursor: pointer;
+                      color: var(--ink); margin-top: 6px; }
+    .res-item .copy:hover { background: var(--bg-soft); }
   </style>
 </head>
 <body>
-  <div class="head">
-    <h1>Analis · подсказки в диалоге VK</h1>
-    <div class="ver" id="ver"></div>
-  </div>
+  <div class="wrap">
+    <div class="head">
+      <h1>Analis · подсказки в диалоге VK</h1>
+      <div class="ver" id="ver"></div>
+    </div>
 
-  <div class="card">
-    <label>Код доступа <span class="badge">пропуск</span></label>
-    <input id="code" placeholder="сам код или полная ссылка вида …/a/…/">
-    <div class="hint">Код выдаёт владелец в админке (раздел «Пропуски»), привязанный к продажнику.
-      С ним вход на сайт не нужен — вставили код и работаете.</div>
-    <button class="primary" id="saveCode" style="margin-top:8px">Сохранить код</button>
-    <div id="codeStatus" class="hint"></div>
-  </div>
+    <div class="card">
+      <h2>Код доступа <span class="pill">пропуск</span></h2>
+      <input id="code" placeholder="сам код или полная ссылка вида …/a/…/">
+      <div class="hint">Код выдаёт владелец в админке (раздел «ИИ-агенты»), привязанный к продажнику.
+        С ним вход на сайт не нужен — вставили код и работаете.</div>
+      <button class="primary" id="saveCode" style="margin-top:8px">Сохранить код</button>
+      <div id="codeStatus" class="hint"></div>
+    </div>
 
-  <div class="card">
-    <label>Адрес сервера анализис</label>
-    <input id="server" value="http://185.237.206.142:8082">
-    <div class="hint">Зашит по умолчанию — менять только при переезде сайта.</div>
-    <button class="primary" id="save" style="margin-top:8px">Сохранить адрес</button>
-    <div id="saveStatus" class="hint"></div>
-  </div>
+    <div class="card">
+      <h2>Адрес сервера анализис</h2>
+      <input id="server" value="http://185.237.206.142:8082">
+      <div class="hint">Зашит по умолчанию — менять только при переезде сайта.</div>
+      <button class="primary" id="save" style="margin-top:8px">Сохранить адрес</button>
+      <div id="saveStatus" class="hint"></div>
+    </div>
 
-  <div class="card">
-    <label>Текст диалога вручную <span class="badge">запасной путь</span></label>
-    <textarea id="manual" placeholder="Вставьте переписку:&#10;Оператор: …&#10;Клиент: …"></textarea>
-    <button class="primary" id="go">Проанализировать</button>
-    <div id="result"></div>
+    <div class="card">
+      <h2>Текст диалога вручную <span class="pill">запасной путь</span></h2>
+      <textarea id="manual" placeholder="Вставьте переписку:&#10;Оператор: …&#10;Клиент: …"></textarea>
+      <button class="primary" id="go" style="margin-top:8px">Проанализировать</button>
+      <div id="result"></div>
+    </div>
   </div>
-
   <script src="popup.js"></script>
 </body>
 </html>

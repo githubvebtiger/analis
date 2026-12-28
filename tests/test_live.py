@@ -30,6 +30,7 @@ def test_live_analyze_returns_phase_state_and_variants(test_operator, monkeypatc
         return {"phase": "Ф2", "phase_why": "собеседник сам рассказал про деньги",
                 "state": "тёплый", "state_why": "отвечает охотно",
                 "anchor": "деньги кончились совсем",
+                "profile": {"facts": ["деньги кончились", "деньги кончились"], "objections": [], "agreements": []},
                 "signals": ["деньги кончились", "  деньги кончились  "],
                 "variants": [{"text": "у меня самому в повышении отказали, тебе сколько платят?", "why": "свой рассказ + вопрос"},
                              {"text": "", "why": "пустой текст отбрасываем"},
@@ -41,6 +42,7 @@ def test_live_analyze_returns_phase_state_and_variants(test_operator, monkeypatc
     d = r.json()
     assert d["phase"] == "Ф2" and d["state"] == "тёплый"
     assert d["anchor"] == "деньги кончились совсем"     # якорь дошёл до панели
+    assert d["profile"]["facts"] == ["деньги кончились"]  # профиль: дубль убран
     assert d["signals"] == ["деньги кончились"]          # дубль склеен
     assert len(d["variants"]) == 2                      # пустой вариант отброшен
     assert "ЭТАП ПРОДАЖНИКА" in seen["system"]          # правила фаз в промпте
@@ -172,8 +174,11 @@ def test_normalize_drops_unknown_phase_and_caps_lists():
     import app.services.live_assist as LA
     raw = {"phase": "Ф9", "phase_why": "не по схеме", "state": "злой", "state_why": "",
            "signals": [f"сигнал {i}" for i in range(9)],
+           "profile": {"facts": [f"факт {i}" for i in range(9)], "objections": "не список", "agreements": []},
            "variants": [{"text": f"вариант ответа номер {i}", "why": "why"} for i in range(6)]}
     d = LA._normalize(raw)
     assert d["phase"] == "" and d["state"] == ""
     assert len(d["signals"]) == LA.MAX_SIGNALS
     assert len(d["variants"]) == LA.MAX_VARIANTS
+    assert len(d["profile"]["facts"]) == LA.PROFILE_MAX    # профиль режется
+    assert d["profile"]["objections"] == []                # не-список → пусто

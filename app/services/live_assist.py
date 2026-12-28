@@ -25,6 +25,8 @@ TAIL_MESSAGES = 10         # сколько последних реплик ид
 
 STATES = ("тёплый", "застрял", "сложный", "остывает", "новый")
 PHASES = ("Ф1", "Ф2", "Ф3", "Ф4")
+PROFILE_KEYS = ("facts", "objections", "agreements")   # профиль клиента: известно / возражения / договорённости
+PROFILE_MAX = 6                                       # пунктов в каждом списке профиля
 
 
 def _methodology() -> str:
@@ -40,7 +42,7 @@ SYSTEM = f"""\
 контакта и нативное подведение к желанию купить инсайд. Тебе дали текст диалога на текущий момент —
 переписка ещё идёт, финала пока нет.
 
-Три задачи:
+Задачи:
 1. ФАЗА — на какой фазе диалога оператор сейчас (Ф1 знакомство/работа, Ф2 доверие и цели,
    Ф3 возражения, Ф4 желание купить). Фазы идут по порядку; если часть фазы пройдена — считай её
    текущей. В phase_why одной фразой: что видно в тексте.
@@ -61,6 +63,10 @@ SYSTEM = f"""\
    состояние при этом — «остывает» или «застрял».
    В поле anchor — дословная цитата последнего сообщения из «Текущего момента», на которое ты
    отвечаешь (до 200 символов; если последним писал оператор — цитата его же реплики).
+4. ПРОФИЛЬ КЛИЕНТА — заполни блок profile по всему диалогу: facts — что известно о собеседнике
+   (имя, род занятий, обстоятельства); objections — возражения и сомнения, которые он высказывал;
+   agreements — о чём договорились или что для него важно. Только из текста, короткими фразами;
+   чего в диалоге нет — оставляй список пустым.
 
 === МЕТОДИЧКА ЭТАПА 2 ===
 {_methodology()}
@@ -84,6 +90,18 @@ _LIVE_TOOL = {
             "signals": {"type": "array", "items": {"type": "string"}},
             "anchor": {"type": "string",
                        "description": "Дословная цитата последнего сообщения из «Текущего момента» — на что отвечаем."},
+            "profile": {
+                "type": "object",
+                "description": "Профиль клиента по всему диалогу: дополняется по мере переписки.",
+                "properties": {
+                    "facts": {"type": "array", "items": {"type": "string"},
+                              "description": "Что известно о собеседнике."},
+                    "objections": {"type": "array", "items": {"type": "string"},
+                                   "description": "Возражения и сомнения собеседника."},
+                    "agreements": {"type": "array", "items": {"type": "string"},
+                                   "description": "Договорённости и важное для собеседника."},
+                },
+            },
             "variants": {
                 "type": "array",
                 "items": {
@@ -93,7 +111,7 @@ _LIVE_TOOL = {
                 },
             },
         },
-        "required": ["phase", "phase_why", "state", "state_why", "signals", "anchor", "variants"],
+        "required": ["phase", "phase_why", "state", "state_why", "signals", "anchor", "profile", "variants"],
     },
 }
 
@@ -101,6 +119,23 @@ _LIVE_TOOL = {
 def _clip(s, limit: int) -> str:
     s = " ".join((s or "").split())
     return s[:limit]
+
+
+def _norm_profile(raw) -> dict:
+    """Профиль клиента: три списка, каждый режется до PROFILE_MAX коротких фраз, дубли убираем."""
+    out = {}
+    for k in PROFILE_KEYS:
+        lst = raw.get(k)
+        items = []
+        if isinstance(lst, list):
+            for s in lst:
+                t = _clip(s, 160)
+                if t and t not in items:
+                    items.append(t)
+                if len(items) >= PROFILE_MAX:
+                    break
+        out[k] = items
+    return out
 
 
 def _normalize(raw) -> dict:
@@ -113,6 +148,7 @@ def _normalize(raw) -> dict:
         "state": raw.get("state") if raw.get("state") in STATES else "",
         "state_why": _clip(raw.get("state_why"), MAX_WHY),
         "anchor": _clip(raw.get("anchor"), 300),        # на какую реплику отвечаем — показываем в панели
+        "profile": _norm_profile(raw.get("profile") if isinstance(raw.get("profile"), dict) else {}),
         "signals": [],
         "variants": [],
     }

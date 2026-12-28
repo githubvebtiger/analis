@@ -14,17 +14,36 @@ function render(res) {
     return;
   }
   const d = res.data;
-  let html = '<div class="ok">';
-  if (d.phase) html += 'Фаза: ' + esc(d.phase) + (d.phase_why ? ' — ' + esc(d.phase_why) : '') + '<br>';
-  if (d.state) html += 'Состояние: ' + esc(d.state) + (d.state_why ? ' — ' + esc(d.state_why) : '') + '<br>';
-  if (d.anchor) html += 'Отвечаем на: «' + esc(d.anchor) + '»<br>';
-  if (d.signals && d.signals.length) html += 'Сигналы: ' + d.signals.map((s) => '«' + esc(s) + '»').join(', ') + '<br>';
-  html += '</div><div><b>Варианты ответа:</b></div>';
-  (d.variants || []).forEach((v) => {
-    html += '<div style="margin:8px 0;white-space:pre-wrap">' + esc(v.text) + '</div>' +
-      (v.why ? '<div class="hint">' + esc(v.why) + '</div>' : '');
+  let html = '';
+  if (d.phase || d.state) {
+    html += '<div style="margin:8px 0">';
+    if (d.phase) html += '<span class="pill">Фаза ' + esc(d.phase) + '</span>';
+    if (d.state) html += '<span class="pill">' + esc(d.state) + '</span>';
+    html += '</div>';
+    if (d.phase_why) html += '<div class="hint">' + esc(d.phase_why) + '</div>';
+    if (d.state_why) html += '<div class="hint">' + esc(d.state_why) + '</div>';
+    if (d.anchor) html += '<div class="hint">Отвечаем на: «' + esc(d.anchor) + '»</div>';
+  }
+  if (d.signals && d.signals.length) html += '<div class="hint">Сигналы: ' + d.signals.map((s) => '«' + esc(s) + '»').join(', ') + '</div>';
+  const prof = d.profile || {};
+  const labels = {facts: 'Известно о клиенте', objections: 'Возражения', agreements: 'Договорённости'};
+  for (const k of Object.keys(labels)) {
+    const items = prof[k] || [];
+    if (!items.length) continue;
+    html += '<div class="res-item"><div class="k">' + labels[k] + '</div>' +
+      items.map((s) => '<div class="txt">• ' + esc(s) + '</div>').join('') + '</div>';
+  }
+  html += '<div style="font-weight:600;margin:10px 0 2px;font-size:14px;color:#17191E">Варианты ответа</div>';
+  (d.variants || []).forEach((v, i) => {
+    html += '<div class="res-item"><div class="k">Вариант ' + (i + 1) + '</div><div class="txt">' + esc(v.text) + '</div>' +
+      (v.why ? '<div class="why">' + esc(v.why) + '</div>' : '') +
+      '<button class="copy" data-copy="' + encodeURIComponent(v.text) + '">📋 Копировать</button></div>';
   });
   box.innerHTML = html;
+  // Кнопки копирования в результатах
+  box.querySelectorAll('.copy').forEach((b) => b.addEventListener('click', () => {
+    navigator.clipboard.writeText(decodeURIComponent(b.dataset.copy)).then(() => { b.textContent = '✓ Скопировано'; });
+  }));
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
