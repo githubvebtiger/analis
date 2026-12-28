@@ -56,6 +56,7 @@ const RESCAN_DEBOUNCE_MS = 800;
 let collected = [];                // [{side: 'op'|'cl'|'', text}]
 let known = new Set();             // хэши уже собранных сообщений (от дублей при перерисовке)
 let dialogKey = '';                // ключ хранилища: страница диалога
+let lastPeer = '';                 // последнее имя собеседника — ловим переключение на другой диалог
 let panel = null;                  // элемент панели ответа
 let button = null;
 
@@ -125,6 +126,35 @@ function ensureDialogKey(peer) {
     }
   });
   dialogKey = want;
+}
+
+/* Переключение на другой диалог без перезагрузки (ВК — SPA): сохраняем текущий
+ * диалог под его ключом, сбрасываем сбор и подтягиваем сохранённое состояние нового.
+ * Иначе сообщения старого диалога смешиваются с новым (collected не сбрасывался). */
+async function switchDialog(peer) {
+  save();                                         // текущий диалог — под прежним ключом
+  collected = [];
+  known = new Set();
+  dialogKey = location.pathname + '|' + peer;     // новый ключ; перенос данных не нужен
+  const key = 'dialog:' + dialogKey;
+  const data = await chrome.storage.local.get(key);
+  const rec = data[key];
+  if (rec && Array.isArray(rec.messages)) {       // подтянуть сохранённый диалог этого собеседника
+    collected = rec.messages.slice(-MAX_MESSAGES);
+    known = new Set(collected.map((m) => hash(m.text)));
+  }
+  updateCount();
+  // панель/профиль/история — под новый диалог
+  lastResult = null; lastProfile = null; lastHistory = [];
+  const stored = await loadPanelState();
+  if (stored && stored.open && stored.result) {
+    lastResult = stored.result;
+    currentTab = stored.tab || 'razbor';
+    panelOpen = true;
+    renderPanel();
+  } else if (panelOpen) {
+    renderPanel();
+  }
 }
 
 /* ── Сбор сообщений ──────────────────────────────────────────────────────── */
@@ -234,6 +264,14 @@ function scan() {
   const wrappers = firstMatches(SELECTORS.bubbles, document.body, 3);
   if (!wrappers.length) return;
   const peer = interlocutorName();
+  // переключение на другой диалог без перезагрузки: имя собеседника сменилось —
+  // сохраняем прежний диалог, сбрасываем сбор и подтягиваем новый (иначе смешивание)
+  if (peer && lastPeer && normName(peer) !== normName(lastPeer)) {
+    lastPeer = peer;
+    switchDialog(peer);
+    return;
+  }
+  lastPeer = peer;
   ensureDialogKey(peer);
   // ВК рисует диалог сплошным «окном» в DOM: сверху старые, снизу новые, порядок — правильный.
   // Поэтому порядок НЕ дописываем инкрементально, а пересобираем на каждом скане:
@@ -428,6 +466,14 @@ function ensureStyle() {
     .an-copy:hover { background: #EFEDE7; }
     .an-err { background: #FBECEA; border: 1px solid #EE9E95; border-radius: 10px; padding: 10px;
       color: #8A1F17; font-size: 14px; }
+    /* карта фаз: вертикальный маршрут с статусами */
+    .an-phase { border: 1px solid #E4E2DC; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; background: #fff; }
+    .an-phase-cur { border-color: #C9D3F5; background: #F7F9FE; }
+    .an-phase-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .an-phase-head b { font-size: 14px; color: #17191E; }
+    .an-phase-ic { font-size: 15px; font-weight: 700; }
+    .an-moves { margin-top: 6px; }
+    .an-moves .an-item { font-size: 13px; margin: 3px 0; }
   `;
   document.head.appendChild(st);
 }
@@ -574,8 +620,56 @@ function profileSectionHtml(profile, marks) {
   return html || '<div class="an-hint">Профиль появится после первого разбора.</div>';
 }
 
+/* ── Карта фаз (сценарий по гайдам): что пройдено, что ещё нужно ──────────────
+ * Статус выводится из разбора: текущая фаза = самая дальняя пройденная, фазы ниже
+ * неё — пройдены, выше — впереди (что нужно сделать). Ориентир верных ходов. */
+const PHASE_MAP = [
+  { id: 'Ф1', name: 'Ф1 · Знакомство', goal: 'Первый контакт; мягко о работе',
+    moves: ['Установить первый контакт.', 'Мягкий вопрос о работе: «нравится тебе твоя работа?»'] },
+  { id: 'Ф2', name: 'Ф2 · Доверие и цели', goal: 'Свой рассказ + вопросы о целях и деньгах',
+    moves: ['Делиться своей историей (запар, семья, ипотека) — вызывает откровенность.',
+      'Нативно спросить о целях и деньгах: «ты сам для чего стараешься то?», «вот тебе сколько нужно для комфортной жизни?»',
+      'Отзеркаливать стиль собеседника; не спешить — вести фазу до конца.'] },
+  { id: 'Ф3', name: 'Ф3 · Возражения и пруфы', goal: 'Разбить возражения, дать пруфы',
+    moves: ['Не оставлять возражение необработанным: уточнить + довод по сути.',
+      'Пруфы: скрин инсайдов с датой и временем внутри ВК + совет кодера (бывший яндексист).',
+      'Вести клиента к выводу «подделать такую дату нельзя»; довести до вердикта.'] },
+  { id: 'Ф4', name: 'Ф4 · Желание купить', goal: 'Нативно подвести к желанию купить',
+    moves: ['Оператор сам берёт инсайд (пятница→суббота) и делится результатом.',
+      'Приём «я же правильно понимаю, что я заработал?» — ждать реакцию клиента.',
+      'Вытянуть вывод о везении; перевести на Прода (старт ~45 тыс).'] },
+];
+
+function phaseMapHtml() {
+  const d = lastResult && lastResult.ok ? lastResult.data : null;
+  const cur = d && d.phase ? d.phase : '';
+  const idx = PHASE_MAP.findIndex((p) => p.id === cur);
+  const STATUS = {
+    passed:  ['✓', 'пройдена', ['#E7F4EE', '#0F5C45']],
+    current: ['●', 'идёт сейчас', ['#EEF1FC', '#1A3399']],
+    needed:  ['○', 'впереди — что нужно', ['#EFEDE7', '#5B606B']],
+  };
+  let html = '<div class="an-hint">Карта сценария продажника: что пройдено и что ещё нужно. ' +
+    (cur ? 'Текущая фаза определена по разбору диалога.' : 'Нажмите «▶ Проанализировать», чтобы увидеть статус фаз.') + '</div>';
+  html += PHASE_MAP.map((p, i) => {
+    const status = idx === -1 ? 'needed' : (i < idx ? 'passed' : i === idx ? 'current' : 'needed');
+    const [icon, label, tone] = STATUS[status];
+    const isCur = status === 'current';
+    return '<div class="an-phase' + (isCur ? ' an-phase-cur' : '') + '">' +
+      '<div class="an-phase-head"><span class="an-phase-ic" style="color:' + tone[1] + '">' + icon + '</span>' +
+      '<b>' + esc(p.name) + '</b>' +
+      '<span class="an-pill" style="background:' + tone[0] + ';color:' + tone[1] + '">' + label + '</span></div>' +
+      '<div class="an-hint">' + esc(p.goal) + '</div>' +
+      (status !== 'passed'
+        ? '<div class="an-moves">' + p.moves.map((m) => '<div class="an-item">• ' + esc(m) + '</div>').join('') + '</div>'
+        : '') +
+      '</div>';
+  }).join('');
+  return html;
+}
+
 /* ── Вкладки панели ───────────────────────────────────────────────────────── */
-const TABS = [['razbor', 'Разбор'], ['profil', 'Профиль'], ['dialog', 'Диалог'], ['istoriya', 'История']];
+const TABS = [['razbor', 'Разбор'], ['karta', 'Карта фаз'], ['profil', 'Профиль'], ['dialog', 'Диалог'], ['istoriya', 'История']];
 
 function fmtTime(at) {
   const d = new Date(at);
@@ -696,6 +790,7 @@ function renderPanel() {
     '<button class="an-analyze" id="an-analyze"' + (busy ? ' disabled' : '') + '>▶ Проанализировать</button>' +
     '</div>';
   html += currentTab === 'razbor' ? razborHtml()
+    : currentTab === 'karta' ? phaseMapHtml()
     : currentTab === 'profil' ? profileSectionHtml((lastProfile || {}).profile || {}, (lastProfile || {}).marks || {})
     : currentTab === 'dialog' ? dialogTabHtml()
     : istoriyaHtml();
