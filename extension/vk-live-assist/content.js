@@ -233,14 +233,28 @@ function ensureStyle() {
       font-weight: 600; font-size: 14px; cursor: pointer; box-shadow: 0 6px 18px rgba(39,71,201,.35);
       transition: background .15s, transform .15s; }
     #analis-live-btn button:hover { background: #1A3399; transform: scale(1.04); }
-    #analis-live-panel { position: fixed; right: 18px; bottom: 66px; z-index: 99999; width: 400px;
+    #analis-live-panel { position: fixed; right: 18px; bottom: 66px; z-index: 99999; width: 440px;
       background: #fff; color: #33373F; border-radius: 16px; padding: 16px 18px; font-size: 14px;
       line-height: 1.5; box-shadow: 0 16px 44px rgba(2,6,23,.17); border: 1px solid #E4E2DC;
-      max-height: 75vh; overflow: auto; }
-    .an-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+      max-height: 78vh; overflow: auto; }
+    .an-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
     .an-h b { font-size: 15px; font-weight: 700; color: #17191E; letter-spacing: -.01em; }
+    .an-tools { display: flex; align-items: center; }
+    .an-tool { border: 1px solid #E4E2DC; border-radius: 8px; padding: 5px 10px; font: 500 12px 'Golos Text', system-ui, sans-serif;
+      background: #fff; color: #17191E; cursor: pointer; margin-left: 6px; font-family: inherit; }
+    .an-tool:hover { background: #EFEDE7; }
     .an-close { border: none; background: none; color: #5B606B; cursor: pointer; font-size: 13px; font-family: inherit; }
     .an-close:hover { color: #17191E; text-decoration: underline; }
+    .an-tabs { display: flex; gap: 6px; margin: 8px 0 12px; flex-wrap: wrap; }
+    .an-tab { border: 1px solid #E4E2DC; border-radius: 9999px; padding: 4px 12px; font: 500 13px 'Golos Text', system-ui, sans-serif;
+      background: #fff; color: #5B606B; cursor: pointer; font-family: inherit; }
+    .an-tab:hover { background: #EFEDE7; }
+    .an-tab.on { background: #EEF1FC; color: #1A3399; border-color: #C9D3F5; font-weight: 600; }
+    .an-meta { color: #6B7280; font-size: 12px; }
+    .an-in { width: 100%; box-sizing: border-box; border: 1px solid #E4E2DC; border-radius: 10px;
+      padding: 8px 10px; font: 14px 'Golos Text', system-ui, sans-serif; background: #fff; color: #17191E; margin: 4px 0; }
+    .an-in:focus { outline: 2px solid #2747C9; border-color: #2747C9; }
+    textarea.an-in { height: 70px; }
     .an-pill { display: inline-block; padding: 3px 10px; border-radius: 9999px; font-size: 13px;
       font-weight: 500; margin-right: 6px; white-space: nowrap; }
     .an-hint { color: #5B606B; font-size: 13px; margin: 4px 0; }
@@ -262,6 +276,20 @@ function ensureStyle() {
   document.head.appendChild(st);
 }
 
+/* ── Состояние панели: открыта ли, какая вкладка, последний результат ─────── */
+let panelOpen = false;
+let currentTab = 'razbor';
+let lastResult = null;          // {ok, data|error} последнего разбора
+let lastProfile = null;         // {profile, marks} профиля клиента
+let lastHistory = [];           // последние разборы этого диалога (до 10)
+
+const panelKey = () => 'panel:' + location.pathname + location.search;
+const historyKey = () => 'history:' + location.pathname + location.search;
+
+async function savePanelState() {
+  await chrome.storage.local.set({[panelKey()]: {open: panelOpen, tab: currentTab, result: lastResult}});
+}
+
 function updateCount() {
   if (!button) return;
   const b = button.querySelector('#analis-live-go');
@@ -278,8 +306,8 @@ function mountButton() {
   button.innerHTML = '<button id="analis-live-go">🧠 Анализ диалога</button>';
   document.body.appendChild(button);
   const b = button.querySelector('#analis-live-go');
-  b.title = 'Analis live-assist v' + chrome.runtime.getManifest().version;
-  b.addEventListener('click', analyze);
+  b.title = 'Analis live-assist v' + chrome.runtime.getManifest().version + ' — клик открывает/закрывает панель';
+  b.addEventListener('click', togglePanel);
   updateCount();
 }
 
@@ -321,74 +349,220 @@ function profileSectionHtml(profile, marks) {
         ((marks[k] || []).includes(s) ? '<span class="an-new" title="добавлено в этом разборе">новое</span>' : '') +
         '</div>').join('') + '</div>';
   }
-  return html ? '<div class="an-sec">Профиль клиента</div>' + html : '';
+  return html || '<div class="an-hint">Профиль появится после первого разбора.</div>';
 }
 
-async function renderResult(res) {
-  closePanel();
-  ensureStyle();
-  let profileHtml = '';
-  if (res.ok && res.data && res.data.profile) {
-    const merged = await mergeProfile(res.data.profile || {});
-    profileHtml = profileSectionHtml(merged.profile, merged.marks);
+/* ── Вкладки панели ───────────────────────────────────────────────────────── */
+const TABS = [['razbor', 'Разбор'], ['profil', 'Профиль'], ['istoriya', 'История'], ['nastroiki', 'Настройки']];
+
+function fmtTime(at) {
+  const d = new Date(at);
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function razborHtml() {
+  if (!lastResult) return '<div class="an-hint">Разбора ещё нет — нажми «Обновить».</div>';
+  if (!lastResult.ok) return '<div class="an-err">' + esc(lastResult.error || 'неизвестная ошибка') + '</div>';
+  const d = lastResult.data;
+  let html = '';
+  let badges = '';
+  if (d.phase) badges += pill('Фаза ' + d.phase, TONE_BLUE);
+  if (d.state) badges += pill(d.state, STATE_TONES[d.state] || TONE_BLUE);
+  if (badges) html += '<div style="margin-bottom:8px">' + badges + '</div>';
+  if (d.phase_why) html += '<div class="an-hint">' + esc(d.phase_why) + '</div>';
+  if (d.state_why) html += '<div class="an-hint">' + esc(d.state_why) + '</div>';
+  if (d.anchor) html += '<div class="an-hint">Отвечаем на: «' + esc(d.anchor) + '»</div>';
+  if (d.signals && d.signals.length) {
+    html += '<div class="an-sec">Сигналы клиента</div><div>' +
+      d.signals.map((s) => '<span class="an-chip">' + esc(s) + '</span>').join('') + '</div>';
   }
-  panel = document.createElement('div');
-  panel.id = 'analis-live-panel';
-  let html = '<div class="an-h"><b>Разбор диалога</b>' +
-    '<button class="an-close" id="analis-close">Закрыть ✕</button></div>';
-  if (!res.ok) {
-    html += '<div class="an-err">' + esc(res.error || 'неизвестная ошибка') + '</div>';
-  } else {
-    const d = res.data;
+  html += '<div class="an-sec">Варианты ответа</div>';
+  (d.variants || []).forEach((v, i) => {
+    html += '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) + '</div>' +
+      '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
+      (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
+      '<button class="an-copy" data-copy="' + i + '">📋 Копировать</button></div>';
+  });
+  return html;
+}
+
+function istoriyaHtml() {
+  if (!lastHistory.length) return '<div class="an-hint">Пока ни одного разбора по этому диалогу.</div>';
+  return lastHistory.map((h, i) => {
+    const d = h.data || {};
     let badges = '';
     if (d.phase) badges += pill('Фаза ' + d.phase, TONE_BLUE);
     if (d.state) badges += pill(d.state, STATE_TONES[d.state] || TONE_BLUE);
-    if (badges) html += '<div style="margin-bottom:8px">' + badges + '</div>';
-    if (d.phase_why) html += '<div class="an-hint">' + esc(d.phase_why) + '</div>';
-    if (d.state_why) html += '<div class="an-hint">' + esc(d.state_why) + '</div>';
-    if (d.anchor) html += '<div class="an-hint">Отвечаем на: «' + esc(d.anchor) + '»</div>';
-    if (d.signals && d.signals.length) {
-      html += '<div class="an-sec">Сигналы клиента</div><div>' +
-        d.signals.map((s) => '<span class="an-chip">' + esc(s) + '</span>').join('') + '</div>';
-    }
-    html += profileHtml;
-    html += '<div class="an-sec">Варианты ответа</div>';
-    (d.variants || []).forEach((v, i) => {
-      html += '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) + '</div>' +
-        '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
-        (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
-        '<button class="an-copy" data-copy="' + i + '">📋 Копировать</button></div>';
-    });
+    return '<div class="an-card"><div class="an-meta">' + fmtTime(h.at) + ' · ' +
+      (h.count ? h.count + ' сообщений' : 'диалог не собран') + '</div>' +
+      '<div style="margin:4px 0">' + badges + '</div>' +
+      '<button class="an-copy" data-show="' + i + '">Показать этот разбор</button></div>';
+  }).join('');
+}
+
+function nastroikiHtml(stored) {
+  return '<div class="an-card"><div class="an-k">Код доступа (пропуск)</div>' +
+    '<input class="an-in" id="an-code" placeholder="код или полная ссылка …/a/…/" value="' + esc(stored.agentKey || '') + '">' +
+    '<button class="an-copy" id="an-save-code">Сохранить код</button>' +
+    '<div class="an-hint" id="an-code-st"></div></div>' +
+    '<div class="an-card"><div class="an-k">Адрес сервера</div>' +
+    '<input class="an-in" id="an-server" value="' + esc(stored.serverUrl || '') + '">' +
+    '<button class="an-copy" id="an-save-server">Сохранить адрес</button>' +
+    '<div class="an-hint">Зашит по умолчанию — менять только при переезде сайта.</div></div>' +
+    '<div class="an-card"><div class="an-k">Текст диалога вручную</div>' +
+    '<textarea class="an-in" id="an-manual" placeholder="Оператор: …&#10;Клиент: …"></textarea>' +
+    '<button class="an-copy" id="an-manual-go">Проанализировать</button>' +
+    '<div class="an-hint" id="an-manual-st"></div></div>';
+}
+
+/* ── Сборка панели: шапка + вкладки + содержимое активной ────────────────── */
+function renderPanel() {
+  ensureStyle();
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'analis-live-panel';
+    document.body.appendChild(panel);
   }
+  let html = '<div class="an-h"><b>Analis · разбор диалога</b><div class="an-tools">' +
+    '<button class="an-tool" id="an-refresh">🔄 Обновить</button>' +
+    '<button class="an-close" id="analis-close">Закрыть ✕</button></div></div>' +
+    '<div class="an-tabs">' + TABS.map(([id, name]) =>
+      '<button class="an-tab' + (currentTab === id ? ' on' : '') + '" data-tab="' + id + '">' + name + '</button>'
+    ).join('') + '</div>';
+  html += currentTab === 'razbor' ? razborHtml()
+    : currentTab === 'profil' ? profileSectionHtml((lastProfile || {}).profile || {}, (lastProfile || {}).marks || {})
+    : currentTab === 'istoriya' ? istoriyaHtml()
+    : nastroikiHtml({agentKey: '', serverUrl: ''});   // значения подставим ниже из хранилища
   panel.innerHTML = html;
-  const d = res.ok ? res.data : null;
+  bindPanelHandlers();
+}
+
+async function bindPanelHandlers() {
+  panel.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    currentTab = b.dataset.tab;
+    renderPanel();
+    savePanelState();
+  }));
+  panel.querySelector('#analis-close').addEventListener('click', closePanel);
+  panel.querySelector('#an-refresh').addEventListener('click', () => analyze());
+  const d = lastResult && lastResult.ok ? lastResult.data : null;
   panel.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => {
     navigator.clipboard.writeText((d.variants[+b.dataset.copy] || {}).text || '');
     b.textContent = 'Скопировано ✓';
   }));
-  panel.querySelector('#analis-close').addEventListener('click', closePanel);
-  document.body.appendChild(panel);
+  panel.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => {
+    const h = lastHistory[+b.dataset.show];
+    if (!h) return;
+    lastResult = {ok: true, data: h.data};
+    currentTab = 'razbor';
+    renderPanel();
+    savePanelState();
+  }));
+  // Настройки: подставить сохранённые значения и повесить кнопки
+  const stored = await chrome.storage.local.get(['serverUrl', 'agentKey']);
+  const codeIn = panel.querySelector('#an-code');
+  const serverIn = panel.querySelector('#an-server');
+  if (codeIn) codeIn.value = stored.agentKey || '';
+  if (serverIn) serverIn.value = stored.serverUrl || '';
+  const saveCode = panel.querySelector('#an-save-code');
+  if (saveCode) saveCode.addEventListener('click', async () => {
+    const v = codeIn.value.trim();
+    await chrome.storage.local.set({agentKey: v});
+    panel.querySelector('#an-code-st').innerHTML = v
+      ? '<span class="ok" style="color:#0F5C45">Код сохранён — панель работает без входа на сайт.</span>'
+      : '<span style="color:#8A1F17">Поле пустое — код удалён.</span>';
+  });
+  const saveServer = panel.querySelector('#an-save-server');
+  if (saveServer) saveServer.addEventListener('click', async () => {
+    const v = serverIn.value.trim();
+    if (!/^https?:\/\/.+/.test(v)) {
+      panel.querySelector('#an-save-server').nextElementSibling.innerHTML =
+        '<span style="color:#8A1F17">Адрес должен начинаться с http:// или https://</span>';
+      return;
+    }
+    await chrome.storage.local.set({serverUrl: v.replace(/\/+$/, '')});
+  });
+  const manualGo = panel.querySelector('#an-manual-go');
+  if (manualGo) manualGo.addEventListener('click', () => {
+    const t = panel.querySelector('#an-manual').value.trim();
+    if (!t) {
+      panel.querySelector('#an-manual-st').innerHTML = '<span style="color:#8A1F17">Вставьте текст диалога</span>';
+      return;
+    }
+    analyze(t);
+  });
+}
+
+/* ── Подтянуть сохранённое состояние панели (разбор, вкладка, профиль, история) ── */
+async function loadPanelState() {
+  const pk = panelKey();
+  const hk = historyKey();
+  const profKey = 'profile:' + location.pathname + location.search;
+  const stored = await chrome.storage.local.get([pk, hk, profKey]);
+  const panelState = stored[pk];
+  lastProfile = stored[profKey] || null;
+  lastHistory = stored[hk] || [];
+  return panelState;
+}
+
+/* ── Открыть/закрыть: кнопка-переключатель, результат хранится ───────────── */
+async function togglePanel() {
+  if (panel && panelOpen) { closePanel(); return; }
+  const stored = await loadPanelState();
+  if (stored && stored.result) {
+    lastResult = stored.result;
+    currentTab = stored.tab || 'razbor';
+    panelOpen = true;
+    renderPanel();
+    return;
+  }
+  analyze();   // сохранённого разбора нет — запускаем новый
 }
 
 function closePanel() {
   if (panel) { panel.remove(); panel = null; }
+  panelOpen = false;
+  savePanelState();
 }
 
-function analyze() {
-  const text = dialogText();
-  if (!text) {
-    renderResult({ok: false, error: 'Не удалось собрать диалог. Если вёрстка VK изменилась — ' +
-      'поправьте SELECTORS в content.js или вставьте текст вручную во всплывающем окне расширения.'});
+async function handleResult(res) {
+  lastResult = res;
+  panelOpen = true;
+  currentTab = 'razbor';
+  if (res.ok && res.data) {
+    const hist = (await chrome.storage.local.get(historyKey()))[historyKey()] || [];
+    hist.unshift({at: Date.now(), count: collected.length, data: res.data});
+    lastHistory = hist.slice(0, 10);
+    chrome.storage.local.set({[historyKey()]: lastHistory});
+  }
+  renderPanel();
+  savePanelState();
+}
+
+function analyze(text) {
+  const t = text || dialogText();
+  if (!t) {
+    lastResult = {ok: false, error: 'Не удалось собрать диалог. Если вёрстка VK изменилась — ' +
+      'поправьте SELECTORS в content.js или вставьте текст вручную в настройках панели.'};
+    panelOpen = true;
+    renderPanel();
+    savePanelState();
     return;
   }
-  button.querySelector('#analis-live-go').textContent = 'Анализирую…';
-  chrome.runtime.sendMessage({type: 'analyze', text}, (res) => {
+  const b = button.querySelector('#analis-live-go');
+  b.textContent = 'Анализирую…';
+  chrome.runtime.sendMessage({type: 'analyze', text: t}, async (res) => {
     updateCount();
     if (chrome.runtime.lastError) {
-      renderResult({ok: false, error: 'Расширение не ответило: ' + chrome.runtime.lastError.message});
+      handleResult({ok: false, error: 'Расширение не ответило: ' + chrome.runtime.lastError.message});
       return;
     }
-    renderResult(res || {ok: false, error: 'пустой ответ'});
+    const r = res || {ok: false, error: 'пустой ответ'};
+    if (r.ok && r.data && r.data.profile) {
+      lastProfile = await mergeProfile(r.data.profile);
+    }
+    handleResult(r);
   });
 }
 
@@ -400,10 +574,18 @@ const observer = new MutationObserver(() => {
   debounceTimer = setTimeout(() => { scan(); mountButton(); }, RESCAN_DEBOUNCE_MS);
 });
 
-function start() {
+async function start() {
   restore();
   scan();
   mountButton();
+  // если панель была открыта для этого диалога — восстановить с последним результатом
+  const stored = await loadPanelState();
+  if (stored && stored.open && stored.result) {
+    lastResult = stored.result;
+    currentTab = stored.tab || 'razbor';
+    panelOpen = true;
+    renderPanel();
+  }
   observer.observe(document.body, {childList: true, subtree: true});
 }
 
