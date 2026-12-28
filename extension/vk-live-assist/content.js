@@ -95,6 +95,30 @@ function interlocutorName() {
   return firstLine.length > 2 && firstLine.length < 60 ? normName(firstLine) : '';
 }
 
+/* ── Стабильный ключ хранилища ─────────────────────────────────────────────
+ * У ВК query-параметры страницы меняются от визита к визиту, поэтому «pathname+search»
+ * — плохой ключ: после перезагрузки профиль и диалог «теряются» под новым ключом.
+ * Ключ = путь страницы + имя собеседника (из заголовка вкладки); имя подтянется,
+ * когда страница догрузится (ensureDialogKey пересоберёт ключ и перенесёт данные). */
+function stableDialogKey() {
+  const peer = interlocutorName();
+  return location.pathname + (peer ? '|' + peer : location.search);
+}
+
+function ensureDialogKey(peer) {
+  const want = location.pathname + (peer ? '|' + peer : location.search);
+  if (!dialogKey || want === dialogKey) return;
+  const have = dialogKey;
+  // переносим собранный диалог под новый стабильный ключ
+  chrome.storage.local.get('dialog:' + have, (data) => {
+    if (data['dialog:' + have]) {
+      chrome.storage.local.set({['dialog:' + want]: data['dialog:' + have]});
+      chrome.storage.local.remove('dialog:' + have);
+    }
+  });
+  dialogKey = want;
+}
+
 /* ── Сбор сообщений ──────────────────────────────────────────────────────── */
 
 function messageText(wrapper) {
@@ -134,39 +158,50 @@ function scan() {
   const wrappers = firstMatches(SELECTORS.bubbles, document.body, 3);
   if (!wrappers.length) return;
   const peer = interlocutorName();
-  // ВК рисует диалог «окном»: при прокрутке вверх сверху появляются СТАРЫЕ сообщения.
-  // Поэтому свежие вставляем не в конец, а по позиции: выше уже собранного — в начало,
-  // ниже — в конец. Иначе после прокрутки порядок диалога ломается.
-  const fresh = [];
-  let firstKnownEl = null;
+  ensureDialogKey(peer);
+  // ВК рисует диалог сплошным «окном» в DOM: сверху старые, снизу новые, порядок — правильный.
+  // Поэтому порядок НЕ дописываем инкрементально, а пересобираем на каждом скане:
+  // видимое окно идёт как есть, а сообщения, уехавшие из окна, склеиваются вокруг него
+  // по прежним позициям (что было до окна — остаётся до, что после — после).
+  const rendered = [];
+  const renderedHashes = new Set();
   for (const el of wrappers) {
     const text = messageText(el);
     if (!text) continue;
     const h = hash(text);
-    if (known.has(h)) {
-      if (firstKnownEl === null) firstKnownEl = el;
-      continue;
-    }
-    known.add(h);
-    fresh.push({el, msg: toMsg(el, text, peer)});
+    rendered.push({h, msg: toMsg(el, text, peer)});
+    renderedHashes.add(h);
   }
-  if (!fresh.length) { save(); updateCount(); return; }
-  if (firstKnownEl === null) {
-    // первая сборка — всё подряд, порядок как в DOM
-    collected.push(...fresh.map((f) => f.msg));
+  if (!rendered.length) return;
+  if (!collected.length) {
+    // первая сборка — всё окно как есть
+    collected = rendered.map((r) => r.msg);
   } else {
-    const top = [], bottom = [];
-    for (const f of fresh) {
-      const above = (f.el.compareDocumentPosition(firstKnownEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-      (above ? top : bottom).push(f.msg);
+    const oldIdx = new Map();
+    collected.forEach((m, i) => { if (!oldIdx.has(hash(m.text))) oldIdx.set(hash(m.text), i); });
+    const firstIdx = oldIdx.get(rendered[0].h);
+    const lastIdx = oldIdx.get(rendered[rendered.length - 1].h);
+    const older = [], newer = [];
+    for (const m of collected) {
+      const h = hash(m.text);
+      if (renderedHashes.has(h)) continue;            // в окне — пересоберём из DOM
+      const i = oldIdx.get(h);
+      // диалог открывается с конца (хвост — текущий момент); прокруткой вверх подгружаются
+      // старые. Уехавшее сообщение НИЖЕ нового окна = новее его (i > lastIdx), ВЫШЕ = старше.
+      if (lastIdx !== undefined && i > lastIdx) newer.push(m);
+      else if (firstIdx !== undefined && i < firstIdx) older.push(m);
+      else older.push(m);                             // окно совсем новое — держим хвост старым
     }
-    collected.unshift(...top);
-    collected.push(...bottom);
+    const merged = older.concat(rendered.map((r) => r.msg)).concat(newer);
+    // автоочистка partial-дублей: сообщение вне окна, текст которого целиком вошло
+    // в текст свежего из окна, — это огрызок перерисовки, убираем
+    collected = merged.filter((m) => renderedHashes.has(hash(m.text)) ||
+      !rendered.some((r) => r.msg.text !== m.text && r.msg.text.includes(m.text)));
   }
   if (collected.length > MAX_MESSAGES) {
     collected = collected.slice(-MAX_MESSAGES);
-    known = new Set(collected.map((m) => hash(m.text)));
   }
+  known = new Set(collected.map((m) => hash(m.text)));
   save();
   updateCount();
 }
@@ -190,12 +225,19 @@ function save() {
 }
 
 function restore() {
-  dialogKey = location.pathname + location.search;
-  chrome.storage.local.get(['dialog:' + dialogKey], (data) => {
-    const rec = data['dialog:' + dialogKey];
-    if (rec && Array.isArray(rec.messages)) {
+  dialogKey = stableDialogKey();
+  const newKey = 'dialog:' + dialogKey;
+  const oldKey = 'dialog:' + location.pathname + location.search;   // старый нестабильный ключ
+  chrome.storage.local.get([newKey, oldKey], (data) => {
+    const rec = data[newKey] && Array.isArray(data[newKey].messages) ? data[newKey]
+      : (data[oldKey] && Array.isArray(data[oldKey].messages) ? data[oldKey] : null);
+    if (rec && !collected.length) {
       collected = rec.messages.slice(-MAX_MESSAGES);
       known = new Set(collected.map((m) => hash(m.text)));
+      if (oldKey !== newKey) {                       // перенос под стабильный ключ
+        chrome.storage.local.set({[newKey]: rec});
+        chrome.storage.local.remove(oldKey);
+      }
       updateCount();
     }
   });
@@ -246,6 +288,11 @@ function ensureStyle() {
     .an-analyze { border: none; border-radius: 8px; padding: 6px 12px; margin-left: 6px; cursor: pointer;
       background: #2747C9; color: #fff; font: 600 12px 'Golos Text', system-ui, sans-serif; font-family: inherit; }
     .an-analyze:hover { background: #1A3399; }
+    .an-analyze[disabled] { opacity: .55; cursor: default; }
+    .an-bar { height: 4px; border-radius: 2px; background: #EFEDE7; overflow: hidden; margin-top: 8px; }
+    .an-bar-in { height: 100%; width: 40%; background: #2747C9; border-radius: 2px;
+      animation: anrun 1.1s linear infinite; }
+    @keyframes anrun { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
     .an-close { border: none; background: none; color: #5B606B; cursor: pointer; font-size: 13px; font-family: inherit; }
     .an-close:hover { color: #17191E; text-decoration: underline; }
     .an-tabs { display: flex; gap: 6px; margin: 8px 0 12px; flex-wrap: wrap; }
@@ -281,13 +328,14 @@ function ensureStyle() {
 
 /* ── Состояние панели: открыта ли, какая вкладка, последний результат ─────── */
 let panelOpen = false;
+let analyzing = false;            // идёт ли сейчас анализ — панель показывает прогресс
 let currentTab = 'razbor';
 let lastResult = null;          // {ok, data|error} последнего разбора
 let lastProfile = null;         // {profile, marks} профиля клиента
 let lastHistory = [];           // последние разборы этого диалога (до 10)
 
-const panelKey = () => 'panel:' + location.pathname + location.search;
-const historyKey = () => 'history:' + location.pathname + location.search;
+const panelKey = () => 'panel:' + dialogKey;
+const historyKey = () => 'history:' + dialogKey;
 
 async function savePanelState() {
   await chrome.storage.local.set({[panelKey()]: {open: panelOpen, tab: currentTab, result: lastResult}});
@@ -322,7 +370,7 @@ const PROFILE_LABELS = {
 };
 
 async function mergeProfile(fresh) {
-  const key = 'profile:' + location.pathname + location.search;
+  const key = 'profile:' + dialogKey;
   const prev = (await chrome.storage.local.get(key))[key] || {};
   const out = {}, marks = {};
   for (const k of Object.keys(PROFILE_LABELS)) {
@@ -356,7 +404,7 @@ function profileSectionHtml(profile, marks) {
 }
 
 /* ── Вкладки панели ───────────────────────────────────────────────────────── */
-const TABS = [['razbor', 'Разбор'], ['profil', 'Профиль'], ['istoriya', 'История']];
+const TABS = [['razbor', 'Разбор'], ['profil', 'Профиль'], ['dialog', 'Диалог'], ['istoriya', 'История']];
 
 function fmtTime(at) {
   const d = new Date(at);
@@ -365,6 +413,12 @@ function fmtTime(at) {
 }
 
 function razborHtml() {
+  if (analyzing) {
+    // визуальное подтверждение, что анализ пошёл: полоса-прогресс, кнопка заблокирована
+    return '<div class="an-card"><div class="an-k">Анализ пошёл</div>' +
+      '<div class="an-item">Анализирую диалог… обычно 10–30 секунд</div>' +
+      '<div class="an-bar"><div class="an-bar-in"></div></div></div>';
+  }
   if (!lastResult) return '<div class="an-hint">Разбора ещё нет — нажмите «Проанализировать» в шапке.</div>';
   if (!lastResult.ok) return '<div class="an-err">' + esc(lastResult.error || 'неизвестная ошибка') + '</div>';
   const d = lastResult.data;
@@ -404,6 +458,18 @@ function istoriyaHtml() {
   }).join('');
 }
 
+/* ── Вкладка «Диалог»: что именно собрано и в каком порядке — для проверки ── */
+function dialogTabHtml() {
+  if (!collected.length) {
+    return '<div class="an-hint">Диалог ещё не собран — прокрутите переписку или проверьте вёрстку (SELECTORS).</div>';
+  }
+  const label = (m) => (m.side === 'op' ? 'Оператор' : m.side === 'cl' ? 'Клиент' : 'Без метки стороны');
+  return '<div class="an-meta">Собрано сообщений: ' + collected.length +
+    ' — порядок как в диалоге (сверху старые, снизу свежие). Здесь видно, на что цепляется анализ.</div>' +
+    collected.map((m) => '<div class="an-card"><div class="an-k">' + label(m) + '</div>' +
+      '<div class="an-item" style="white-space:pre-wrap">' + esc(m.text) + '</div></div>').join('');
+}
+
 /* ── Сборка панели: шапка + вкладки + содержимое активной ────────────────── */
 function renderPanel() {
   ensureStyle();
@@ -413,13 +479,16 @@ function renderPanel() {
     document.body.appendChild(panel);
   }
   let html = '<div class="an-h"><b>Analis · разбор диалога</b><div class="an-tools">' +
-    '<button class="an-analyze" id="an-analyze">▶ Проанализировать</button>' +
+    '<button class="an-analyze" id="an-analyze"' +
+    (analyzing ? ' disabled style="opacity:.55;cursor:default"' : '') +
+    '>▶ Проанализировать</button>' +
     '<button class="an-close" id="analis-close">Закрыть ✕</button></div></div>' +
     '<div class="an-tabs">' + TABS.map(([id, name]) =>
       '<button class="an-tab' + (currentTab === id ? ' on' : '') + '" data-tab="' + id + '">' + name + '</button>'
     ).join('') + '</div>';
   html += currentTab === 'razbor' ? razborHtml()
     : currentTab === 'profil' ? profileSectionHtml((lastProfile || {}).profile || {}, (lastProfile || {}).marks || {})
+    : currentTab === 'dialog' ? dialogTabHtml()
     : istoriyaHtml();
   panel.innerHTML = html;
   bindPanelHandlers();
@@ -452,7 +521,7 @@ async function bindPanelHandlers() {
 async function loadPanelState() {
   const pk = panelKey();
   const hk = historyKey();
-  const profKey = 'profile:' + location.pathname + location.search;
+  const profKey = 'profile:' + dialogKey;
   const stored = await chrome.storage.local.get([pk, hk, profKey]);
   const panelState = stored[pk];
   lastProfile = stored[profKey] || null;
@@ -477,6 +546,7 @@ function closePanel() {
 }
 
 async function handleResult(res) {
+  analyzing = false;
   lastResult = res;
   panelOpen = true;
   currentTab = 'razbor';
@@ -501,9 +571,13 @@ function analyze(text) {
     return;
   }
   const b = button.querySelector('#analis-live-go');
-  b.textContent = 'Анализирую…';
+  if (b) b.textContent = 'Анализирую…';
+  analyzing = true;
+  panelOpen = true;
+  renderPanel();                          // панель сразу показывает «анализ пошёл»
   chrome.runtime.sendMessage({type: 'analyze', text: t}, async (res) => {
     updateCount();
+    analyzing = false;
     if (chrome.runtime.lastError) {
       handleResult({ok: false, error: 'Расширение не ответило: ' + chrome.runtime.lastError.message});
       return;
