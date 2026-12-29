@@ -1229,11 +1229,17 @@ ANALYSIS_TOOL = {
                 "description": "0–3 карточки. Пустой массив — нормально.",
             },
             "continuation_chance": {"type": "integer"},
+            "goal_reached": {
+                "type": "boolean",
+                "description": "Договорился ли оператор об обмене информацией и добавлении в друзья "
+                               "(цель набивщика, как последний скрипт). false — цель не достигнута: такую "
+                               "переписку отклонить (обычно её не загружают, проверка на всякий случай).",
+            },
             "verdict": {"type": "string"},
         },
         "required": [
             "reply_check", "client_type", "scores", "overall", "strengths", "weaknesses",
-            "recommendations", "continuation_chance", "verdict",
+            "recommendations", "continuation_chance", "goal_reached", "verdict",
         ],
     },
 }

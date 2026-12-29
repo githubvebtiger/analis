@@ -88,6 +88,12 @@ def _run_analyze_single(aid: int, transcript: str, client_name: str, model: str,
     with llm_context(analysis_id=aid):  # учёт расходов: какая переписка
         md, data = analyze_single(transcript, client_name or "Собеседник", stage, volume=_chat_volume(aid),
                                   script=_chat_script(stage, transcript), **_interim_kw(aid))
+    # Набивщик не договорился об обмене информацией / друзьях — цель не достигнута: отклонить
+    if int(stage or 2) == 1 and data.get("goal_reached") is False:
+        data["rejected"] = True
+        data["overall_note"] = (str(data.get("overall_note") or "") +
+                                " Цель не достигнута (нет договорённости об обмене информацией / друзьях) — "
+                                "переписку отклонить.").strip()
     _save_chat_analysis(aid, md, answered_model(model), data)
 
 
