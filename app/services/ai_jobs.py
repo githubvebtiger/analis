@@ -91,9 +91,74 @@ def _run_analyze_single(aid: int, transcript: str, client_name: str, model: str,
     _save_chat_analysis(aid, md, answered_model(model), data)
 
 
+def _recurring_error_penalty(aid: int, data: dict) -> None:
+    """Штраф за неисправленную ошибку из прошлой загрузки того же оператора: если тот же
+    промах/возражение повторяется в текущей, срезать балл reactions и пометить в score_notes."""
+    try:
+        import json
+        from app.db.connection import get_conn
+        con = get_conn()
+        row = con.execute(
+            "SELECT a.operator_id, a.stage FROM analyses a JOIN chats c ON c.id = a.chat_id WHERE a.id = ?",
+            (aid,)).fetchone()
+        if not row:
+            con.close()
+            return
+        op_id, stage = row[0], row[1]
+        prev = con.execute(
+            "SELECT llm_qualitative_json, full_analysis_json FROM analyses "
+            "WHERE operator_id = ? AND stage = ? AND id <> ? "
+            "AND (llm_qualitative_json IS NOT NULL OR full_analysis_json IS NOT NULL) "
+            "ORDER BY created_at DESC LIMIT 1", (op_id, stage, aid)).fetchone()
+        con.close()
+        prev_data = None
+        if prev:
+            for j in prev:
+                if j:
+                    try:
+                        prev_data = json.loads(j)
+                        break
+                    except Exception:
+                        pass
+        if not prev_data:
+            return
+
+        def _missed(d):
+            out = set()
+            for s in (d.get("missed_signals") or []):
+                t = str(s.get("text") or s.get("title") or "") if isinstance(s, dict) else str(s)
+                t = t.lower().strip()
+                if t:
+                    out.add(t)
+            return out
+
+        prev_m = _missed(prev_data)
+        hit = False
+        for s in (data.get("missed_signals") or []):
+            t = str(s.get("text") or s.get("title") or "") if isinstance(s, dict) else str(s)
+            t = t.lower().strip()
+            if t and t in prev_m:
+                hit = True
+                break
+        if not hit:
+            return
+        sc = data.get("scores") or {}
+        if isinstance(sc.get("reactions"), (int, float)):
+            sc["reactions"] = max(0, float(sc["reactions"]) - 1)
+        notes = data.setdefault("score_notes", {})
+        notes["reactions"] = (str(notes.get("reactions") or "") +
+                              "Ошибка из прошлой загрузки не исправлена — балл срезан.").strip()
+        vals = [v for v in sc.values() if isinstance(v, (int, float))]
+        if vals:
+            data["overall"] = round(sum(vals) / len(vals), 1)
+    except Exception:
+        logger.exception("recurring error penalty %s failed", aid)
+
+
 def _save_chat_analysis(aid: int, md: str, model: str, data: dict) -> None:
     """Сохранить готовый разбор переписки и поставить её разметку для базы продажника.
     Через эту функцию идут ВСЕ сохранения разбора одной переписки (_run_analyze_single, _make_chat_md)."""
+    _recurring_error_penalty(aid, data)
     save_llm_qualitative(aid, md, model, data=data)
     try:
         from app.services import seller_tags     # поздний импорт: seller_tags сам зовёт ai_jobs-соседей
