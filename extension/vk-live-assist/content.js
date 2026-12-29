@@ -167,7 +167,9 @@ async function switchDialog(peer) {
 function messageText(wrapper) {
   const el = firstMatch(SELECTORS.text, wrapper);
   const t = el ? norm(el.innerText || '') : norm(wrapper.innerText || '');
-  return t.length > 2 && t.length < 4000 ? t : '';
+  // Короткие осмысленные ответы («да», «ок», «не») сохраняем — это ключевые сигналы;
+  // отбрасываем только совсем пустые/одиночные символы-мусор.
+  return t.length >= 2 && t.length < 4000 ? t : '';
 }
 
 function authorName(wrapper) {
@@ -692,16 +694,27 @@ async function autoScrollCollect(manual) {
   const b = button && button.querySelector('#analis-live-go');
   if (b) b.textContent = '⬆ Собираю диалог…';
   if (panelOpen) renderPanel();
-  const step = Math.max(250, Math.floor(el.clientHeight * 0.5));   // половина экрана — с запасом на отрисовку
+  // Адаптивный сбор: крупный шаг (быстро). Если в шаге появилось новое сообщение — регион
+  // плотный, замедляемся (мельче шаг + пауза), чтобы ничего не пропустить; если пусто — идём быстро.
+  const bigStep = Math.max(300, Math.floor(el.clientHeight * 0.85));
+  let step = bigStep;
   let steps = 0;
   let reachedTop = false;
   while (steps < 150) {
     const before = el.scrollTop;
+    const beforeCount = collected.length;
     el.scrollTop = Math.max(0, before - step);
     if (el.scrollTop === before) { reachedTop = true; break; }   // упёрлись в потолок — это самое начало диалога
-    await wait(450);                             // даём ВК отрисовать пачку сообщений
+    await wait(300);                             // даём ВК отрисовать пачку сообщений
     scan();
     steps++;
+    const grew = collected.length - beforeCount;
+    if (grew > 0) {                             // плотный регион — следующий шаг мельче и с паузой
+      step = Math.max(250, Math.floor(el.clientHeight * 0.5));
+      await wait(150);
+    } else {
+      step = bigStep;                           // пусто/верх — крупный шаг, быстрее
+    }
     if (el.scrollTop <= 0) { reachedTop = true; break; }
     collectStatus = 'Собираю весь диалог… ' + collected.length + ' сообщений';
     if (steps % 2 === 0 && panelOpen) renderPanel();
@@ -1247,8 +1260,10 @@ function analyze(text, avoid, regen) {
     savePanelState();
     return;
   }
-  const b = button.querySelector('#analis-live-go');
-  if (b) b.textContent = 'Анализирую…';
+  if (button) {
+    const b = button.querySelector('#analis-live-go');
+    if (b) b.textContent = 'Анализирую…';
+  }
   analyzing = true;
   panelOpen = true;
   renderPanel();                          // панель сразу показывает «анализ пошёл»
@@ -1268,7 +1283,8 @@ function analyze(text, avoid, regen) {
       const oldV = lastResult && lastResult.ok && lastResult.data && lastResult.data.variants
         ? lastResult.data.variants.slice() : [];
       const merged = oldV.slice();
-      merged[regen] = r.data.variants[0];
+      if (regen >= 0 && regen < oldV.length) merged[regen] = r.data.variants[0];
+      else merged.push(r.data.variants[0]);            // индекс вне старых вариантов — дописываем, без «дыр»
       lastResult = {ok: true, data: Object.assign({}, r.data, {variants: merged})};
       analyzing = false;
       renderPanel();
