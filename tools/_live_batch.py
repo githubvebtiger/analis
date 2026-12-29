@@ -33,7 +33,9 @@ def post(text: str) -> dict:
 def main() -> None:
     names = sys.argv[1:] or PICK
     for name in names:
-        path = ROOT / name
+        path = ROOT / "data" / "dialogs" / name      # переписки лежат в data/dialogs
+        if not path.exists():
+            path = ROOT / name                        # запасной путь: корень репозитория
         if not path.exists():
             print(f"== {name}: нет файла")
             continue

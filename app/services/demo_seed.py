@@ -41,7 +41,8 @@ def _seed_demo_chats() -> None:
     if not op:
         return
     admin = get_user_by_username("admin")
-    pdfs = sorted(BASE_DIR.glob("VK *.pdf"))[:3]
+    pdfs = sorted(list((BASE_DIR / "data" / "dialogs").glob("VK *.pdf")) +
+                  list(BASE_DIR.glob("VK *.pdf")))[:3]   # переписки в data/dialogs, запасной путь — корень
     if not pdfs:
         return
     handles = []
