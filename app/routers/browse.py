@@ -193,8 +193,8 @@ async def methodology(request: Request):
 
     return _render("methodology.html", {
         "request": request, "current_user": current_user,
-        "content_stage1": _md_html("Методичка_этап1.md"),
-        "content_stage2": _md_html("Методичка_этап2.md"),
+        "content_stage1": _md_html("docs/methodology/Методичка_этап1.md"),
+        "content_stage2": _md_html("docs/methodology/Методичка_этап2.md"),
     })
 
 

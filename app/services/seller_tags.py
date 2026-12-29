@@ -44,7 +44,7 @@ def tag_model() -> str:
 
 def _methodology() -> str:
     try:
-        return (Path(__file__).resolve().parents[2] / "Методичка_этап2.md").read_text(encoding="utf-8").strip()
+        return (Path(__file__).resolve().parents[2] / "docs" / "methodology" / "Методичка_этап2.md").read_text(encoding="utf-8").strip()
     except OSError:
         logger.exception("Методичка_этап2.md не прочитана — разметка без неё")
         return ""
