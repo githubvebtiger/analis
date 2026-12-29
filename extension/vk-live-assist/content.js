@@ -949,7 +949,7 @@ function razborHtml() {
           '<div class="an-sent" data-sent="' + i + '|' + j + '" title="взять фразу в черновик">＋ ' + esc(s) + '</div>').join('') + '</div>' +
         '<div style="display:flex;gap:8px">' +
         '<button class="an-copy" data-copy="' + i + '" style="flex:1">📋 Копировать</button>' +
-        '<button class="an-copy" data-regen="' + i + '" style="flex:1">⟳ Этот вариант</button></div></div>').join('') +
+        '<button class="an-copy" data-regen="' + i + '" style="flex:1" title="Сгенерировать заново только этот вариант (другой подход и формулировки); остальные сохранятся">⟳ Перегенерировать этот</button></div></div>').join('') +
       '</div></details>';
   }
   // фразы из базы (сохранённые переписки) как образцы хода — подбор под текущую фазу
