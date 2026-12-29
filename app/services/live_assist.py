@@ -14,6 +14,7 @@ from app.services.llm_analysis import LLMCallError, _call_claude_structured
 from app.services.llm_usage import llm_purpose
 from app.services.qual_prompts import PHASE_GOALS, PHASE_SCRIPT
 from app.services import phrase_corpus
+from app.db.settings import get_setting
 
 logger = logging.getLogger("analis.live")
 
@@ -22,6 +23,15 @@ MIN_LINES = 3              # меньше трёх строк — анализи
 MAX_VARIANTS = 3
 MAX_SIGNALS = 5
 CORPUS_LIMIT = 12          # предел готовых фраз корпуса, которые показываем в панели
+CORPUS_ENABLED_KEY = "corpus_enabled"   # корпус скрыт по умолчанию: мало переписок — не с чего брать
+
+
+def _corpus_on() -> bool:
+    """Тумблер корпуса: включается настройкой corpus_enabled=1, когда загружено больше переписок."""
+    try:
+        return (get_setting(CORPUS_ENABLED_KEY, "0") or "0") == "1"
+    except Exception:
+        return False
 MAX_WHY = 220
 TAIL_MESSAGES = 10         # сколько последних реплик идут в блок «Текущий момент» дословно
 
@@ -69,6 +79,11 @@ SYSTEM = f"""\
    «отстань»). Если застрял — мягко верни контакт к теме покупки; если сложно — отработай возражение;
    если тёплый — скажи, какой следующий шаг к покупке. В why каждого варианта — одна фраза: почему этот
    ход уместен именно сейчас.
+
+   ФОРМУЛА ОТРАБОТКИ ВОЗРАЖЕНИЯ: сначала признать опасение своими словами («понимаю, почему ты
+   сомневаешься»), потом довод по сути — торговля вслепую против входа по информации заранее,
+   проверенные графики и даты сообщений; не соглашаться с «махинациями» через «тема серая» без
+   довода; после отказа не дожимать упрёками — одно напоминание и пауза.
 
    ПОРЯДОК ХОДА (важно): сначала определи поле next_step — одно предложение: что дальше ДОЛЖНО быть по
    сценарию для определённой фазы (следующий ход из блока «СЦЕНАРИЙ ФАЗ»). Потом строй варианты вокруг
@@ -240,16 +255,20 @@ def analyze_dialog(transcript: str, stage: int = 2, avoid=None, regen=None) -> d
                       "и формулировки, не повторяй указанный), остальные позиции могут совпадать с " +
                       "прошлыми — клиент заменит только эту позицию:\n" +
                       "\n".join(prev_lines))
-    # корпус удачных фраз как образцы хода и стиля (пустой корпус — блок не добавляется)
-    system = SYSTEM + phrase_corpus.prompt_block()
+    # корпус удачных фраз как образцы хода и стиля: скрыт по умолчанию (мало переписок — не с чего
+    # брать); включается настройкой corpus_enabled=1, когда загружено больше переписок
+    system = SYSTEM + (phrase_corpus.prompt_block() if _corpus_on() else "")
     raw = _call_claude_structured(system, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)
     result = _normalize(raw)
-    # готовые фразы корпуса (основной + запасной слои) — показать в панели как образцы хода
-    # (расширение фильтрует по фазе); тот же список, что видела модель в промпте
-    try:
-        items, extra = phrase_corpus.get()
-        result["corpus"] = (list(items) + list(extra))[:CORPUS_LIMIT]
-    except Exception:
-        logger.exception("Корпус: не удалось получить фразы для панели — разбор без них")
+    # готовые фразы корпуса (основной + запасной слои) — показать в панели как образцы хода;
+    # при выключенном корпусе список пуст и панель скрывает блок корпуса
+    if _corpus_on():
+        try:
+            items, extra = phrase_corpus.get()
+            result["corpus"] = (list(items) + list(extra))[:CORPUS_LIMIT]
+        except Exception:
+            logger.exception("Корпус: не удалось получить фразы для панели — разбор без них")
+            result["corpus"] = []
+    else:
         result["corpus"] = []
     return result

@@ -187,6 +187,7 @@ def test_normalize_drops_unknown_phase_and_caps_lists():
 def test_live_analyze_injects_corpus(test_operator, monkeypatch):
     import app.services.live_assist as LA
     import app.services.phrase_corpus as PC
+    monkeypatch.setattr(LA, "get_setting", lambda key, default=None: "1")  # корпус включён для теста
     seen = {}
 
     def fake(system, user, tool, **kw):
@@ -224,6 +225,7 @@ def test_live_analyze_returns_corpus_for_panel(test_operator, monkeypatch):
     """Готовые фразы корпуса (основной + запасной слои) уходят в ответ — панель показывает их."""
     import app.services.live_assist as LA
     import app.services.phrase_corpus as PC
+    monkeypatch.setattr(LA, "get_setting", lambda key, default=None: "1")  # корпус включён для теста
 
     def fake(system, user, tool, **kw):
         return {"phase": "Ф3", "phase_why": "w", "state": "сложный", "state_why": "w",
@@ -238,6 +240,27 @@ def test_live_analyze_returns_corpus_for_panel(test_operator, monkeypatch):
     r = _post(_client(test_operator))
     assert r.status_code == 200
     assert r.json()["corpus"] == (items + extras)[:LA.CORPUS_LIMIT]   # оба слоя, режется по пределу
+
+
+def test_live_analyze_corpus_hidden_by_default(test_operator, monkeypatch):
+    """Корпус скрыт по умолчанию (мало переписок — не с чего брать): промпт без блока фраз, corpus пустой."""
+    import app.services.live_assist as LA
+    import app.services.phrase_corpus as PC
+    seen = {}
+
+    def fake(system, user, tool, **kw):
+        seen["system"] = system
+        return {"phase": "Ф3", "phase_why": "w", "state": "сложный", "state_why": "w",
+                "anchor": "а", "profile": {}, "signals": [],
+                "variants": [{"text": "вариант ответа", "why": "why"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setattr(PC, "prompt_block", lambda: "\n\n=== УДАЧНЫЕ ФРАЗЫ ===\n- фраза")
+    monkeypatch.setattr(PC, "get", lambda force=False: (["x"], []))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    r = _post(_client(test_operator))
+    assert r.status_code == 200
+    assert "УДАЧНЫЕ ФРАЗЫ" not in seen["system"]      # блок корпуса не дошёл до промта
+    assert r.json()["corpus"] == []                   # панель скрывает блок
 
 
 def test_live_analyze_corpus_failure_does_not_break(test_operator, monkeypatch):
