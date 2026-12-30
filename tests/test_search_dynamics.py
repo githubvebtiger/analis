@@ -238,6 +238,21 @@ def test_parse_messages_without_timestamp():
         ("operator", "привет"), ("client", "ну: да\nдальше\nПросто фраза: не сообщение")]
 
 
+@pytest.mark.parametrize("cell,expected", [
+    ("Ф4", 1),
+    ("Ф3", 0),                  # дошла лишь до Ф3 — «дошли до Ф4» нет
+    ("не дошла до Ф4", 0),      # M7: отрицание в «Дошли до фазы» — не «дошли»
+    ("не до Ф4", 0),
+    ("—", 0),
+])
+def test_dynamics_table_reached_ignores_negations(cell, expected):
+    # Строки фазы Ф4 нет в разделе фаз — цифры берутся из таблицы оценок
+    md = _S2.format(lvl="7.0", f4="").replace("| 7.0 | Ф4 |", "| 7.0 | %s |" % cell)
+    p = dynamics_points([{"content_md": md, "n": 2, "created_at": "2026-11-01T10:00:00"}],
+                        None, 2)["points"][0]
+    assert p["f4_reached"] == expected
+
+
 @pytest.mark.parametrize("line,expected", [
     ("**Ф4 · желание купить** — дошли 5 из 7, достигнута в 2.", (5, 2)),
     ("**Ф4** — дошли до Ф4 3 из 7, достигнута: 2.", (3, 2)),

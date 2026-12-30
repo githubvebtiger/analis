@@ -313,6 +313,32 @@ def test_stage1_does_not_touch_team_and_team_numbers_are_fresh(monkeypatch):
     assert B.team_matrix()["src"] != "старые"
 
 
+def test_run_outcome_waits_for_other_executor(monkeypatch):
+    """M8: исход уже считает чужой исполнитель (running с живым владельцем) — очередь ждёт его,
+    а не молча пропускает пункт, как _run_tag/_run_note."""
+    from app import db
+    from app.services import outcomes as O, stale_refresh as R
+    b = _uniq("ow")
+    aid, op = _fresh(b)
+    _set(aid, outcome_user=None)
+    tok = db.claim_outcome_running(aid, only_if_needed=True)
+    assert tok, "исполнитель занял исход — состояние running"
+    sleeps = []
+
+    def sleep_then_release(s):                       # чужой исполнитель закончил (упал) после первой проверки
+        sleeps.append(s)
+        conn = db.get_conn()
+        conn.execute("UPDATE analyses SET outcome_status = 'error', outcome_error = 'упал' WHERE id = ?", (aid,))
+        conn.commit()
+        conn.close()
+
+    monkeypatch.setattr(R, "_sleep", sleep_then_release)
+    ran = []
+    monkeypatch.setattr(O, "_run_claimed", lambda pairs: ran.extend(p[0] for p in pairs))
+    assert R._run_outcome({"aid": aid}) is None      # дождались, заняли сами, отработали — ошибки нет
+    assert sleeps and ran == [aid]
+
+
 def test_stop_is_seen_while_waiting(monkeypatch):
     from app import errors, regen
     from app.services import stale_refresh as R

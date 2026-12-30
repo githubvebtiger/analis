@@ -30,6 +30,8 @@ _ACHIEVED_RE = re.compile(r"(?P<neg>\bне\s+)?(?:достигнут\w*|прой
 _NONE_REACHED_RE = re.compile(r"не\s+дош(?:ёл|ел|ли)\s+ни\s+один|никто\s+не\s+дош", re.I)
 # «готовность 6/10» (этап 2, новые сводки), «шанс 6/10» — старые сводки и этап 1
 _CHANCE_RE = re.compile(r"(?:шанс\w*|готовност\w*(?:\s+клиента)?(?:\s+купить)?)[:\s]+(\d+(?:[.,]\d+)?)\s*/\s*10", re.I)
+# M7: отрицание в ячейке «Дошли до фазы» — «не дошла до Ф4», «не до Ф4», «ни до чего»
+_NEG_REACH_RE = re.compile(r"(?:не|ни)\s+до(?:[шл]\w*)?\b", re.I)
 _SEP_CELL_RE = re.compile(r"^:?-{2,}:?$")
 
 
@@ -65,6 +67,9 @@ def _phase_from_table(md: str, k: int) -> (Optional[int], Optional[int]):
     i_ph = next((i for i, h in enumerate(head) if h == f"ф{k}"), None)
 
     def _got_to(cell: str) -> bool:
+        # M7: «не дошла до Ф4» / «не до Ф4» — отрицание, фазу не считаем
+        if _NEG_REACH_RE.search(cell):
+            return False
         nums = [int(x) for x in re.findall(r"ф\s?(\d)", cell.lower())]
         return bool(nums) and max(nums) >= k
 

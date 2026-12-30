@@ -317,9 +317,17 @@ def _run_tag(item: dict) -> Optional[str]:
 
 def _run_outcome(item: dict) -> Optional[str]:
     aid = item["aid"]
+
+    def running():
+        e = O.effective((get_outcome_rows([aid]) or [{}])[0])
+        return e["state"] == "running"
+
+    why = _wait(running)                               # исход мог занять чужой исполнитель (кнопка, загрузка)
+    if why:
+        return why
     token = claim_outcome_running(aid, only_if_needed=True)
     if token is None:
-        return None                                    # уже определён или определяется
+        return None                                    # уже определён после ожидания
     with no_auto_after(aid):
         O._run_claimed([(aid, token)])
     e = O.effective((get_outcome_rows([aid]) or [{}])[0])
