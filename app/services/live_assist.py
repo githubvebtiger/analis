@@ -15,6 +15,7 @@ from app.services.llm_analysis import LLMCallError, _call_claude_structured
 from app.services.llm_usage import llm_purpose
 from app.services.qual_prompts import PHASE_GOALS, PHASE_SCRIPT
 from app.services import phrase_corpus
+from app.db.live_state import get_live_state, save_live_state
 from app.db.settings import get_setting
 
 logger = logging.getLogger("analis.live")
@@ -25,6 +26,8 @@ MAX_VARIANTS = 3
 MAX_SIGNALS = 5
 CORPUS_LIMIT = 12          # предел готовых фраз корпуса, которые показываем в панели
 CORPUS_ENABLED_KEY = "corpus_enabled"   # корпус скрыт по умолчанию: мало переписок — не с чего брать
+MAX_MOVES = 10             # сколько уже предложенных ходов держим в памяти чата
+MOVE_MAX = 200             # длина одного хода в памяти и в промпте
 
 
 def _corpus_on() -> bool:
@@ -273,9 +276,96 @@ def _split_dialog(text: str):
     return "\n".join(lines[:-TAIL_MESSAGES]), "\n".join(lines[-TAIL_MESSAGES:])
 
 
+def _phase_idx(phase) -> int:
+    """Порядковый номер фазы; -1 — фаза неизвестна (фиксация ведётся по максимуму)."""
+    try:
+        return PHASES.index(phase)
+    except ValueError:
+        return -1
+
+
+def _load_memory(chat_id) -> dict:
+    """Что уже было по этому чату: фаза, профиль, предложенные ходы. Пустой dict — чат новый
+    или chat_id не передали. Сбой БД память не ломает: разбор всё равно отвечает, просто без неё."""
+    if not chat_id:
+        return {}
+    try:
+        return get_live_state(chat_id) or {}
+    except Exception:
+        logger.exception("Память живого разбора: не удалось прочитать состояние — разбор без памяти")
+        return {}
+
+
+def _memory_block(memory: dict) -> str:
+    """Блок памяти в промпт: достигнутая фаза (не откатываться), последний шаг, уже предложенные
+    ходы (не повторять) и профиль клиента (дополнять). Пустая строка — память пуста."""
+    lines = []
+    phase = memory.get("phase") or ""
+    if phase:
+        lines.append(f"Фаза: достигнута {phase} — ниже неё не откатывайся; более бедный текст "
+                     f"не отменяет пройденные фазы.")
+    if memory.get("next_step"):
+        lines.append(f"Последний шаг сценария: {_clip(memory['next_step'], MAX_WHY)}")
+    moves = memory.get("moves") or []
+    if moves:
+        lines.append("Уже предложенные ходы (не повторяй их ни дословно, ни по смыслу — веди дальше):")
+        lines += [f"  {i + 1}. {_clip(m, MOVE_MAX)}" for i, m in enumerate(moves)]
+    profile = memory.get("profile") or {}
+    prof = []
+    for key, label in (("facts", "известно"), ("objections", "возражения"), ("agreements", "договорённости")):
+        items = profile.get(key) or []
+        if items:
+            prof.append(f"  {label}: " + "; ".join(_clip(s, 120) for s in items))
+    if prof:
+        lines.append("Профиль клиента (дополняй по новому тексту, не перезаписывай):")
+        lines += prof
+    if not lines:
+        return ""
+    return "=== ПАМЯТЬ ЭТОГО ЧАТА (что уже было; предыдущие вызовы) ===\n" + "\n".join(lines)
+
+
+def _remember(chat_id, memory: dict, result: dict) -> dict:
+    """Свести ответ с памятью чата и сохранить: фаза — максимум по всем вызовам (фиксация:
+    откат при более бедном тексте не происходит), профиль — объединение старых и новых пунктов,
+    новые варианты — в историю ходов. Сбой БД разбор не ломает: результат уходит в панель."""
+    if not chat_id:
+        return result
+    old_idx = _phase_idx(memory.get("phase"))
+    new_idx = _phase_idx(result.get("phase"))
+    best = max(old_idx, new_idx)
+    if best >= 0 and new_idx < old_idx:
+        result["phase"] = memory.get("phase")       # отката нет — держим зафиксированную фазу
+    moves = list(memory.get("moves") or [])
+    for v in result.get("variants") or []:
+        t = _clip(v.get("text"), MOVE_MAX)
+        if t and t not in moves:
+            moves.append(t)
+    moves = moves[-MAX_MOVES:]
+    profile = {}
+    old_profile = memory.get("profile") or {}
+    for key in PROFILE_KEYS:
+        merged = list(old_profile.get(key) or [])
+        for s in result["profile"].get(key) or []:
+            if s not in merged:
+                merged.append(s)
+        profile[key] = merged[:PROFILE_MAX]
+    result["profile"] = profile
+    try:
+        save_live_state(chat_id,
+                        phase=PHASES[best] if best >= 0 else "",
+                        phase_idx=best if best >= 0 else None,
+                        profile=profile, moves=moves,
+                        next_step=result.get("next_step") or memory.get("next_step"))
+    except Exception:
+        logger.exception("Память живого разбора: не удалось сохранить состояние — разбор без записи")
+    return result
+
+
 @llm_purpose("live_assist")
-def analyze_dialog(transcript: str, stage: int = 2, avoid=None, regen=None) -> dict:
-    """Один вызов: фаза, состояние и варианты следующего сообщения по тексту идущего диалога."""
+def analyze_dialog(transcript: str, stage: int = 2, avoid=None, regen=None, chat_id: str = None) -> dict:
+    """Один вызов: фаза, состояние и варианты следующего сообщения по тексту идущего диалога.
+    chat_id — ключ памяти между вызовами (таблица live_state): фаза фиксируется, уже предложенные
+    ходы и профиль уходят в промпт, новые — сохраняются."""
     text = (transcript or "").strip()
     if len(text.splitlines()) < MIN_LINES:
         raise LLMCallError("Диалог слишком короткий — анализировать нечего.")
@@ -291,6 +381,10 @@ def analyze_dialog(transcript: str, stage: int = 2, avoid=None, regen=None) -> d
                       "(тот же вопрос другими словами — это тоже повтор, не годится). Задай новый вопрос или "
                       "копай в ответ собеседника его словами, или веди другим ходом:\n" +
                       "\n".join(f"{i + 1}. {q}" for i, q in enumerate(asked)))
+    memory = _load_memory(chat_id)
+    mem_block = _memory_block(memory)
+    if mem_block:
+        blocks.append(mem_block)
     prev_lines = [f"{i + 1}. {_clip(a, 400)}" for i, a in enumerate(avoid or [])]
     if avoid and regen is None:
         # перегенерация всех: прошлые варианты не повторять — другие подходы и формулировки
@@ -309,7 +403,7 @@ def analyze_dialog(transcript: str, stage: int = 2, avoid=None, regen=None) -> d
     # брать); включается настройкой corpus_enabled=1, когда загружено больше переписок
     system = SYSTEM + (phrase_corpus.prompt_block() if _corpus_on() else "")
     raw = _call_claude_structured(system, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)
-    result = _normalize(raw)
+    result = _remember(chat_id, memory, _normalize(raw))
     # готовые фразы корпуса (основной + запасной слои) — показать в панели как образцы хода;
     # при выключенном корпусе список пуст и панель скрывает блок корпуса
     if _corpus_on():

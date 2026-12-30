@@ -5,7 +5,8 @@
 - POST /a/<код>/live/analyze — по коду пропуска (админка → /admin/agents): когда продажник
   не залогинен на сайте в этом браузере. Код проверяется как у пропусков ИИ-агентов
   (хэш, срок, отзыв); пропуск обязан быть привязан к оператору.
-Тело запроса в обоих случаях — JSON {text: текст диалога}.
+Тело запроса в обоих случаях — JSON {text: текст диалога} + необязательный chat_id: по нему
+сервер помнит между вызовами, до какой фазы дошли и что уже советовалось (таблица live_state).
 """
 from __future__ import annotations
 
@@ -44,8 +45,10 @@ async def analyze_request(request: Request):
         avoid = [str(a).strip()[:400] for a in avoid if str(a).strip()][:5] or None
     regen = body.get("regen")
     regen = regen if isinstance(regen, int) and 0 <= regen < 3 else None
+    chat_id = body.get("chat_id")                    # память чата; нет — разбор как раньше, без памяти
+    chat_id = chat_id.strip()[:200] if isinstance(chat_id, str) and chat_id.strip() else None
     try:
-        result = await run_in_threadpool(LA.analyze_dialog, text, avoid=avoid, regen=regen)
+        result = await run_in_threadpool(LA.analyze_dialog, text, avoid=avoid, regen=regen, chat_id=chat_id)
     except LLMCallError as e:
         return JSONResponse({"error": str(e)}, status_code=502)
     except Exception:

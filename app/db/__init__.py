@@ -18,6 +18,7 @@
 - outcomes.py — Исход переписки продажника (services/outcomes.py)
 - outcome_sets.py — Наборы переписок и их разборы (services/outcome_sets.py)
 - sellers.py — База продажника: разметка, ручные правки, выводы ИИ по продажнику и команде (services/seller_*.py, team_notes.py)
+- live_state.py — Память живого разбора: фаза, профиль и предложенные ходы по чату расширения (services/live_assist.py)
 
 Внутри пакета файлы берут функции друг у друга напрямую (from app.db.chats import ...). Поэтому, чтобы подменить
 функцию в тесте для другого файла пакета, менять её надо в том файле, который её вызывает
@@ -112,4 +113,7 @@ from app.db.sellers import (  # noqa: E402,F401
     release_seller_tag, get_seller_tags, set_seller_override, get_seller_overrides, claim_seller_note,
     save_seller_note, fail_seller_note, get_seller_notes, claim_team_note, save_team_note, fail_team_note,
     get_team_note, get_seller_rows, get_seller_goals, set_seller_goal, remove_seller_goal,
+)
+from app.db.live_state import (  # noqa: E402,F401
+    get_live_state, save_live_state,
 )

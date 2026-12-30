@@ -461,8 +461,22 @@ _AGENT_TABLES = """
     );
 """
 
+_LIVE_TABLES = """
+    -- Память живого разбора (services/live_assist.py): до какой фазы дошёл диалог, профиль
+    -- клиента и уже предложенные ходы по чату расширения VK. Ключ — chat_id из запроса:
+    -- живой чат ещё не разобран, в analyses его может не быть
+    CREATE TABLE IF NOT EXISTS live_state (
+        chat_id TEXT PRIMARY KEY,
+        phase TEXT,
+        phase_idx INTEGER,
+        profile_json TEXT,
+        advised_json TEXT,
+        updated_at TEXT
+    );
+"""
+
 _TABLES = (_CORE_TABLES + _GROUP_AI_TABLES + _COMPARE_TABLES + _FEEDBACK_USAGE_TABLES + _REGEN_TABLES
-           + _SET_TABLES + _SELLER_TABLES + _AGENT_TABLES)
+           + _SET_TABLES + _SELLER_TABLES + _AGENT_TABLES + _LIVE_TABLES)
 
 # Колонки analyses, появившиеся позже самой таблицы, — в том порядке, в каком их добавляли
 _ANALYSES_COLUMNS = (
