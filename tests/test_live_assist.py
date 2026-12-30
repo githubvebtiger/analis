@@ -211,7 +211,6 @@ def test_phase_skip_warning_logged(test_operator, monkeypatch, caplog):
 
 
 def test_unknown_phase_keeps_fixed_phase_in_result(test_operator, monkeypatch):
-    """Модель вернула неизвестную фазу — панель не пустеет: показываем зафиксированную фазу."""
     import app.services.live_assist as LA
     raws = []
     def fake(system, user, tool, **kw):
@@ -227,3 +226,55 @@ def test_unknown_phase_keeps_fixed_phase_in_result(test_operator, monkeypatch):
     r2 = _post(c, chat_id="unknown-one")
     assert "phase" in r2.json(), r2.text
     assert r2.json()["phase"] == "Ф2"      # откат не сжёг фазу и в панели
+
+
+def _two_pass_llm(monkeypatch, plan_fails=False):
+    """Подмена ИИ для two-pass: вызовы пишутся в calls; план-вызов либо отдаёт план, либо падает."""
+    import app.services.live_assist as LA
+    from app.errors import AI_BAD_ANSWER
+    from app.services.llm_analysis import LLMCallError
+    calls = []
+
+    def fake(system, user, tool, **kw):
+        calls.append({"tool": tool["name"], "user": user, "kw": kw})
+        if tool["name"] == "live_assist_plan":
+            if plan_fails:
+                raise LLMCallError(AI_BAD_ANSWER)
+            return {"phase": "Ф2", "phase_why": "w", "state": "тёплый", "state_why": "w",
+                    "anchor": "а", "next_step": "шаг плана", "scenario_step": "подпункт плана",
+                    "signals": []}
+        return _ans(phase="Ф2")
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    return calls
+
+
+def test_two_pass_off_by_default(test_operator, monkeypatch):
+    """Tумблер LIVE_TWO_PASS выключен по умолчанию — один вызов, как раньше."""
+    calls = _two_pass_llm(monkeypatch)
+    monkeypatch.delenv("LIVE_TWO_PASS", raising=False)
+    c = _client(test_operator)
+    r = _post(c, chat_id="tp-off")
+    assert r.json()["phase"] == "Ф2"
+    assert [x["tool"] for x in calls] == ["live_assist"]
+
+
+def test_two_pass_on_plan_then_variants(test_operator, monkeypatch):
+    """Tумблер включён: pass-1 — план (фаза и шаг), pass-2 — варианты по плану."""
+    calls = _two_pass_llm(monkeypatch)
+    monkeypatch.setenv("LIVE_TWO_PASS", "1")
+    c = _client(test_operator)
+    r = _post(c, chat_id="tp-on")
+    assert [x["tool"] for x in calls] == ["live_assist_plan", "live_assist"]
+    assert "шаг плана" in calls[1]["user"] and "подпункт плана" in calls[1]["user"]
+    assert r.json()["phase"] == "Ф2"
+
+
+def test_two_pass_plan_failure_falls_back(test_operator, monkeypatch):
+    """План-вызов упал — страховка: полный разбор одним вызовом, результат как при выключенном тумблере."""
+    calls = _two_pass_llm(monkeypatch, plan_fails=True)
+    monkeypatch.setenv("LIVE_TWO_PASS", "1")
+    c = _client(test_operator)
+    r = _post(c, chat_id="tp-fb")
+    assert r.json()["phase"] == "Ф2"
+    assert [x["tool"] for x in calls] == ["live_assist_plan", "live_assist"]

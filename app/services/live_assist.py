@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from pathlib import Path
 
@@ -192,6 +193,58 @@ _LIVE_TOOL = {
                      "scenario_step", "profile", "variants"],
     },
 }
+
+# Two-pass (LIVE_TWO_PASS=1): pass-1 — только план (фаза/состояние/шаг, дешёвая модель);
+# pass-2 — opus строит варианты строго по плану. План упал — разбор одним вызовом.
+_LIVE_TOOL_PLAN = {
+    "name": "live_assist_plan",
+    "description": "Планирование разбора: фаза, состояние и шаг сценария — без вариантов сообщений.",
+    "input_schema": {
+        "type": "object",
+        "properties": {p: _LIVE_TOOL["input_schema"]["properties"][p] for p in
+                       ("phase", "phase_why", "state", "state_why", "signals", "anchor", "next_step", "scenario_step")},
+        "required": ["phase", "phase_why", "state", "state_why", "signals", "anchor", "next_step", "scenario_step"],
+    },
+}
+
+
+def _two_pass_enabled() -> bool:
+    """Тумблер two-pass: LIVE_TWO_PASS=1 (по умолчанию выключен — один вызов, как раньше)."""
+    return (os.environ.get("LIVE_TWO_PASS") or "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _plan_model() -> str:
+    return (os.environ.get("LIVE_TWO_PASS_MODEL") or "claude-opus-5-5").strip()
+
+
+def _plan_lines(plan: dict) -> str:
+    lines = [f"Фаза: {plan.get('phase')}", f"Состояние: {plan.get('state')}"]
+    if plan.get("anchor"):
+        lines.append(f"Отвечаем на реплику: {plan['anchor']}")
+    if plan.get("next_step"):
+        lines.append(f"Следующий шаг сценария: {plan['next_step']}")
+    if plan.get("scenario_step"):
+        lines.append(f"Отработанный подпункт: {plan['scenario_step']}")
+    for s in (plan.get("signals") or [])[:6]:
+        lines.append(f"Сигнал: {s}")
+    return "\n".join(lines)
+
+
+def _analyze_two_pass(system: str, user: str) -> dict:
+    """Two-pass: план (дешёвая модель) → варианты (основная модель) по плану.
+    План не вернулся или упал — страховка: полный разбор одним вызовом."""
+    try:
+        plan = _call_claude_structured(system, user, _LIVE_TOOL_PLAN, max_tokens=1500, model=_plan_model())
+        if isinstance(plan, dict) and plan.get("phase") in PHASES:
+            return _call_claude_structured(
+                system,
+                user + "\n\n=== ПЛАН РАЗБОРА (pass 1: фаза и шаг уже определены) ===\n" + _plan_lines(plan) +
+                "\nСтрой варианты СТРОГО по этому плану: та же фаза, шаг next_step и подпункт scenario_step.",
+                _LIVE_TOOL, max_tokens=3000)
+        logger.warning("Two-pass: план без фазы (%r) — разбор одним вызовом", type(plan).__name__)
+    except Exception:
+        logger.exception("Two-pass: pass-1 упал — разбор одним вызовом")
+    return _call_claude_structured(system, user, _LIVE_TOOL, max_tokens=3000)
 
 
 def _clip(s, limit: int) -> str:
@@ -407,7 +460,9 @@ def analyze_dialog(transcript: str, stage: int = 2, avoid=None, regen=None, chat
     # корпус удачных фраз как образцы хода и стиля: скрыт по умолчанию (мало переписок — не с чего
     # брать); включается настройкой corpus_enabled=1, когда загружено больше переписок
     system = SYSTEM + (phrase_corpus.prompt_block() if _corpus_on() else "")
-    raw = _call_claude_structured(system, "\n\n".join(blocks), _LIVE_TOOL, max_tokens=3000)
+    user = "\n\n".join(blocks)
+    raw = _analyze_two_pass(system, user) if _two_pass_enabled() \
+        else _call_claude_structured(system, user, _LIVE_TOOL, max_tokens=3000)
     result = _remember(chat_id, memory, _normalize(raw))
     # готовые фразы корпуса (основной + запасной слои) — показать в панели как образцы хода;
     # при выключенном корпусе список пуст и панель скрывает блок корпуса
