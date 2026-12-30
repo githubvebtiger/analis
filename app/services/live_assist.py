@@ -329,6 +329,9 @@ def _remember(chat_id, memory: dict, result: dict) -> dict:
     old_idx = _phase_idx(memory.get("phase"))
     new_idx = _phase_idx(result.get("phase"))
     best = max(old_idx, new_idx)
+    if old_idx >= 0 and new_idx > old_idx + 1:
+        logger.warning("Живой разбор: перескок фазы %s → %s (chat_id=%s) — промежуточные фазы не подтверждены "
+                       "текстом; максимум взят в БД", PHASES[old_idx], PHASES[new_idx], chat_id)
     if best >= 0 and new_idx < old_idx:
         result["phase"] = memory.get("phase")       # отката нет — держим зафиксированную фазу
     moves = list(memory.get("moves") or [])

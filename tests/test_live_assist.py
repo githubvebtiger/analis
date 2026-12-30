@@ -197,3 +197,33 @@ def test_steps_accumulate_and_reach_prompt(test_operator, monkeypatch):
     st = get_live_state("steps-one")
     assert "переслать переписку Основа-Лицо" in st["steps"]      # шаг сохранён
     assert "переслать переписку Основа-Лицо" in calls[1]["user"]  # и дошёл в промпт
+
+
+def test_phase_skip_warning_logged(test_operator, monkeypatch, caplog):
+    """Перескок фазы больше чем на одну ступень — в лог (БД держит максимум, но оператор видит скачок)."""
+    import logging
+    _fake_llm(monkeypatch, [_ans(phase="Ф1"), _ans(phase="Ф3")])   # Ф1(0) → Ф3(2): скачок
+    c = _client(test_operator)
+    with caplog.at_level(logging.WARNING, logger="app.services.live_assist"):
+        _post(c, chat_id="skip-one")
+        _post(c, chat_id="skip-one")
+    assert any("skip-one" in str(r.getMessage()) for r in caplog.records)
+
+
+def test_unknown_phase_keeps_fixed_phase_in_result(test_operator, monkeypatch):
+    """Модель вернула неизвестную фазу — панель не пустеет: показываем зафиксированную фазу."""
+    import app.services.live_assist as LA
+    raws = []
+    def fake(system, user, tool, **kw):
+        raws.append(1)
+        a = _ans(phase="Ф2")
+        if len(raws) == 2:
+            a = _ans(phase="ФХ")           # мусорная фаза — нормализуется в ""
+        return a
+    LA._call_claude_structured = fake
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    c = _client(test_operator)
+    _post(c, chat_id="unknown-one")
+    r2 = _post(c, chat_id="unknown-one")
+    assert "phase" in r2.json(), r2.text
+    assert r2.json()["phase"] == "Ф2"      # откат не сжёг фазу и в панели
