@@ -164,6 +164,18 @@ def test_analyze_dialog_memory_unit(monkeypatch):
     assert st["next_step"] == "следующий шаг сценария"
 
 
+def test_tool_schema_requires_scenario_step():
+    """Модель обязана вернуть scenario_step — какой подпункт сценария отработан; шаг копится в памяти."""
+    import app.services.live_assist as LA
+    schema = LA._LIVE_TOOL["input_schema"]
+    assert "scenario_step" in schema["properties"]
+    assert "scenario_step" in schema["required"]
+    assert "scenario_step" in LA.SYSTEM          # задача описана в промпте
+    assert LA._normalize({**_ans(phase="Ф2"), "phase": "Ф2",
+                          "signals": [], "variants": [{"text": "нормальный вариант текста", "why": "w"}]
+                          })["scenario_step"] == _ans()["scenario_step"]
+
+
 def test_memory_block_has_phase_ladder(test_operator, monkeypatch):
     """Второй вызов видит лестницу фаз: достигнутая и следующая ступень — модель ведёт по порядку."""
     calls = _fake_llm(monkeypatch, [_ans(phase="Ф2"), _ans(phase="Ф2")])
