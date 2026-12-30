@@ -36,5 +36,10 @@ def start(key: str, fn: Callable, *args, **kwargs) -> bool:
             with _lock:
                 _running.discard(key)
 
-    threading.Thread(target=_wrap, name=f"analis-{key[:24]}", daemon=True).start()
+    try:
+        threading.Thread(target=_wrap, name=f"analis-{key[:24]}", daemon=True).start()
+    except Exception:
+        with _lock:
+            _running.discard(key)   # поток не запустился — ключ не должен залипать
+        raise
     return True

@@ -3,6 +3,7 @@
 Только предупреждаем — вызовы не блокируются. ≥ WARN_PCT — жёлтая плашка, ≥ 100% — красная
 и строка в подтверждениях платных кнопок.
 """
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -15,8 +16,11 @@ MAX_BUDGET = 1_000_000
 
 
 def parse_amount(raw: str) -> Optional[float]:
-    """«12,5» / «$12.50» / «1 000» → 12.5; пусто → None; мусор и ≤ 0 → ValueError."""
-    s = str(raw or "").strip().replace("$", "").replace(" ", "").replace(" ", "").replace(",", ".")
+    """«12,5» / «$12.50» / «1 000» → 12.5; «1,000» — тысячи, не запятая; пусто → None; мусор и ≤ 0 → ValueError."""
+    s = str(raw or "").strip().replace("$", "").replace(" ", "").replace(" ", "")
+    # «1,000» — запятая-тысячи: убираем, иначе «1,000» читается как 1.0 («1.000»)
+    s = re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)
+    s = s.replace(",", ".")
     if not s:
         return None
     v = round(float(s), 2)  # ValueError на мусоре

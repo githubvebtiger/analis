@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+import time
+from collections import defaultdict
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, Request
@@ -15,6 +17,33 @@ from app.web import _render, get_current_user
 logger = logging.getLogger("analis")
 
 router = APIRouter()
+
+# M1: ограничение частоты входа — 10 попыток за 5 минут по IP (in-memory).
+LOGIN_MAX_ATTEMPTS = 10
+LOGIN_WINDOW_SECONDS = 300
+_login_attempts: dict = defaultdict(list)
+_dummy_hash: str | None = None
+
+
+def _rate_limit_ok(ip: str) -> bool:
+    """True, если попытка разрешена; фиксирует её время. False — лимит исчерпан."""
+    now = time.monotonic()
+    attempts = [t for t in _login_attempts[ip] if now - t < LOGIN_WINDOW_SECONDS]
+    _login_attempts[ip] = attempts
+    if len(attempts) >= LOGIN_MAX_ATTEMPTS:
+        return False
+    attempts.append(now)
+    return True
+
+
+def _dummy_password_hash() -> str:
+    """Фиктивный PBKDF2-хэш: несуществующий пользователь тоже «проверяет пароль»,
+    чтобы время ответа не выдавало существование логина (enumeration)."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        from app.security import get_password_hash
+        _dummy_hash = get_password_hash("dummy-password-for-timing")
+    return _dummy_hash
 
 
 def _users_exist() -> bool:
@@ -96,8 +125,14 @@ async def login_page(request: Request, error: str = None):
 
 @router.post("/login", response_class=HTMLResponse)
 async def login(request: Request, username: str = Form(...), password: str = Form(...)):
+    ip = request.client.host if request.client else "unknown"
+    if not _rate_limit_ok(ip):
+        return JSONResponse({"error": "Слишком много попыток входа — подождите пару минут."},
+                            status_code=429)
     user = get_user_by_username(username)
-    if not user or not verify_password(password, user["hashed_password"]):
+    # Фиктивный verify при отсутствии пользователя — выравниваем время ответа
+    ok = verify_password(password, user["hashed_password"] if user else _dummy_password_hash())
+    if not user or not ok:
         return _render("login.html", {"request": request, "error": "Неверный логин или пароль", "current_user": None})
     try:
         rehash_user_password(user["id"], password)

@@ -81,6 +81,22 @@ def _no_retry_sleep(monkeypatch):
     monkeypatch.setattr(L, "_sleep", lambda s: None)
 
 
+@pytest.fixture(autouse=True)
+def _clean_login_limiter():
+    """Изоляция M1 rate-limit входа между тестами.
+
+    Счётчик попыток входа — общий на процесс (in-memory по IP). В проде это 10/5мин,
+    но в тестах все клиенты делят один IP, и попытки копятся по всей сессии, из-за чего
+    поздние тесты ловят 429 и падают не по своей логике. Сбрасываем счётчик перед каждым
+    тестом, чтобы каждый начинал с чистого лимита. Собственный тест лимита
+    (test_review_a1) делает свои 11 попыток внутри одного теста — сброс перед ним не мешает.
+    """
+    from app.routers import auth
+    auth._login_attempts.clear()
+    yield
+    auth._login_attempts.clear()
+
+
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(app)

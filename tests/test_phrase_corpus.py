@@ -10,12 +10,12 @@ import app.services.phrase_corpus as PC
 
 def test_operator_msgs_and_clean():
     t = ("[10.03 12:00] Оператор: привет\n"
-         "[10.03 12:05] Собеседник: ага\n"
+         "[10.03 12:05] Клиент: ага\n"
          "[10.03 12:10] Оператор (Иван): давай посмотрим\n")
-    msgs = PC._operator_msgs(t)
+    msgs = PC._msgs_with_context(t)             # пары (реплика операторов, предшествующая реплика клиента)
     assert len(msgs) == 2                       # строки клиента не берутся
-    assert msgs[0] == "привет"
-    assert "давай посмотрим" in msgs[1]         # «Оператор (Иван)» — тоже оператор
+    assert msgs[0] == ("привет", "")
+    assert msgs[1] == ("давай посмотрим", "ага")   # «Оператор (Иван)» — тоже оператор; контекст — реплика клиента
     assert PC._clean("  давай   посмотрим ") == "давай посмотрим"
     assert PC._clean("«цитата»") == "цитата"
 
@@ -34,24 +34,25 @@ def test_build_closes_dedupe_and_filters(monkeypatch):
         "[10.03 12:15] Оператор: понимаю, сам через это проходил, давай посмотрим что сделать\n"
         "[10.03 12:20] Оператор: у меня самому в повышении отказали, тебе сколько платят?\n"
     ) if aid == 1 else "")
-    out = PC.build()
+    good, fallback = PC.build()
     # вторая половина сделки; «ок» в неё не попала, дубли слиты, отказ/без-текста пропущены
-    assert out == [
-        "у меня самому в повышении отказали, тебе сколько платят?",
-        "понимаю, сам через это проходил, давай посмотрим что сделать",
+    assert good == [
+        {"text": "у меня самому в повышении отказали, тебе сколько платят?", "ctx": ""},
+        {"text": "понимаю, сам через это проходил, давай посмотрим что сделать", "ctx": ""},
     ]
+    assert fallback == []
 
 
 def test_build_empty_when_no_success(monkeypatch):
     monkeypatch.setattr(PC, "get_outcome_rows", lambda: [])
-    assert PC.build() == []
+    assert PC.build() == ([], [])
 
 
 def test_build_survives_db_error(monkeypatch):
     def boom():
         raise RuntimeError("db down")
     monkeypatch.setattr(PC, "get_outcome_rows", boom)
-    assert PC.build() == []
+    assert PC.build() == ([], [])
     monkeypatch.setattr(PC, "get_setting", lambda k, d=None: None)
     assert PC.prompt_block() == ""              # не падает, анализ идёт без примеров
 
@@ -69,9 +70,9 @@ def test_get_caches_in_settings(monkeypatch):
     monkeypatch.setattr(PC, "get_outcome_rows", rows)
     phrase = "сам через это проходил, давай посмотрим под твою ситуацию"
     monkeypatch.setattr(PC, "get_chat_transcript", lambda aid: f"[10.03 12:10] Оператор: {phrase}")
-    assert PC.get() == [phrase]
+    assert [i["text"] for i in PC.get()[0]] == [phrase]
     assert calls["n"] == 1
-    assert PC.get() == [phrase]                 # из кэша
+    assert [i["text"] for i in PC.get()[0]] == [phrase]   # из кэша
     assert calls["n"] == 1                      # пересборки не было
 
 

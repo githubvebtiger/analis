@@ -13,10 +13,13 @@ def _read_boot_id() -> str:
 
 def _proc_start(pid: int) -> Optional[str]:
     """Время старта процесса (поле 22 /proc/<pid>/stat) — отличает процесс от нового с тем же pid.
-    None — процесса нет; "" — /proc недоступен."""
+    None — процесса нет; "" — /proc недоступен вовсе (например, Windows): pid судят отдельно."""
     try:
         raw = Path(f"/proc/{pid}/stat").read_text()
     except FileNotFoundError:
+        # На Windows /proc отсутствует вовсе — это не «процесса нет», а «/proc недоступен»
+        if not Path("/proc").exists():
+            return ""
         return None
     except OSError:
         return ""

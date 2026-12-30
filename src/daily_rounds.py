@@ -85,8 +85,11 @@ def daily_rounds(transcript: Optional[str], ref: Optional[date] = None) -> Optio
 
     by_day: Dict[date, Dict] = {}
     prev = None   # (день, оператор ли) предыдущего сообщения — смена любого из двух начинает новый круг
+    undated = 0   # L8: сообщения с мусорной датой — учитываем вmsgs и рвём круг
     for d, is_op, n in zip(dates, sides, counts):
         if d is None:
+            undated += n
+            prev = None            # следующая строка начнёт новый круг
             continue
         row = by_day.setdefault(d, {"op": 0, "cl": 0, "op_msgs": 0, "cl_msgs": 0})
         side = "op" if is_op else "cl"
@@ -136,5 +139,5 @@ def daily_rounds(transcript: Optional[str], ref: Optional[date] = None) -> Optio
         "avg": (rounds / len(active)) if active else None,
         "max": top["op"] if top else 0,
         "max_label": top["label"] if top else "",
-        "msgs": sum(d["op_msgs"] + d["cl_msgs"] for d in days),
+        "msgs": sum(d["op_msgs"] + d["cl_msgs"] for d in days) + undated,
     }

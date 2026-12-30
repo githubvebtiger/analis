@@ -68,10 +68,18 @@ def load_telegram_json(
     if not is_peer and not any(_normalize_author(m.get("from") or m.get("from_id"), operator_aliases) == "operator"
                                for m in messages_raw):
         is_peer = _peer_by_name(data, messages_raw)
-    times = _same_clock([_parse_telegram_dt(m.get("date", "")) for m in messages_raw])
+    # M6: битая дата не должна ронять всю загрузку — парсим по каждому сообщению,
+    # при сбое пропускаем сообщение, остальное сохраняем.
+    parsed: List[tuple] = []
+    for m in messages_raw:
+        try:
+            parsed.append((m, _parse_telegram_dt(m.get("date", ""))))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    times = _same_clock([dt for _, dt in parsed])
 
     msgs: List[RawMessage] = []
-    for idx, m in enumerate(messages_raw):
+    for idx, (m, dt) in enumerate(parsed):
         from_field = m.get("from", "") or m.get("from_id", "")
         text = m.get("text", "")
         # Telegram может хранить text как list (с entities)
@@ -86,8 +94,6 @@ def load_telegram_json(
             text = "".join(text_parts)
         text = str(text or "")
 
-        dt = times[idx]
-
         is_fwd = bool(m.get("forwarded_from") or m.get("forwarded_from_id"))
         fwd_from = m.get("forwarded_from")
 
@@ -96,8 +102,18 @@ def load_telegram_json(
         else:
             author = _normalize_author(from_field, operator_aliases)
 
+        # M5: пересланное сообщение — не своя речь; объём засчитывается как пересылка
+        # (поля читаются в src/turns.py:76–79 для блока 3).
+        if is_fwd:
+            m["own_text"] = ""
+            m["forwarded_chars"] = len(text)
+
+        # L7: ключ "id" может быть равен None — тогда берём индекс, а не None
+        mid = m.get("id")
+        msg_id = idx if mid is None else mid
+
         msgs.append(RawMessage(
-            msg_id=m.get("id", idx),
+            msg_id=msg_id,
             dt=dt,
             author=author,
             text=text,

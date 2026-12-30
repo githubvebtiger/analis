@@ -532,6 +532,18 @@ async def upload_preview(request: Request):
         item = {"name": name, "status": "ok", "parsed": None, "declared": None,
                 "missed": None, "old": False, "duplicate": False, "overlap": None, "reason": ""}
         try:
+            # Размер проверяем до полного чтения (образец: /analyze, строки 301–305)
+            try:
+                f.file.seek(0, 2)
+                size = f.file.tell()
+                f.file.seek(0)
+            except (AttributeError, OSError, ValueError):
+                size = None
+            if size is not None and size > MAX_UPLOAD_SIZE:
+                item.update(status="error",
+                            reason=f"Файл «{name}» больше {MAX_UPLOAD_SIZE // (1024*1024)} МБ — такой не разберётся.")
+                out["files"].append(item)
+                continue
             content = await f.read()
             if len(content) > MAX_UPLOAD_SIZE:
                 item.update(status="error", reason="Файл больше 25 МБ.")
