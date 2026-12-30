@@ -6,12 +6,23 @@ from pathlib import Path
 
 # Изолированная БД и ключ — ДО импорта приложения.
 # Свой файл на процесс: параллельные прогоны pytest не затирают друг другу БД
-_TEST_DB = Path(os.environ.get("ANALIS_TEST_DB") or f"/tmp/analis_pytest_{os.getpid()}.db")
+import tempfile
+
+_TEST_DB = Path(tempfile.gettempdir()) / f"analis_pytest_{os.getpid()}.db"
+if os.environ.get("ANALIS_TEST_DB"):
+    _TEST_DB = Path(os.environ["ANALIS_TEST_DB"])
 if _TEST_DB.exists():
     try:
         _TEST_DB.unlink()
     except OSError:
         pass
+for _suffix in ("-wal", "-shm"):
+    _sidecar = _TEST_DB.parent / (_TEST_DB.name + _suffix)
+    if _sidecar.exists():
+        try:
+            _sidecar.unlink()
+        except OSError:
+            pass
 os.environ["ANALIS_DB_PATH"] = str(_TEST_DB)
 os.environ["SECRET_KEY"] = "test-secret-key-for-pytest-not-for-production-use"
 os.environ["DEMO_MODE"] = "0"
@@ -67,11 +78,32 @@ def extract_csrf(html: str) -> str:
 def setup_test_db():
     init_db()
     yield
+    # Windows: WinError 32 — файл ещё держит соединение (anyio-портал TestClient живёт в
+    # пуле потоков и закрывается позже). Сначала гасим наши соединения и ретраимся.
+    import gc
+    import sqlite3
+    import time
+    from app.db.connection import get_conn
+
     try:
-        _TEST_DB.unlink(missing_ok=True)
-    except TypeError:
-        if _TEST_DB.exists():
-            _TEST_DB.unlink()
+        conn = get_conn()          # гасим WAL/SHM и проверяем доступность файла
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        conn.close()
+    except sqlite3.Error:
+        pass
+    gc.collect()
+    last: OSError | None = None
+    for _ in range(10):
+        try:
+            _TEST_DB.unlink(missing_ok=True)
+            for extra in (_TEST_DB.with_suffix(".db-wal"), _TEST_DB.with_suffix(".db-shm")):
+                extra.unlink(missing_ok=True)
+            return
+        except PermissionError as exc:      # WinError 32
+            last = exc
+            time.sleep(0.2)
+    if last:
+        raise last
 
 
 @pytest.fixture(autouse=True)

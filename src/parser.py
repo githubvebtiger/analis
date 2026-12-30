@@ -13,7 +13,10 @@ def _parse_telegram_dt(dt_str: str) -> datetime:
 
 def _same_clock(dts: List[datetime]) -> List[datetime]:
     """Все времена — по одним часам и без пояса: дату с поясом нельзя вычесть из даты без него.
-    С поясом — переводим в пояс первого такого сообщения; без пояса — считаем, что они уже в нём."""
+    С поясом — переводим в пояс первого такого сообщения; без пояса — считаем, что они уже в нём.
+    Пояс берётся из ПЕРВОГО сообщения с поясом, а не из первого попавшегося с пояса: иначе
+    смешанная выгрузка ('10:00', '10:05+03:00', '07:10Z', '10:20') переводилась бы в UTC
+    и порядок менялся бы на обратный."""
     zone = next((d.tzinfo for d in dts if d.tzinfo), None)
     return [d.astimezone(zone).replace(tzinfo=None) if d.tzinfo else d for d in dts]
 
@@ -114,7 +117,8 @@ def load_telegram_json(
 
         msgs.append(RawMessage(
             msg_id=msg_id,
-            dt=dt,
+            dt=times[idx],          # единые часы (times[idx], а не сырой dt с поясом — иначе смешанные
+                                    # выгрузки дают сравнение naive с aware в check4 и обратный порядок)
             author=author,
             text=text,
             is_forward=is_fwd,
