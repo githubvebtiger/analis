@@ -68,5 +68,6 @@ Thumbs.db
 
 # Misc
 .pytest_cache/
+.pytest_tmp/
 .coverage
 htmlcov/
