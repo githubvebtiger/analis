@@ -621,7 +621,7 @@ def build_page(operator_id: int, a_batch: str = None, b_batch: str = None, code:
     if team:        # средние баллы команды — только по той же шкале, что «недавно» продажника
         team["overall_ok"] = _scales_ok(team["scale"], near["stats_r"]["scale"], "overall")
         team["chance_ok"] = _scales_ok(team["scale"], near["stats_r"]["scale"], "chance")
-    from app.web import _can_access_analysis   # поздний импорт: app.web тянет шаблоны
+    from app.access import _can_access_analysis   # лёгкий модуль: app.access без шаблонов
     for u in ups:                    # ссылка «Отчёт» в ленте — по первой переписке загрузки
         first = next(c["row"] for c in u["chats"] if c["id"] == u["first_id"])
         u["can_open"] = bool(viewer) and _can_access_analysis(viewer, first)
@@ -801,7 +801,7 @@ def compare_plays(operator_a: int, operator_b: int, code: str = None, viewer: di
     продажника: оценка ИИ, купившиеся первыми."""
     from app.db import get_transcripts
     from app.services.seller_tags import quote_author
-    from app.web import _can_access_analysis
+    from app.access import _can_access_analysis
     chats = {op: _load(op) for op in (operator_a, operator_b)}
     if not chats[operator_a] or not chats[operator_b]:
         return None
@@ -855,7 +855,7 @@ def others_gap(operator_id: int, viewer: dict = None, limit: int = GAP_MAX_ITEMS
     → [{"code", "title", "section", "n_me", "n_top", "top_name", "top_op", "example"}]."""
     from app.db import get_transcripts
     from app.services.seller_tags import quote_author
-    from app.web import _can_access_analysis
+    from app.access import _can_access_analysis
     mine_done = [c for c in _load(operator_id) if c["data"] and c["tag_state"]["code"] == "done"]
     by_op: Dict[int, List[dict]] = {}
     for c in _load(None):

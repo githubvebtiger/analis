@@ -26,8 +26,13 @@
 import os
 from pathlib import Path
 
-# Единственное место, где хранится путь: соединения читают его отсюда при каждом открытии
-DB_PATH = Path(os.environ.get("ANALIS_DB_PATH", "data/analis.db"))
+from app.config import BASE_DIR
+
+# Единственное место, где хранится путь: соединения читают его отсюда при каждом открытии.
+# Fallback привязан к каталогу проекта (BASE_DIR), а не к каталогу запуска: systemd и другой shell
+# пишут в ту же базу, данные не расползаются по разным файлам.
+_env_db = os.environ.get("ANALIS_DB_PATH", "").strip()
+DB_PATH = Path(_env_db) if _env_db else BASE_DIR / "data" / "analis.db"
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 from app.db.connection import (  # noqa: E402,F401

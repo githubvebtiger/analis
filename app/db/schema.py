@@ -71,16 +71,25 @@ def _migrate_autoincrement(conn) -> None:
     if not _todo():
         return
     conn.commit()
+    # FK выключаем на время пересоздания: DROP родительской таблицы при включённом FK
+    # сразу проверяет строки детей (иначе IntegrityError на осиротевших ссылках).
+    conn.execute("PRAGMA foreign_keys=OFF")
     conn.execute("BEGIN IMMEDIATE")
     try:
         cols_of = lambda t: {r[1] for r in conn.execute(f"PRAGMA table_info({t})")}
         for name, sql in _todo():                  # заново: соседний воркер мог уже всё сделать
             indexes = [r[0] for r in conn.execute(
                 "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL", (name,))]
-            conn.execute(f"ALTER TABLE {name} RENAME TO {name}__old")
-            conn.execute(_PK_RE.sub("id INTEGER PRIMARY KEY AUTOINCREMENT", sql, count=1))
-            conn.execute(f"INSERT INTO {name} SELECT * FROM {name}__old")
-            conn.execute(f"DROP TABLE {name}__old")
+            # Пересоздание без RENAME старой таблицы: CREATE нового → перенос строк → DROP старого →
+            # RENAME нового на имя. Иначе SQLite при RENAME переписывает FK-ссылки других таблиц
+            # на имя «__old», и после DROP они остаются висячими (например, analyses → chats).
+            sql2 = _PK_RE.sub("id INTEGER PRIMARY KEY AUTOINCREMENT", sql, count=1)
+            head, body = sql2.split("(", 1)
+            head = head.replace(f"CREATE TABLE {name}", f"CREATE TABLE {name}__new", 1)
+            conn.execute(f"{head}({body}")
+            conn.execute(f"INSERT INTO {name}__new SELECT * FROM {name}")
+            conn.execute(f"DROP TABLE {name}")
+            conn.execute(f"ALTER TABLE {name}__new RENAME TO {name}")
             for isql in indexes:
                 conn.execute(isql)
             floor = conn.execute(f"SELECT COALESCE(MAX(id), 0) FROM {name}").fetchone()[0]
@@ -92,6 +101,7 @@ def _migrate_autoincrement(conn) -> None:
             conn.execute("DELETE FROM sqlite_sequence WHERE name = ?", (name,))
             conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (name, floor))
         conn.execute("COMMIT")
+        conn.execute("PRAGMA foreign_keys=ON")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
@@ -152,14 +162,16 @@ _CORE_TABLES = """
         file_hash TEXT
     );
 
+    -- Один разбор на переписку (DOMAIN.md: Chat 1—1 Analysis); FK: переписка и оператор существуют.
     CREATE TABLE IF NOT EXISTS analyses (
         id INTEGER PRIMARY KEY,
-        chat_id INTEGER,
-        operator_id INTEGER,
+        chat_id INTEGER REFERENCES chats(id),
+        operator_id INTEGER REFERENCES operators(id),
         metrics_json TEXT,
         profiles_json TEXT,
         qualitative_json TEXT,
-        created_at TEXT
+        created_at TEXT,
+        UNIQUE(chat_id)
     );
 
     CREATE TABLE IF NOT EXISTS users (
@@ -521,6 +533,52 @@ def _migrate_analyses(cur) -> None:
         _add_column(cur, "analyses", col, typ)
 
 
+def _migrate_analyses_constraints(conn) -> None:
+    """Довести старую базу до нынешнего вида: UNIQUE(chat_id) и FK на chats/operators у analyses.
+    SQLite не умеет ADD CONSTRAINT — пересоздаём таблицу, сохраняя строки и колонки.
+    Дубли chat_id (старые данные): оставляем самый новый (max id). FK на время пересоздания выключаем:
+    строки с осиротевшими chat_id/operator_id остаются (их и так не видно в JOIN-запросах)."""
+    r = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='analyses'").fetchone()
+    sql = r[0] or ""
+    if not sql or "REFERENCES" in sql.upper():
+        return
+    rows = conn.execute("PRAGMA table_info(analyses)").fetchall()
+    cols = [x[1] for x in rows]
+    if "chat_id" not in cols or "operator_id" not in cols:
+        return
+    defs = []
+    for _cid, name, typ, notnull, dflt, pk in rows:
+        if name == "chat_id":
+            defs.append("chat_id INTEGER REFERENCES chats(id)")
+        elif name == "operator_id":
+            defs.append("operator_id INTEGER REFERENCES operators(id)")
+        elif pk:
+            defs.append(f"{name} INTEGER PRIMARY KEY")
+        else:
+            piece = f"{name} {typ or 'TEXT'}"
+            if notnull:
+                piece += " NOT NULL"
+            if dflt is not None:
+                piece += f" DEFAULT {dflt}"
+            defs.append(piece)
+    defs.append("UNIQUE(chat_id)")
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DELETE FROM analyses WHERE chat_id IS NOT NULL AND id NOT IN "
+                     "(SELECT MAX(id) FROM analyses WHERE chat_id IS NOT NULL GROUP BY chat_id)")
+        conn.execute("ALTER TABLE analyses RENAME TO analyses__old")
+        conn.execute("CREATE TABLE analyses (" + ", ".join(defs) + ")")
+        conn.execute("INSERT INTO analyses SELECT * FROM analyses__old")
+        conn.execute("DROP TABLE analyses__old")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("PRAGMA foreign_keys=ON")
+
+
 def _migrate_group_summaries(cur) -> None:
     """Статус фоновой сборки сводки, ключ (оператор, этап, область) и первая точка истории."""
     had = _columns(cur, "llm_group_summaries")
@@ -580,6 +638,8 @@ def init_db():
         conn.commit()
 
         _migrate_analyses(cur)
+        # UNIQUE(chat_id) и FK: довести старую базу до нынешнего вида (пересоздание таблицы)
+        _migrate_analyses_constraints(conn)
         # Имя владельца набора на момент создания (владелец мог быть удалён — owner_id тогда NULL)
         _add_column(cur, "outcome_sets", "owner_name", "TEXT")
         # Вопрос к ИИ: процесс, который на него отвечает (умер — вопрос прерван, а не «в работе» навсегда)

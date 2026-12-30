@@ -25,7 +25,7 @@ from app.services.llm_analysis import (RETRY_AFTER_MAX, LLMCallError, LLMConfigE
                                        _norm_phases, _strip_leaks, answered_model)
 from app.services.llm_usage import llm_context, llm_purpose
 from app.services.qual_prompts import PHASE_GOALS, _COMMON_RULES_SELLER
-from app.web import _can_access_analysis, _sees_all_reports
+from app.access import _can_access_analysis, _sees_all_reports
 
 logger = logging.getLogger("analis.outcome_sets")
 

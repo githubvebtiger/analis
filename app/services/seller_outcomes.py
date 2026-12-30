@@ -12,7 +12,7 @@ from app import errors
 from app.db import create_set, get_outcome_rows, get_transcript_lengths, list_sets, set_items_by_set
 from app.services import outcome_sets as S
 from app.services import outcomes as O
-from app.web import _sees_all_reports
+from app.access import _sees_all_reports
 
 TITLE_MAX = 80
 PAST_SETS = 5          # столько прошлых сравнений показываем на странице продажника

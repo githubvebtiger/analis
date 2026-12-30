@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup, escape
 
+from app.access import _can_access_analysis, _sees_all_reports, can_see_seller_base  # noqa: F401 — реэкспорт для роутеров и шаблонов
 from app.config import BASE_DIR, DEMO_MODE
 from app.groups import scope_of
 from app.db import count_open_ai_feedback, get_all_analyses, get_analyses_for_uploader, get_user_by_id
@@ -164,15 +165,8 @@ def file_date(name) -> str:
 templates.env.filters["file_date"] = file_date
 
 
-def _sees_all_reports(user: dict) -> bool:
-    """Главный админ (роль admin, без привязки к оператору) видит все отчёты."""
-    return bool(user) and user.get("role") == "admin" and not user.get("operator_id")
-
-
-def can_see_seller_base(user: Optional[dict]) -> bool:
-    """База продажника: главный админ и админы с галочкой «База продажников» (users.seller_base)."""
-    return bool(user) and (_sees_all_reports(user) or (user.get("role") == "admin" and bool(user.get("seller_base"))))
-
+# Права (_sees_all_reports, can_see_seller_base, _can_access_analysis) — в app/access.py (см. импорт выше),
+# чтобы сервисы не тянули их из презентационного слоя.
 
 templates.env.globals["can_see_seller_base"] = can_see_seller_base
 
@@ -215,12 +209,7 @@ def require_login(user: dict = Depends(get_current_user)):
     return user
 
 
-def _can_access_analysis(current_user: dict, db_analysis: dict) -> bool:
-    if not db_analysis:
-        return False
-    if _sees_all_reports(current_user):
-        return True
-    return db_analysis.get("uploaded_by") == current_user.get("id")
+
 
 
 def _render(name: str, context: dict) -> HTMLResponse:
