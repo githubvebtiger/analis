@@ -28,6 +28,7 @@ CORPUS_LIMIT = 12          # предел готовых фраз корпуса
 CORPUS_ENABLED_KEY = "corpus_enabled"   # корпус скрыт по умолчанию: мало переписок — не с чего брать
 MAX_MOVES = 10             # сколько уже предложенных ходов держим в памяти чата
 MOVE_MAX = 200             # длина одного хода в памяти и в промпте
+MAX_STEPS = 12             # сколько отработанных шагов сценария держим в памяти чата
 
 
 def _corpus_on() -> bool:
@@ -219,6 +220,7 @@ def _normalize(raw) -> dict:
         "state_why": _clip(raw.get("state_why"), MAX_WHY),
         "anchor": _clip(raw.get("anchor"), 300),        # на какую реплику отвечаем — показываем в панели
         "next_step": _clip(raw.get("next_step"), MAX_WHY),   # следующий ход сценария — показываем в панели
+        "scenario_step": _clip(raw.get("scenario_step") or "", 200),  # отработанный шаг — копится в памяти чата
         "profile": _norm_profile(raw.get("profile") if isinstance(raw.get("profile"), dict) else {}),
         "signals": [],
         "variants": [],
@@ -274,13 +276,23 @@ def _load_memory(chat_id) -> dict:
 
 
 def _memory_block(memory: dict) -> str:
-    """Блок памяти в промпт: достигнутая фаза (не откатываться), последний шаг, уже предложенные
-    ходы (не повторять) и профиль клиента (дополнять). Пустая строка — память пуста."""
+    """Блок памяти в промпт: лестница фаз (достигнутая и следующая ступень), отработанные шаги
+    сценария, последний шаг, уже предложенные ходы, профиль клиента. Пустая строка — память пуста."""
     lines = []
-    phase = memory.get("phase") or ""
-    if phase:
-        lines.append(f"Фаза: достигнута {phase} — ниже неё не откатывайся; более бедный текст "
-                     f"не отменяет пройденные фазы.")
+    idx = _phase_idx(memory.get("phase"))
+    if idx >= 0:
+        done = ", ".join(PHASES[:idx + 1])
+        lines.append(f"Пройдено: {done} — ниже неё не откатывайся; более бедный текст не отменяет "
+                     f"пройденные фазы.")
+        if idx + 1 < len(PHASES):
+            lines.append(f"Следующая ступень: {PHASES[idx + 1]} — переходи, только когда текущая фаза "
+                         f"пройдена (признак из блока «КОГДА ФАЗА ПРОЙДЕНА»).")
+    elif memory.get("phase"):
+        lines.append(f"Фаза: достигнута {memory['phase']} — ниже неё не откатывайся.")
+    steps = memory.get("steps") or []
+    if steps:
+        lines.append("Отработанные шаги сценария (не повторяй их — веди дальше):")
+        lines += [f"  - {s}" for s in steps[-MAX_STEPS:]]
     if memory.get("next_step"):
         lines.append(f"Последний шаг сценария: {_clip(memory['next_step'], MAX_WHY)}")
     moves = memory.get("moves") or []
@@ -318,6 +330,11 @@ def _remember(chat_id, memory: dict, result: dict) -> dict:
         if t and t not in moves:
             moves.append(t)
     moves = moves[-MAX_MOVES:]
+    steps = list(memory.get("steps") or [])
+    step = _clip(result.get("scenario_step") or "", 200)
+    if step and step not in steps:
+        steps.append(step)
+    steps = steps[-MAX_STEPS:]
     profile = {}
     old_profile = memory.get("profile") or {}
     for key in PROFILE_KEYS:
@@ -332,7 +349,8 @@ def _remember(chat_id, memory: dict, result: dict) -> dict:
                         phase=PHASES[best] if best >= 0 else "",
                         phase_idx=best if best >= 0 else None,
                         profile=profile, moves=moves,
-                        next_step=result.get("next_step") or memory.get("next_step"))
+                        next_step=result.get("next_step") or memory.get("next_step"),
+                        steps=steps)
     except Exception:
         logger.exception("Память живого разбора: не удалось сохранить состояние — разбор без записи")
     return result

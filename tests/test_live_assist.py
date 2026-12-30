@@ -54,9 +54,10 @@ def _fake_llm(monkeypatch, answers):
     return calls
 
 
-def _ans(phase="Ф2", facts=None, variants=("вариант advising клиенту про работу",), next_step="следующий шаг сценария"):
+def _ans(phase="Ф2", facts=None, variants=("вариант advising клиенту про работу",), next_step="следующий шаг сценария", steps=None):
     return {"phase": phase, "phase_why": "w", "state": "тёплый", "state_why": "w",
             "anchor": "а", "next_step": next_step,
+            "scenario_step": steps[0] if steps else "",
             "profile": {"facts": list(facts or []), "objections": [], "agreements": []},
             "signals": [],
             "variants": [{"text": v, "why": "w"} for v in variants]}
@@ -161,3 +162,26 @@ def test_analyze_dialog_memory_unit(monkeypatch):
     st = get_live_state("mem-eight")
     assert st["moves"] == ["первый совет по диалогу", "второй совет по диалогу"]
     assert st["next_step"] == "следующий шаг сценария"
+
+
+def test_memory_block_has_phase_ladder(test_operator, monkeypatch):
+    """Второй вызов видит лестницу фаз: достигнутая и следующая ступень — модель ведёт по порядку."""
+    calls = _fake_llm(monkeypatch, [_ans(phase="Ф2"), _ans(phase="Ф2")])
+    c = _client(test_operator)
+    _post(c, chat_id="ladder-one")
+    _post(c, chat_id="ladder-one")
+    assert "Пройдено: Ф1, Ф2" in calls[1]["user"]
+    assert "Следующая ступень: Ф3" in calls[1]["user"]
+
+
+def test_steps_accumulate_and_reach_prompt(test_operator, monkeypatch):
+    """Отработанные шаги сценария копятся в памяти и уходят в промпт следующего вызова."""
+    calls = _fake_llm(monkeypatch, [_ans(phase="Ф2", steps=["переслать переписку Основа-Лицо"]),
+                                    _ans(phase="Ф2", steps=["спросить о целях"])])
+    c = _client(test_operator)
+    _post(c, chat_id="steps-one")
+    _post(c, chat_id="steps-one")
+    from app.db.live_state import get_live_state
+    st = get_live_state("steps-one")
+    assert "переслать переписку Основа-Лицо" in st["steps"]      # шаг сохранён
+    assert "переслать переписку Основа-Лицо" in calls[1]["user"]  # и дошёл в промпт

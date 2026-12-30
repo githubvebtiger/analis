@@ -471,6 +471,7 @@ _LIVE_TABLES = """
         phase_idx INTEGER,
         profile_json TEXT,
         advised_json TEXT,
+        steps_json TEXT,
         updated_at TEXT
     );
 """
@@ -664,6 +665,8 @@ def init_db():
         _add_column(cur, "chats", "file_hash", "TEXT")
         # Скрытие оператора из выпадающего списка загрузки (без удаления данных/логина)
         _add_column(cur, "operators", "hidden", "INTEGER DEFAULT 0")
+        # Память живого разбора: отработанные шаги сценария (появились позже таблицы live_state)
+        _add_column(cur, "live_state", "steps_json", "TEXT")
         # Настройки приложения «ключ → значение» (бюджет ИИ на месяц и т.п.)
         cur.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)")
         _migrate_uploads(cur)
