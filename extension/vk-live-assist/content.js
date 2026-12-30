@@ -635,7 +635,8 @@ function updateCount() {
   const n = collected.length ? ' · ' + collected.length : '';
   const d = lastResult && lastResult.ok ? lastResult.data : null;
   const ver = 'Analis live-assist v' + chrome.runtime.getManifest().version +
-    ' — клик открывает/закрывает панель';
+    ' — клик открывает/закрывает панель. Анализ показывает: фазу диалога, состояние разговора, ' +
+    'сигналы клиента и 2–3 варианта следующего сообщения оператора.';
   if (d && (d.phase || d.state)) {
     // Бейдж фазы и состояния прямо на кнопке: видно без открытия панели
     b.textContent = '🧠 ' + [d.phase, d.state].filter(Boolean).join(' · ') + n;
