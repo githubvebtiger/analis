@@ -497,6 +497,15 @@ function ensureStyle() {
     .an-in { width: 100%; box-sizing: border-box; border: 1px solid #E4E2DC; border-radius: 10px;
       padding: 8px 10px; font: 14px 'Golos Text', system-ui, sans-serif; background: #fff; color: #17191E; margin: 4px 0; }
     .an-in:focus { outline: 2px solid #2747C9; border-color: #2747C9; }
+    /* видимый фокус для клавиатурной навигации */
+    .an-in:focus-visible, .an-tool:focus-visible, .an-analyze:focus-visible, .an-tab:focus-visible,
+    .an-copy:focus-visible, .an-close:focus-visible, .an-sent:focus-visible {
+      outline: 2px solid #2747C9; outline-offset: 2px; }
+    /* меньше движения по запросу системы */
+    @media (prefers-reduced-motion: reduce) {
+      .an-bar-in { animation: none; width: 100%; }
+      .an-details > summary::before { transition: none; }
+    }
     textarea.an-in { height: 70px; }
     .an-pill { display: inline-block; padding: 3px 10px; border-radius: 9999px; font-size: 13px;
       font-weight: 500; margin-right: 6px; white-space: nowrap; }
@@ -842,7 +851,7 @@ function corpusSectionHtml(d) {
     (words
       ? '● — фразы, подходящие фазе ' + d.phase + ' (подняты наверх).'
       : 'Проанализируй диалог — фразы отсортируются под текущую фазу.') + '</div>' +
-    ranked.map((r) => '<div class="an-sent" data-corpus="' + r.i + '" title="взять фразу в черновик">' +
+    ranked.map((r) => '<div class="an-sent" role="button" tabindex="0" data-corpus="' + r.i + '" title="взять фразу в черновик">' +
       '<span class="an-src an-src-base">база</span>' + (r.fit ? ' ● ' : ' ＋ ') + esc(r.it.text) +
       (r.it.ctx ? '<div class="an-ctx">было ответом на: «' + esc(r.it.ctx) + '»</div>' : '') + '</div>').join('') +
     '</div></details>';
@@ -944,7 +953,7 @@ function razborHtml() {
       'в вариантах ниже и нажмите «взять выделенное» — основу одного и конец другого. ' +
       'Метки источников: <span class="an-src an-src-ai">ИИ</span> — сгенерировано моделью под этот диалог, ' +
       '<span class="an-src an-src-base">база</span> — фраза из сохранённых переписок операторов.</div>' +
-      '<textarea class="an-in" id="an-draft" placeholder="Собранный ответ появится здесь">' + esc(draftText) + '</textarea>' +
+      '<textarea class="an-in" id="an-draft" aria-label="Черновик ответа" placeholder="Собранный ответ появится здесь…">' + esc(draftText) + '</textarea>' +
       '<button class="an-copy" id="an-draft-grab" style="width:100%;margin-bottom:6px">✂ ＋ взять выделенное мышкой</button>' +
       '<div style="display:flex;gap:8px">' +
       '<button class="an-copy" id="an-draft-copy" style="flex:1">📋 Копировать черновик</button>' +
@@ -959,7 +968,7 @@ function razborHtml() {
         '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
         (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
         '<div class="an-sents">' + splitSentences(v.text).map((s, j) =>
-          '<div class="an-sent" data-sent="' + i + '|' + j + '" title="взять фразу в черновик">＋ ' + esc(s) + '</div>').join('') + '</div>' +
+          '<div class="an-sent" role="button" tabindex="0" data-sent="' + i + '|' + j + '" title="взять фразу в черновик">＋ ' + esc(s) + '</div>').join('') + '</div>' +
         '<div style="display:flex;gap:8px">' +
         '<button class="an-copy" data-copy="' + i + '" style="flex:1">📋 Копировать</button>' +
         '<button class="an-copy" data-regen="' + i + '" style="flex:1" title="Сгенерировать заново только этот вариант (другой подход и формулировки); остальные сохранятся">⟳ Перегенерировать этот</button></div></div>').join('') +
@@ -990,7 +999,7 @@ function manualSectionHtml(open) {
     '<div class="an-details-body">' +
     '<div class="an-hint">Если сборщик что-то пропустил — вставьте переписку сюда ' +
     '(«Оператор: …» / «Клиент: …», с новой строки).</div>' +
-    '<textarea class="an-in" id="an-manual" placeholder="Оператор: …\nКлиент: …"></textarea>' +
+    '<textarea class="an-in" id="an-manual" aria-label="Текст диалога для разбора" placeholder="Оператор: …\nКлиент: …"></textarea>' +
     '<button class="an-analyze" id="an-manual-go" style="width:100%">▶ Проанализировать текст</button>' +
     '</div></details>';
 }
@@ -1125,6 +1134,10 @@ async function bindPanelHandlers() {
     refreshPreview();
     b.textContent = '✓ взято';
     setTimeout(() => { b.textContent = orig; }, 1200);
+  }));
+  // клавиатурная доступность фраз: Enter/Space — взять в черновик
+  panel.querySelectorAll('.an-sent').forEach((b) => b.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); }
   }));
   if (draftTa) draftTa.addEventListener('input', () => {
     draftText = draftTa.value;
