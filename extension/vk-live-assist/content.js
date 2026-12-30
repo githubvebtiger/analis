@@ -926,6 +926,7 @@ function razborHtml() {
   let html = '<div class="an-summary">' +
     (badges ? '<div style="margin-bottom:6px">' + badges + '</div>' : '') +
     (d.anchor ? '<div class="an-hint">Отвечаем на: «' + esc(d.anchor) + '»</div>' : '') +
+    (d.scenario_step ? '<div class="an-hint">Отработано: ' + esc(d.scenario_step) + '</div>' : '') +
     (d.next_step ? '<div class="an-hint">Дальше по сценарию: ' + esc(d.next_step) + '</div>' : '') +
     '</div>';
   // секция «Диагноз» — почему такая фаза и состояние
