@@ -20,7 +20,7 @@ async function getServer() {
   return (data[SERVER_KEY] || DEFAULT_SERVER).trim().replace(/\/+$/, '');
 }
 
-async function analyze(text, avoid, regen) {
+async function analyze(text, avoid, regen, chatId) {
   const base = await getServer();
   if (!base) {
     return {ok: false, error: 'Адрес сервера не задан. Откройте всплывающее окно расширения и сохраните адрес.'};
@@ -47,6 +47,8 @@ async function analyze(text, avoid, regen) {
   const payload = {text};
   if (avoid && avoid.length) payload.avoid = avoid;
   if (regen != null) payload.regen = regen;
+  // Память чата на сервере: фаза фиксируется между вызовами, повторные ходы не предлагаются
+  if (chatId && typeof chatId === 'string' && chatId.trim()) payload.chat_id = chatId.trim().slice(0, 200);
   const resp = await fetch(url, {
     method: 'POST',
     headers,
@@ -76,7 +78,7 @@ async function analyze(text, avoid, regen) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'analyze') {
-    analyze(msg.text || '', msg.avoid || null, msg.regen == null ? null : msg.regen).then(sendResponse);
+    analyze(msg.text || '', msg.avoid || null, msg.regen == null ? null : msg.regen, msg.chat_id || null).then(sendResponse);
     return true;                                 // ответ асинхронный
   }
   return false;

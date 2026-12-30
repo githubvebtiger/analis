@@ -1281,7 +1281,7 @@ function analyze(text, avoid, regen) {
   analyzing = true;
   panelOpen = true;
   renderPanel();                          // панель сразу показывает «анализ пошёл»
-  chrome.runtime.sendMessage({type: 'analyze', text: t, avoid: avoid || null, regen: regen == null ? null : regen}, async (res) => {
+  chrome.runtime.sendMessage({type: 'analyze', text: t, avoid: avoid || null, regen: regen == null ? null : regen, chat_id: dialogKey || null}, async (res) => {
     updateCount();
     analyzing = false;
     if (chrome.runtime.lastError) {
