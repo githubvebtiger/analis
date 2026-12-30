@@ -265,7 +265,7 @@ async def search_page(request: Request, q: str = "", who: str = "all", op: str =
     })
 
 
-PUBLIC_URL = (os.getenv("ANALIS_PUBLIC_URL") or "http://185.237.206.142:8082").strip().rstrip("/")
+PUBLIC_URL = (os.getenv("ANALIS_PUBLIC_URL") or "http://127.0.0.1:8080").strip().rstrip("/")
 
 
 def _attention_ctx(current_user: dict, op: str, stage: str) -> dict:

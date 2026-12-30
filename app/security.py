@@ -143,5 +143,5 @@ def csrf_ok(request, form_token: Optional[str] = None) -> bool:
     return hmac.compare_digest(cookie, supplied)
 
 
-SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
-CSRF_EXEMPT_PATHS = {"/health", "/login"}  # /login проверяем отдельно через форму
+# SAFE_METHODS и CSRF_EXEMPT_PATHS здесь были мёртвыми: exempt-пути хардкодятся в мидлвэре
+# app/main.py (!= "/health" плюс токен-аутентифицированный /live/analyze), метод проверяет сам мидлвэр.
