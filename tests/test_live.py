@@ -45,8 +45,29 @@ def test_live_analyze_returns_phase_state_and_variants(test_operator, monkeypatc
     assert d["profile"]["facts"] == ["деньги кончились"]  # профиль: дубль убран
     assert d["signals"] == ["деньги кончились"]          # дубль склеен
     assert len(d["variants"]) == 2                      # пустой вариант отброшен
-    assert "ЭТАП ПРОДАЖНИКА" in seen["system"]          # правила фаз в промпте
+    assert "СЦЕНАРИЙ ФАЗ" in seen["system"]              # сценарий фаз в промпте
     assert "деньги кончились совсем" in seen["user"]    # текст диалога дошёл
+
+
+def test_live_system_is_clean_prompt(test_operator, monkeypatch):
+    """SYSTEM живого разбора — только правила движения и сценарий Ф1–Ф4: без методички отчётов
+    (значок «скрипт N%», время ответа) и без дубля «ПЛАН ПО ФАЗАМ» (сценарий один — PHASE_SCRIPT_LIVE)."""
+    import app.services.live_assist as LA
+    seen = {}
+
+    def fake(system, user, tool, **kw):
+        seen["system"] = system
+        return {"phase": "Ф2", "phase_why": "w", "state": "тёплый", "state_why": "w", "anchor": "а",
+                "next_step": "s", "profile": {"facts": [], "objections": [], "agreements": []},
+                "signals": [], "variants": [{"text": "вариант хода оператора", "why": "w"}]}
+    monkeypatch.setattr(LA, "_call_claude_structured", fake)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    _post(_client(test_operator))
+    s = seen["system"]
+    assert "МЕТODИЧКА" not in s and "МЕТОДИЧКА" not in s        # методичка отчётов убрана
+    assert "скрипт N%" not in s and "Значок" not in s            # рубрика отчёта не в SYSTEM
+    assert "ПЛАН ПО ФАЗАМ" not in s                              # дубль плана убран (сценарий один)
+    assert "Ф1" in s                                             # сценарий с Ф1 дошёл
 
 
 def test_live_analyze_requires_login(test_operator, monkeypatch):

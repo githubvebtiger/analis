@@ -71,3 +71,4 @@ Thumbs.db
 .pytest_tmp/
 .coverage
 htmlcov/
+ki_log.txt
