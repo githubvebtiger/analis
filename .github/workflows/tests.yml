@@ -20,6 +20,10 @@ jobs:
           python-version: "3.12"
       - name: Зависимости
         run: pip install -r requirements-dev.txt
+      - name: Node-тест расширения
+        # Лёгкий тест детектора переключения диалогов (extension/vk-live-assist/tools/).
+        # Запускается до pytest — быстрый и независимый.
+        run: node extension/vk-live-assist/tools/switch-detection.test.js
       - name: Тесты
         # Не «python -m pytest», а раннер tools/run_tests.py: он глушит SIGINT
         # и SIGBREAK («сторож» воркспейса locally шлёт прерывание почти сразу;
