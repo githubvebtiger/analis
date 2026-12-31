@@ -21,4 +21,10 @@ jobs:
       - name: Зависимости
         run: pip install -r requirements-dev.txt
       - name: Тесты
-        run: python -m pytest tests -q --tb=short
+        # Не «python -m pytest», а раннер tools/run_tests.py: он глушит SIGINT
+        # и SIGBREAK (и «сторож» воркспейса, и что-то шлёт прерывание на самом
+        # раннере ~через 100с — дефолт SIGBREAK это KeyboardInterrupt в любом
+        # месте main-потока, ловили то ли на test_outcome_sets, то ли в фикстуре
+        # owner при ожидании /login). Хендлер считает сигналы и пишет ki_log.txt,
+        # дамп уходит в лог джобы.
+        run: python tools\run_tests.py tests -q --tb=short
