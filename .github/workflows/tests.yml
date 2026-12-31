@@ -49,9 +49,12 @@ jobs:
         # Если шаг «Тесты» выжил — здесь тот же rc. Если его прерывание убило
         # наповал (pwsh/bash вышел с 1, не дойдя до exit) — вердикт всё равно
         # берётся из файла, который написал сам раннер до sys.exit.
+        # tr -cd '0-9' — страховка от мусора в файле (CRLF «0\r» от текстового
+        # режима Windows ронял exit «0\r» при зелёных тестах; run#21).
         if: always()
         shell: bash
         run: |
-          rc=$(cat runner_rc.txt 2>/dev/null || echo 99)
-          echo "FINAL rc=$rc (99 = runner_rc.txt нет — раннер не дожил)"
+          rc=$(tr -cd '0-9' < runner_rc.txt 2>/dev/null)
+          [ -n "$rc" ] || rc=99
+          echo "FINAL rc=$rc (99 = runner_rc.txt нет или пуст — раннер не дожил)"
           exit "$rc"

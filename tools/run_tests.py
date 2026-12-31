@@ -104,9 +104,12 @@ if __name__ == "__main__":
     # выбрасывает остаток скрипта, выходя с 1 — маркер «STEP rc=» не печатается.
     # Локально в интерактивной консоли того же кода RC=0. Шахматы: второй шаг
     # workflow читает этот файл свежей оболочкой и пинит вердикт джобы.
+    # Без перевода строки и с newline="\n": на Windows текстовый режим писал
+    # бы «0\r\n», а bash $(cat) срезает лишь \n — «0\r» уезжало в exit и
+    # роняло вердикт-шаг при полностью зелёных тестах (run#21).
     try:
-        with open(RUNNER_RC, "w", encoding="utf-8") as f:
-            f.write("%d\n" % rc)
+        with open(RUNNER_RC, "w", encoding="utf-8", newline="\n") as f:
+            f.write("%d" % rc)
     except OSError:
         pass
     sys.exit(rc)
