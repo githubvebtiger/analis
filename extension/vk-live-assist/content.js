@@ -471,8 +471,9 @@ function ensureStyle() {
     .an-side-title { font-size: 11px; font-weight: 600; color: #5B606B; text-transform: uppercase;
       letter-spacing: .4px; margin: 0 0 6px; }
     .an-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-    /* липкая шапка: отрицательные поля гасят паддинг панели, чтобы полоса прилипала к самому верхнему краю */
-    .an-sticky { position: sticky; top: -16px; z-index: 2; background: #fff;
+    /* шапка: отрицательные поля гасят паддинг .an-body, чтобы полоса шла к самому верхнему краю.
+       Без sticky — скроллится вместе с контентом, ничего не залипает */
+    .an-sticky { background: #fff;
       margin: -16px -18px 0; padding: 14px 18px 8px; border-bottom: 1px solid #EFEDE7; }
     .an-h b { font-size: 15px; font-weight: 700; color: #17191E; letter-spacing: -.01em; }
     .an-tools { display: flex; align-items: center; }
