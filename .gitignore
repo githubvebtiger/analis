@@ -47,9 +47,13 @@ font_cache/
 *.db-*
 *.sqlite*
 
-# Настоящие переписки в примерах для тестов: лежат только на сервере
+# Настоящие переписки в примерах для тестов: раньше лежали только на сервере,
+# но без них CI глотал test_feedback/test_interim/test_web (KeyError: location
+# на пустом glob). Коммитим — 1.9 MB, зато CI прогоняет их по-настоящему.
 /tests/fixtures/*
 !/tests/fixtures/.gitkeep
+!/tests/fixtures/vk_web/
+!/tests/fixtures/vk_web/*.pdf
 *.pdf
 
 # Служебное

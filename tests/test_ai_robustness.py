@@ -413,7 +413,8 @@ def test_regen_first_item_of_each_kind_runs_alone():
     def run_item(item):
         with lock:
             log.append(("start", item["label"], time.monotonic()))
-        time.sleep(0.05)
+        time.sleep(0.4)   # 0.05 хватало мало: на загруженном CI-раннере старты
+                          # и концы ложились на один тик — max(start) == min(end)
         with lock:
             log.append(("end", item["label"], time.monotonic()))
 
