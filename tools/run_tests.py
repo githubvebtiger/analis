@@ -77,6 +77,30 @@ def _out(line):
 
 
 if __name__ == "__main__":
+    # Зомби-папка --basetemp (pytest.ini: .pytest-tmp). Если предыдущий прогон
+    # умер насовсем (сторож/kill), на Windows остаётся каталог с выжженным ACL:
+    # ни listing, ни chmod его не берут, и pytest на КАЖДОМ тесте с tmp_path
+    # получает PermissionError при очистке — десятки ERROR при полностью живых
+    # тестах (run локально 31.12: 43 ERROR из 897). Проверяем до pytest.main и
+    # чиним сами: takeown + icacls от своего же пользователя.
+    _BT = os.path.join(ROOT, ".pytest-tmp")
+    if os.path.isdir(_BT):
+        try:
+            os.listdir(_BT)
+        except OSError:
+            import subprocess
+            _out("RUNNER: .pytest-tmp — зомби-ACL, лечу takeown/icacls")
+            for _cmd in (["takeown", "/f", _BT, "/r", "/d", "Y"],
+                         ["icacls", _BT, "/grant", "%s:F" % os.environ.get("USERNAME", "fkcai"), "/t", "/q"]):
+                try:
+                    subprocess.run(_cmd, capture_output=True, timeout=300)
+                except (OSError, subprocess.SubprocessError) as e:
+                    _out("RUNNER: %s — %s" % (_cmd[0], e))
+            try:
+                os.listdir(_BT)
+                _out("RUNNER: каталог открылся")
+            except OSError as e:
+                _out("RUNNER: всё ещё закрыт (%s) — pytest почистит сам или упадёт" % e)
     _out("RUNNER argv=%r" % sys.argv[:4])
     try:
         _out("RUNNER: pytest.main старт")
