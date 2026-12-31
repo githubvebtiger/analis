@@ -83,3 +83,6 @@ htmlcov/
 ki_log.txt
 runner_rc.txt
 .pytest-tmp/
+
+tests/test_zz_flake_probe.py
+probe_out.txt
