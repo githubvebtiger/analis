@@ -27,4 +27,17 @@ jobs:
         # месте main-потока, ловили то ли на test_outcome_sets, то ли в фикстуре
         # owner при ожидании /login). Хендлер считает сигналы и пишет ki_log.txt,
         # дамп уходит в лог джобы.
-        run: python tools\run_tests.py tests -q --tb=short
+        #
+        # Явный `exit $LASTEXITCODE`: на GH-раннере (run#18) python вернул 0
+        # («RUNNER rc=0»), но шаг получил 1 через ~0.27с — призрачная единица
+        # рождается в обвязке шага pwsh после отработки скрипта. Локальный
+        # прогон того же кода: RC=0. Маркер «STEP rc=» покажет, что увидел pwsh:
+        #   STEP rc=0 + зелёный шаг  —传播 шага был виноват, починено;
+        #   STEP rc=0 + всё ещё 1    — pwsh умирает после скрипта (раннер-уровень);
+        #   STEP rc=1                — python-финализация на раннере реально
+        #                               возвращает 1 (spawn-дети/atexit), копать там.
+        run: |
+          python tools\run_tests.py tests -q --tb=short
+          $rc = $LASTEXITCODE
+          Write-Host "STEP rc=$rc"
+          exit $rc
