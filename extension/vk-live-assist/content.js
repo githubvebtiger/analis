@@ -446,9 +446,12 @@ function ensureStyle() {
       transition: background .15s, transform .15s; }
     #analis-live-btn button:hover { background: #1A3399; transform: scale(1.04); }
     #analis-live-panel { position: fixed; right: 18px; bottom: 66px; z-index: 99999; width: 560px;
-      background: #fff; color: #33373F; border-radius: 16px; padding: 16px 18px; font-size: 14px;
+      background: #fff; color: #33373F; border-radius: 16px; font-size: 14px;
       line-height: 1.5; box-shadow: 0 16px 44px rgba(2,6,23,.17); border: 1px solid #E4E2DC;
-      max-height: 78vh; overflow: auto; }
+      box-sizing: border-box; overflow: hidden; }
+    /* прокрутка живёт внутри .an-body, а ручки — на внешней оболочке: иначе absolute-дети
+       уезжали вместе с контентом (верхняя таблетка пряталась под шапку, уголок — за экран) */
+    .an-body { height: 100%; overflow: auto; padding: 16px 18px; box-sizing: border-box; }
     /* resize-ручки: верхний край — высота, левый край — ширина, правый нижний уголок — оба;
        двойной клик по любой ручке — сброс к размеру по умолчанию; размер запоминается */
     .an-rz-top { position: absolute; left: 16px; right: 16px; top: 0; height: 8px; cursor: ns-resize; z-index: 3; }
@@ -670,7 +673,6 @@ function applyPanelSize() {
   const s = panelSize || defaultPanelSize();
   panel.style.width = Math.min(s.w, window.innerWidth - 36) + 'px';
   panel.style.height = Math.min(s.h, window.innerHeight - 84) + 'px';
-  panel.style.maxHeight = 'none';          // высотой теперь управляем сами
 }
 
 async function loadPanelSize() {
@@ -1108,8 +1110,11 @@ function renderPanel() {
   applyPanelSize();
   const busy = collecting || analyzing;
   // шапка: название + закрытие (кнопки действий ушли в тулбар под вкладками);
-  // весь блок липнет к верху при прокрутке — вкладки и кнопки всегда под рукой
-  let html = '<div class="an-sticky"><div class="an-h"><b>Analis · разбор диалога</b>' +
+  // весь блок липнет к верху при прокрутке — вкладки и кнопки всегда под рукой;
+  // .an-body — единственный скроллируемый слой, ручки живут на внешней оболочке панели
+  const prevBody = panel.querySelector('.an-body');
+  const keepScroll = prevBody ? prevBody.scrollTop : 0;
+  let html = '<div class="an-body"><div class="an-sticky"><div class="an-h"><b>Analis · разбор диалога</b>' +
     '<button class="an-close" id="analis-close" aria-label="Закрыть панель" title="Закрыть панель">✕</button></div>' +
     '<div class="an-tabs">' + TABS.map(([id, name]) => {
       const count = id === 'dialog' ? collected.length : id === 'istoriya' ? lastHistory.length : 0;
@@ -1146,10 +1151,12 @@ function renderPanel() {
     html += '<button class="an-jump" id="an-jump" title="перейти к вариантам ответа">↓ ' +
       nv + ' варианта</button>';
   }
-  html += '<div class="an-rz-top" data-rz="top" title="потяни за край — высота (двойной клик — сброс)"></div>' +
-    '<div class="an-rz-left" data-rz="left" title="потяни за край — ширина (двойной клик — сброс)"></div>' +
-    '<div class="an-resize" data-rz="corner" title="уголок — тяни от панели: больше (двойной клик — сброс)"></div>';
+  html += '</div>';   // закрыть .an-body
+  html += '<div class="an-rz-top" data-rz="top" title="потяни за край — высота"></div>' +
+    '<div class="an-rz-left" data-rz="left" title="потяни за край — ширина"></div>' +
+    '<div class="an-resize" data-rz="corner" title="уголок — тяни от панели: больше"></div>';
   panel.innerHTML = html;
+  panel.querySelector('.an-body').scrollTop = keepScroll;   // перерисовка не сбрасывает прокрутку
   bindPanelHandlers();
 }
 
@@ -1324,12 +1331,8 @@ function bindResizeHandles() {
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
     });
-    h.addEventListener('dblclick', () => {
-      panelSize = defaultPanelSize();
-      applyPanelSize();
-      chrome.storage.local.set({[sizeKey]: panelSize});
-      renderPanel();
-    });
+    // dblclick-сброс убран: таблетка выглядит как кнопка, и случайное двойное нажатие
+    // прыгало на дефолтный размер («окно само стало больше»)
   });
 }
 
