@@ -1148,7 +1148,7 @@ function renderPanel() {
   }
   html += '<div class="an-rz-top" data-rz="top" title="потяни за край — высота (двойной клик — сброс)"></div>' +
     '<div class="an-rz-left" data-rz="left" title="потяни за край — ширина (двойной клик — сброс)"></div>' +
-    '<div class="an-resize" data-rz="corner" title="уголок — ширина и высота (двойной клик — сброс)"></div>';
+    '<div class="an-resize" data-rz="corner" title="уголок — тяни от панели: больше (двойной клик — сброс)"></div>';
   panel.innerHTML = html;
   bindPanelHandlers();
 }
@@ -1295,11 +1295,21 @@ function bindResizeHandles() {
       const sw = panel.offsetWidth, sh = panel.offsetHeight;
       const move = (ev) => {
         const s = {w: sw, h: sh};
-        if (mode === 'top' || mode === 'corner') {
+        if (mode === 'top') {
+          // верхний край: тянем вверх — панель растёт, вниз — убывает
           s.h = Math.max(PANEL_MIN_H, Math.min(sh + (sy - ev.clientY), window.innerHeight - 84));
         }
-        if (mode === 'left' || mode === 'corner') {
+        if (mode === 'left') {
+          // левый край: тянем влево — растёт, вправо — убывает
           s.w = Math.max(PANEL_MIN_W, Math.min(sw + (sx - ev.clientX), window.innerWidth - 36));
+        }
+        if (mode === 'corner') {
+          // уголок стоит у правого нижнего (панель закреплена за bottom/right):
+          // тянем ОТ панели (вниз-вправо) — больше, К панели (вверх-влево) — меньше.
+          // Раньше была та же формула что у верхнего края — вниз-вправо давало «меньше», и
+          // казалось, что панель только растёт.
+          s.h = Math.max(PANEL_MIN_H, Math.min(sh + (ev.clientY - sy), window.innerHeight - 84));
+          s.w = Math.max(PANEL_MIN_W, Math.min(sw + (ev.clientX - sx), window.innerWidth - 36));
         }
         panel.style.width = s.w + 'px';
         panel.style.height = s.h + 'px';
