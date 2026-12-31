@@ -446,9 +446,17 @@ function ensureStyle() {
       background: #fff; color: #33373F; border-radius: 16px; padding: 16px 18px; font-size: 14px;
       line-height: 1.5; box-shadow: 0 16px 44px rgba(2,6,23,.17); border: 1px solid #E4E2DC;
       max-height: 78vh; overflow: auto; }
-    /* растянуть панель за уголок: размер запоминается между открытиями */
-    .an-resize { position: absolute; right: 5px; bottom: 5px; width: 16px; height: 16px; cursor: nwse-resize; }
-    .an-resize::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px;
+    /* resize-ручки: верхний край — высота, левый край — ширина, правый нижний уголок — оба;
+       двойной клик по любой ручке — сброс к размеру по умолчанию; размер запоминается */
+    .an-rz-top { position: absolute; left: 16px; right: 16px; top: 0; height: 8px; cursor: ns-resize; z-index: 3; }
+    .an-rz-left { position: absolute; top: 16px; bottom: 16px; left: 0; width: 8px; cursor: ew-resize; z-index: 3; }
+    .an-rz-top::after { content: ''; position: absolute; left: 50%; top: 2px; transform: translateX(-50%);
+      width: 56px; height: 4px; border-radius: 2px; background: #D8D6CF; }
+    .an-rz-left::after { content: ''; position: absolute; top: 50%; left: 2px; transform: translateY(-50%);
+      width: 4px; height: 56px; border-radius: 2px; background: #D8D6CF; }
+    .an-rz-top:hover::after, .an-rz-left:hover::after { background: #2747C9; }
+    .an-resize { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; z-index: 3; }
+    .an-resize::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 10px; height: 10px;
       border-right: 2px solid #9AA0AA; border-bottom: 2px solid #9AA0AA; border-radius: 0 0 4px 0; }
     .an-resize:hover::after { border-color: #2747C9; }
     /* широкий режим: разбор слева, а карта фаз и профиль клиента всегда рядом справа */
@@ -457,6 +465,9 @@ function ensureStyle() {
     .an-side-title { font-size: 11px; font-weight: 600; color: #5B606B; text-transform: uppercase;
       letter-spacing: .4px; margin: 0 0 6px; }
     .an-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+    /* липкая шапка: отрицательные поля гасят паддинг панели, чтобы полоса прилипала к самому верхнему краю */
+    .an-sticky { position: sticky; top: -16px; z-index: 2; background: #fff;
+      margin: -16px -18px 0; padding: 14px 18px 8px; border-bottom: 1px solid #EFEDE7; }
     .an-h b { font-size: 15px; font-weight: 700; color: #17191E; letter-spacing: -.01em; }
     .an-tools { display: flex; align-items: center; }
     .an-tool { border: 1px solid #E4E2DC; border-radius: 8px; padding: 5px 10px; font: 500 12px 'Golos Text', system-ui, sans-serif;
@@ -1034,8 +1045,9 @@ function renderPanel() {
   }
   applyPanelSize();
   const busy = collecting || analyzing;
-  // шапка: название + закрытие (кнопки действий ушли в тулбар под вкладками)
-  let html = '<div class="an-h"><b>Analis · разбор диалога</b>' +
+  // шапка: название + закрытие (кнопки действий ушли в тулбар под вкладками);
+  // весь блок липнет к верху при прокрутке — вкладки и кнопки всегда под рукой
+  let html = '<div class="an-sticky"><div class="an-h"><b>Analis · разбор диалога</b>' +
     '<button class="an-close" id="analis-close">Закрыть ✕</button></div>' +
     '<div class="an-tabs">' + TABS.map(([id, name]) => {
       const count = id === 'dialog' ? collected.length : id === 'istoriya' ? lastHistory.length : 0;
@@ -1047,7 +1059,7 @@ function renderPanel() {
     '<div class="an-toolbar">' +
     '<button class="an-tool" id="an-collect"' + (busy ? ' disabled' : '') + '>⬆ Собрать весь диалог</button>' +
     '<button class="an-analyze" id="an-analyze"' + (busy ? ' disabled' : '') + '>▶ Проанализировать</button>' +
-    '</div>';
+    '</div></div>';
   const wide = panel.offsetWidth >= PANEL_WIDE_MIN;
   const main = currentTab === 'razbor' ? razborHtml()
     : currentTab === 'karta' ? phaseMapHtml()
@@ -1065,7 +1077,9 @@ function renderPanel() {
   } else {
     html += main;
   }
-  html += '<div class="an-resize" id="an-resize" title="тяни за уголок — изменить размер"></div>';
+  html += '<div class="an-rz-top" data-rz="top" title="потяни за край — высота (двойной клик — сброс)"></div>' +
+    '<div class="an-rz-left" data-rz="left" title="потяни за край — ширина (двойной клик — сброс)"></div>' +
+    '<div class="an-resize" data-rz="corner" title="уголок — ширина и высота (двойной клик — сброс)"></div>';
   panel.innerHTML = html;
   bindPanelHandlers();
 }
@@ -1186,29 +1200,56 @@ async function bindPanelHandlers() {
     savePanelState();
   }));
   refreshPreview();                            // превью сразу показывает текущий черновик
-  // растянуть за уголок: тянем вверх-влево — панель растёт (угол прижат к низу-правому экрана);
-  // по отпуску запоминаем размер и пересобираем раскладку (широкая → колонки, узкая → одна колонка)
-  const rh = panel.querySelector('#an-resize');
-  if (rh) rh.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    const sx = e.clientX, sy = e.clientY;
-    const sw = panel.offsetWidth, sh = panel.offsetHeight;
-    const move = (ev) => {
-      const w = Math.max(PANEL_MIN_W, Math.min(sw + (sx - ev.clientX), window.innerWidth - 36));
-      const h = Math.max(PANEL_MIN_H, Math.min(sh + (sy - ev.clientY), window.innerHeight - 84));
-      panel.style.width = w + 'px';
-      panel.style.height = h + 'px';
-      panelSize = {w, h};
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      if (panelSize) chrome.storage.local.set({[sizeKey]: panelSize});
+  bindResizeHandles();
+}
+
+/* ── Ресайз панели: верхний край — высота, левый — ширина, уголок — оба.
+   Двойной клик по ручке сбрасывает размер, изменение окна браузера
+   зажимает панель обратно (иначе она уезжала бы за край). ─────────────────── */
+let rzWinBound = false;
+
+function bindResizeHandles() {
+  if (!panel) return;
+  panel.querySelectorAll('[data-rz]').forEach((h) => {
+    h.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const mode = h.dataset.rz;               // 'top' | 'left' | 'corner'
+      const sx = e.clientX, sy = e.clientY;
+      const sw = panel.offsetWidth, sh = panel.offsetHeight;
+      const move = (ev) => {
+        const s = {w: sw, h: sh};
+        if (mode === 'top' || mode === 'corner') {
+          s.h = Math.max(PANEL_MIN_H, Math.min(sh + (sy - ev.clientY), window.innerHeight - 84));
+        }
+        if (mode === 'left' || mode === 'corner') {
+          s.w = Math.max(PANEL_MIN_W, Math.min(sw + (sx - ev.clientX), window.innerWidth - 36));
+        }
+        panel.style.width = s.w + 'px';
+        panel.style.height = s.h + 'px';
+        panelSize = s;
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        if (panelSize) chrome.storage.local.set({[sizeKey]: panelSize});
+        renderPanel();                          // пересобрать раскладку: wide ↔ узкая
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+    h.addEventListener('dblclick', () => {
+      panelSize = defaultPanelSize();
+      applyPanelSize();
+      chrome.storage.local.set({[sizeKey]: panelSize});
       renderPanel();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    });
   });
+}
+
+function bindResizeWindowClamp() {
+  if (rzWinBound) return;
+  rzWinBound = true;
+  window.addEventListener('resize', () => { if (panelOpen && panel) applyPanelSize(); });
 }
 
 /* ── Подтянуть сохранённое состояние панели (разбор, вкладка, профиль, история) ── */
@@ -1333,6 +1374,7 @@ async function start() {
     updateCount();                                 // бейдж фазы/состояния после восстановления
   }
   observer.observe(document.body, {childList: true, subtree: true});
+  bindResizeWindowClamp();                     // ресайз окна браузера — зажать панель обратно в экран
   // автосбор НЕ запускается сам — только по кнопке «⬆ Собрать весь диалог» в панели,
   // чтобы не дергать прокруткой без запроса пользователя
 }
