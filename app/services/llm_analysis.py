@@ -275,9 +275,11 @@ _SCORE_KEYS = ("emotion", "human", "reactions", "balance", "finale")
 SALE_KEY = "sale"
 # Метка data["scale"] — по какой шкале сделан разбор: 2 — продажник с 24.11.2026; 3 — с 22.12.2026
 # (набивщик по лестнице «сильные места и замечания», у продажника незаинтересованность — не провал Ф4);
-# 4 — продажник со строгой шкалой с 22.12.2026 (норма — 8, для 9 нужны сильные места выше сценария)
+# 4 — продажник со строгой шкалой с 22.12.2026 (норма — 8, для 9 нужны сильные места выше сценария);
+# 5 — набивщик со строгой шкалой с 31.12.2026 (та же strict-база, что у продажника)
 SCALE = 3
 SELLER_SCALE = 4
+SCALE_STAGE1_STRICT = 5
 
 
 def scale_era(data) -> str:
@@ -1331,7 +1333,7 @@ def analyze_single(transcript: str, client_name: str, stage: int = 2,
             item = None
         # Текст — только из списка: выдуманный моделью или с чужим номером не показываем
         c["text"], c["ts"] = (item["text"], item["ts"]) if item else ("", "")
-    data["scale"] = SELLER_SCALE if need_sale else SCALE   # прежние (без метки) оценены мягче
+    data["scale"] = SELLER_SCALE if need_sale else SCALE_STAGE1_STRICT   # прежние (без метки или scale 2–3) оценены мягче
     if not need_sale and isinstance(data.get("scores"), dict) and SALE_KEY in data["scores"]:
         # Набивщику шестой балл не положен: модель без строгой схемы могла его добавить
         data["scores"].pop(SALE_KEY)

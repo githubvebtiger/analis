@@ -292,8 +292,8 @@ def test_seller_overall_is_mean_of_six_with_sale():
 def test_seller_prompt_has_stretched_scale_and_sale_score():
     from app.services import qual_prompts as Q
     s1, s2 = Q.system_single(1), Q.system_single(2)
-    # Набивщик — та же растянутая шкала (с 22.12.2026), но пять баллов
-    assert "ТИПИЧНАЯ ОЦЕНКА ДЛЯ" not in s1 and "8 — не оценка «по умолчанию»" in s1 and "пять баллов" in s1 and "sale" not in s1
+    # Набивщик — та же строгая шкала, что у продажника (с 31.12.2026), но пять баллов
+    assert "ТИПИЧНАЯ ОЦЕНКА ДЛЯ" not in s1 and "8 — работа без замечаний" in s1 and "пять баллов" in s1 and "sale" not in s1
     assert "sale" not in Q.ANALYSIS_TOOL["input_schema"]["properties"]["scores"]["properties"]
     # Продажник — шкала без «7–8 по умолчанию», шестой балл, общая — среднее шести
     assert "ТИПИЧНАЯ ОЦЕНКА ДЛЯ" not in s2 and "не ниже 7, пока нет" not in s2
@@ -311,18 +311,21 @@ def test_seller_prompt_has_stretched_scale_and_sale_score():
     assert not any("ТИПИЧНАЯ ОЦЕНКА ДЛЯ" in p for p in (Q.SYSTEM_GROUP_STAGE2, Q.SYSTEM_GROUP, Q.system_single(1)))
 
 
-def test_seller_scale_is_strict_but_stage1_is_not():
-    """Строгая шкала продажника (22.12.2026): норма — 8, для 9 — места в разных моментах; набивщика не трогает."""
+def test_scale_is_strict_for_both_stages():
+    """Строгая шкала: продажник с 22.12.2026, набивщик с 31.12.2026 — норма — 8, для 9 — места в разных моментах."""
     from app.services import qual_prompts as Q
     from app.services.llm_analysis import scale_era
     s1, s2 = Q.system_single(1), Q.system_single(2)
     for must in ("Норма — не сильное место", "в РАЗНЫХ моментах разговора", "Своя история — шаг сценария",
-                 "Сильный ход — конкретный и выше сценария", "это 8, а не сильный ход", "обязательная норма (8)",
-                 "норма, а не «сухость»"):
+                 "обязательная норма (8)"):
+        assert must in s1 and must in s2, must
+    for must in ("Сильный ход — конкретный и выше сценария", "это 8, а не сильный ход", "норма, а не «сухость»"):
         assert must in s2 and must not in s1, must
-    assert "Сильное место — своя история к" in s1 and "Сильное место — своя история к" not in s2
-    assert [scale_era(d) for d in ({}, {"scale": None}, {"scale": 2}, {"scale": 3}, {"scale": 4}, None)] == \
-        ["old", "old", "new", "new", "strict", "old"]
+    # У набивщика своя лестница finale и ни слова о sale; у продажника — фазы
+    assert "Цель набивщика — НЕ назначить встречу" in s1 and "Цель набивщика" not in s2
+    assert "в блоке этапа продажника" in s2 and "в блоке этапа продажника" not in s1
+    assert [scale_era(d) for d in ({}, {"scale": None}, {"scale": 2}, {"scale": 3}, {"scale": 4}, {"scale": 5}, None)] == \
+        ["old", "old", "new", "new", "strict", "strict", "old"]
 
 
 def test_seller_analysis_retries_once_without_sale_score(monkeypatch):
@@ -347,7 +350,7 @@ def test_seller_analysis_retries_once_without_sale_score(monkeypatch):
     calls.clear()
     md, data = L.analyze_single("[01.01 10:00] Оператор: привет\n[01.01 10:01] Иван: привет", "Иван", stage=1)
     assert len(calls) == 1 and "sale" not in data["scores"] and "пять чисел" in calls[0] and "Продажа" not in md
-    assert data["scale"] == 3
+    assert data["scale"] == L.SCALE_STAGE1_STRICT   # строгая шкала набивщика с 31.12.2026
     # Набивщик, а модель всё же вернула шестой балл — отбрасываем, общая — среднее пяти
     monkeypatch.setattr(L, "_call_claude_structured",
                         lambda *a, **k: {**base, "scores": {**base["scores"], "sale": 2}, "score_notes": {"sale": "x"}})
