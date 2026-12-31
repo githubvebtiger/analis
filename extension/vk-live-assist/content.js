@@ -402,8 +402,11 @@ function restore() {
 /* Дизайн в стиле сайта анализис: Golos Text, цвета и радиусы из base.html */
 const STATE_TONES = {
   'тёплый':   ['#E7F4EE', '#0F5C45'],     // win: фон/текст как у метки «купил»
+  'спокойный':['#E7F4EE', '#0F5C45'],     // зелёная шкала: разговор идёт ровно
   'застрял':   ['#FBEFD9', '#6B3F00'],     // amber
+  'обычный':  ['#EFEDE7', '#5B606B'],     // нейтральное состояние — самый тихий бейдж
   'сложный':  ['#FBECEA', '#8A1F17'],     // lose: фон/текст как у метки «отказался»
+  'горячий':  ['#FBDCC4', '#9A3E00'],     // тёплый огонь: клиент прогрет, nearing сделка
   'остывает': ['#EFEDE7', '#5B606B'],     // bg-soft
   'новый':    ['#EEF1FC', '#1A3399'],     // tint-blue
 };
@@ -481,17 +484,23 @@ function ensureStyle() {
     .an-bar-in { height: 100%; width: 40%; background: #2747C9; border-radius: 2px;
       animation: anrun 1.1s linear infinite; }
     @keyframes anrun { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
-    .an-close { border: none; background: none; color: #5B606B; cursor: pointer; font-size: 13px; font-family: inherit; }
-    .an-close:hover { color: #17191E; text-decoration: underline; }
-    .an-tabs { display: flex; gap: 6px; margin: 8px 0 10px; flex-wrap: wrap; }
-    .an-tab { border: 1px solid #E4E2DC; border-radius: 9999px; padding: 4px 12px; font: 500 13px 'Golos Text', system-ui, sans-serif;
+    .an-close { border: none; background: none; color: #8A8F9A; cursor: pointer; font-size: 15px;
+      line-height: 1; padding: 4px 8px; border-radius: 8px; font-family: inherit; }
+    .an-close:hover { color: #17191E; background: #EFEDE7; }
+    /* вкладки: одна строка; при узкой панели — горизонтальный скролл без полосы прокрутки */
+    .an-tabs { display: flex; gap: 6px; margin: 8px 0 10px; flex-wrap: nowrap; overflow-x: auto;
+      scrollbar-width: none; }
+    .an-tabs::-webkit-scrollbar { display: none; }
+    .an-tab { flex: 0 0 auto; border: 1px solid #E4E2DC; border-radius: 9999px; padding: 4px 12px; font: 500 13px 'Golos Text', system-ui, sans-serif;
       background: #fff; color: #5B606B; cursor: pointer; font-family: inherit; }
     .an-tab:hover { background: #EFEDE7; }
     .an-tab.on { background: #EEF1FC; color: #1A3399; border-color: #C9D3F5; font-weight: 600; }
     .an-tab .an-count { font-size: 11px; color: #6B7280; margin-left: 4px; }
-    /* строка действий под вкладками — кнопки не переносятся и не обрезаются */
+    /* строка действий: сбор — вторичный и уже, анализ — главный и широкий */
     .an-toolbar { display: flex; gap: 8px; margin: 0 0 12px; }
-    .an-toolbar .an-tool, .an-toolbar .an-analyze { flex: 1; margin: 0; text-align: center;
+    .an-toolbar .an-tool { flex: 0 0 38%; margin: 0; text-align: center;
+      padding: 8px 12px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .an-toolbar .an-analyze { flex: 1; margin: 0; text-align: center;
       padding: 8px 12px; font-size: 13px; white-space: nowrap; }
     /* закреплённая сводка: фаза + состояние + «отвечаем на» остаются при прокрутке */
     .an-summary { position: sticky; top: 0; z-index: 3; background: #fff; padding: 6px 0 8px;
@@ -561,6 +570,39 @@ function ensureStyle() {
     .an-src-base { background: #E7F4EE; color: #0F5C45; }
     /* ситуация, на которую фразу из базы было ответом — под фразой, мелким шрифтом */
     .an-ctx { font-size: 11px; color: #6B7280; margin: 2px 0 0 4px; }
+    /* ── иерархия v2: сводка разбора, пузыри диалога, тихие метки, сворачиваемое ── */
+    .an-sum { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: #33373F; margin: 5px 0; }
+    .an-sum-ic { flex: 0 0 auto; line-height: 1.55; }
+    .an-sum b { color: #17191E; font-weight: 600; }
+    /* вкладка «Диалог»: пузыри как в VK — оператор справа, клиент слева, метка тихая */
+    .an-dlg-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+    .an-dlg { max-width: 88%; padding: 7px 11px; border-radius: 12px; background: #FAF9F6;
+      border: 1px solid #E4E2DC; font-size: 13px; color: #33373F; }
+    .an-dlg-op { align-self: flex-end; background: #EEF1FC; border-color: #C9D3F5; border-bottom-right-radius: 4px; }
+    .an-dlg-cl { align-self: flex-start; border-bottom-left-radius: 4px; }
+    .an-dlg-meta { font-size: 10px; color: #8A8F9A; margin-bottom: 2px; }
+    .an-dlg-text { white-space: pre-wrap; word-break: break-word; }
+    /* счётчик «N новых» в заголовке секции профиля — вместо бейджа на каждой строке */
+    .an-newsum { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 9999px;
+      background: #EEF1FC; color: #1A3399; font-size: 10px; font-weight: 600; }
+    .an-prev-label { font-size: 11px; color: #8A8F9A; margin-top: 10px; }
+    /* инструкция черновика — свёрнута по умолчанию, не ест место */
+    .an-hintbox { border: 1px dashed #E4E2DC; border-radius: 10px; padding: 5px 10px; margin: 4px 0 6px; background: #fff; }
+    .an-hintbox > summary { cursor: pointer; font-size: 12px; color: #6B7280; list-style: none; }
+    .an-hintbox > summary::-webkit-details-marker { display: none; }
+    .an-hintbox > summary::before { content: '❔ '; }
+    .an-hintbox .an-hint { font-size: 12px; }
+    /* строка «＋ фразы» варианта — сворачивается: тело карточки и так показывает текст */
+    .an-sents-wrap { margin-top: 6px; border-top: 1px dashed #E4E2DC; }
+    .an-sents-wrap > summary { cursor: pointer; font-size: 12px; color: #6B7280; padding: 5px 0 0; list-style: none; }
+    .an-sents-wrap > summary::-webkit-details-marker { display: none; }
+    .an-sents-wrap > summary::before { content: '＋ '; color: #1A3399; font-weight: 600; }
+    .an-sents-wrap[open] > summary { color: #1A3399; }
+    /* плавающий переход к вариантам: липнет к низу панели, ведёт к секции «Что отправить» */
+    .an-jump { position: sticky; bottom: 6px; display: block; margin: 8px 0 0 auto; border: 1px solid #C9D3F5;
+      border-radius: 9999px; background: #EEF1FC; color: #1A3399; font: 600 12px 'Golos Text', system-ui, sans-serif;
+      font-family: inherit; padding: 6px 14px; cursor: pointer; box-shadow: 0 4px 14px rgba(39,71,201,.18); }
+    .an-jump:hover { background: #DDE4FA; }
   `;
   document.head.appendChild(st);
 }
@@ -585,7 +627,7 @@ const draftKey = () => 'draft:' + dialogKey;
 function previewHtml() {
   const cl = collected.filter((m) => m.side === 'cl').slice(-1)[0];
   const t = (draftText || '').trim();
-  return '<div class="an-k" style="margin-top:10px">Превью в чате — как ответ выглядит в переписке</div>' +
+  return '<div class="an-prev-label">превью в чате — как ответ выглядит в переписке</div>' +
     '<div class="an-prev">' +
     (cl ? '<div class="an-prev-msg an-prev-cl" title="последнее сообщение клиента">' +
       esc(cl.text.length > 240 ? cl.text.slice(0, 240) + '…' : cl.text) + '</div>' : '') +
@@ -799,9 +841,13 @@ function profileSectionHtml(profile, marks) {
   for (const k of Object.keys(PROFILE_LABELS)) {
     const items = profile[k] || [];
     if (!items.length) continue;
-    html += '<div class="an-card"><div class="an-k">' + PROFILE_LABELS[k] + '</div>' +
+    // счётчик новых — в заголовке; бейдж на строке только когда новых мало (≤3), иначе шум
+    const news = items.filter((s) => (marks[k] || []).includes(s));
+    const badge = news.length && news.length <= 3;
+    html += '<div class="an-card"><div class="an-k">' + PROFILE_LABELS[k] +
+      (news.length ? '<span class="an-newsum">' + news.length + ' новых</span>' : '') + '</div>' +
       items.map((s) => '<div class="an-item">• ' + esc(s) +
-        ((marks[k] || []).includes(s) ? '<span class="an-new" title="добавлено в этом разборе">новое</span>' : '') +
+        (badge && news.includes(s) ? '<span class="an-new" title="добавлено в этом разборе">новое</span>' : '') +
         '</div>').join('') + '</div>';
   }
   return html || '<div class="an-hint">Профиль появится после первого разбора.</div>';
@@ -927,7 +973,15 @@ function razborHtml() {
       '<div class="an-item">Анализирую диалог… обычно 10–30 секунд</div>' +
       '<div class="an-bar"><div class="an-bar-in"></div></div></div>';
   }
-  if (!lastResult) return '<div class="an-hint">Разбора ещё нет — нажмите «▶ Проанализировать».</div>';
+  if (!lastResult) return '<div class="an-card"><div class="an-k">Как это работает — 3 шага</div>' +
+    '<div class="an-item" style="margin:6px 0"><b>1 · Собрать весь диалог</b> — подтянем всю переписку сверху донизу.</div>' +
+    '<div class="an-item" style="margin:6px 0"><b>2 · ▶ Проанализировать</b> — фаза сценария, состояние разговора, сигналы клиента.</div>' +
+    '<div class="an-item" style="margin:6px 0"><b>3 · Взять вариант</b> — клик по фразе кладёт её в черновик, черновик — в чат (есть превью).</div>' +
+    (collected.length
+      ? '<div class="an-hint" style="margin-top:8px">Диалог уже собран (' + collected.length +
+        ' сообщений) — можно сразу нажимать «▶ Проанализировать».</div>'
+      : '<div class="an-hint" style="margin-top:8px">Совет: можно вставить текст вручную — вкладка «Диалог».</div>') +
+    '</div>';
   if (!lastResult.ok) return '<div class="an-err">' + esc(lastResult.error || 'неизвестная ошибка') + '</div>';
   const d = lastResult.data;
   // закреплённая сводка: фаза + состояние + на что отвечаем — не уезжают при прокрутке
@@ -936,9 +990,9 @@ function razborHtml() {
   if (d.state) badges += pill(d.state, STATE_TONES[d.state] || TONE_BLUE);
   let html = '<div class="an-summary">' +
     (badges ? '<div style="margin-bottom:6px">' + badges + '</div>' : '') +
-    (d.anchor ? '<div class="an-hint">Отвечаем на: «' + esc(d.anchor) + '»</div>' : '') +
-    (d.scenario_step ? '<div class="an-hint">Отработано: ' + esc(d.scenario_step) + '</div>' : '') +
-    (d.next_step ? '<div class="an-hint">Дальше по сценарию: ' + esc(d.next_step) + '</div>' : '') +
+    (d.anchor ? '<div class="an-sum"><span class="an-sum-ic">💬</span><div><b>Отвечаем на:</b> «' + esc(d.anchor) + '»</div></div>' : '') +
+    (d.scenario_step ? '<div class="an-sum"><span class="an-sum-ic">✅</span><div><b>Отработано:</b> ' + esc(d.scenario_step) + '</div></div>' : '') +
+    (d.next_step ? '<div class="an-sum"><span class="an-sum-ic">➡️</span><div><b>Дальше по сценарию:</b> ' + esc(d.next_step) + '</div></div>' : '') +
     '</div>';
   // секция «Диагноз» — почему такая фаза и состояние
   if (d.phase_why || d.state_why) {
@@ -960,12 +1014,13 @@ function razborHtml() {
   // секция «Что отправить» — конструктор: фразы вариантов кликабельны + готовые варианты.
   // Источник каждой фразы помечен: ИИ — сгенерировано под этот диалог, база — из сохранённых переписок
   if (d.variants && d.variants.length) {
-    html += '<details class="an-details" open><summary>Что отправить</summary><div class="an-details-body">' +
+    html += '<details class="an-details" id="an-variants" open><summary>Что отправить</summary><div class="an-details-body">' +
       '<div class="an-card"><div class="an-k">Ваш черновик — соберите свой ответ</div>' +
-      '<div class="an-hint">Два способа: кликните «＋» под фразой ИЛИ выделите любой кусок мышкой ' +
+      '<details class="an-hintbox"><summary>как собирать ответ — 2 способа</summary>' +
+      '<div class="an-hint">Кликните «＋» под фразой ИЛИ выделите любой кусок мышкой ' +
       'в вариантах ниже и нажмите «взять выделенное» — основу одного и конец другого. ' +
       'Метки источников: <span class="an-src an-src-ai">ИИ</span> — сгенерировано моделью под этот диалог, ' +
-      '<span class="an-src an-src-base">база</span> — фраза из сохранённых переписок операторов.</div>' +
+      '<span class="an-src an-src-base">база</span> — фраза из сохранённых переписок операторов.</div></details>' +
       '<textarea class="an-in" id="an-draft" aria-label="Черновик ответа" placeholder="Собранный ответ появится здесь…">' + esc(draftText) + '</textarea>' +
       '<button class="an-copy" id="an-draft-grab" style="width:100%;margin-bottom:6px">✂ ＋ взять выделенное мышкой</button>' +
       '<div style="display:flex;gap:8px">' +
@@ -974,14 +1029,15 @@ function razborHtml() {
       '</div>' +
       previewHtml() +
       '</div>' +
-      '<button class="an-analyze" id="an-regen" style="width:100%;margin-bottom:6px">' +
-      '⟳ Перегенерировать ответы — другие подходы</button>' +
+      '<button class="an-copy" id="an-regen" style="width:auto;margin:0 0 8px">⟳ Перегенерировать — другие подходы</button>' +
       d.variants.map((v, i) => '<div class="an-card"><div class="an-k">Вариант ' + (i + 1) +
-        '<span class="an-src an-src-ai" title="сгенерировано моделью под этот диалог">ИИ</span></div>' +
+        '<span class="an-src an-src-ai" title="источник: сгенерировано моделью под этот диалог">истч: ИИ</span></div>' +
         '<div class="an-item" style="white-space:pre-wrap">' + esc(v.text) + '</div>' +
         (v.why ? '<div class="an-why">' + esc(v.why) + '</div>' : '') +
-        '<div class="an-sents">' + splitSentences(v.text).map((s, j) =>
-          '<div class="an-sent" role="button" tabindex="0" data-sent="' + i + '|' + j + '" title="взять фразу в черновик">＋ ' + esc(s) + '</div>').join('') + '</div>' +
+        '<details class="an-sents-wrap"><summary>фразы — собирать ответ по кускам</summary>' +
+        '<div class="an-sents" style="border-top:none;padding-top:4px">' + splitSentences(v.text).map((s, j) =>
+          '<div class="an-sent" role="button" tabindex="0" data-sent="' + i + '|' + j + '" title="взять фразу в черновик">＋ ' + esc(s) + '</div>').join('') +
+        '</div></details>' +
         '<div style="display:flex;gap:8px">' +
         '<button class="an-copy" data-copy="' + i + '" style="flex:1">📋 Копировать</button>' +
         '<button class="an-copy" data-regen="' + i + '" style="flex:1" title="Сгенерировать заново только этот вариант (другой подход и формулировки); остальные сохранятся">⟳ Перегенерировать этот</button></div></div>').join('') +
@@ -1019,8 +1075,12 @@ function manualSectionHtml(open) {
 
 /* ── Вкладка «Диалог»: что именно собрано и в каком порядке — для проверки ── */
 function dialogTabHtml() {
-  const head = (m) => (m.side === 'op' ? 'Оператор' : m.side === 'cl' ? 'Клиент' : 'Без метки стороны') +
-    (m.when ? ' · ' + esc(m.when) : '');
+  // пузыри как в VK: оператор справа (синеватые), клиент слева; метка стороны тихая,
+  // у реплик без метки — только время, без капс-«БЕЗ МЕТКИ СТОРОНЫ» на каждую строку
+  const meta = (m) => {
+    const label = m.side === 'op' ? 'Оператор' : m.side === 'cl' ? 'Клиент' : '';
+    return (label ? label + (m.when ? ' · ' : '') : '') + (m.when ? esc(m.when) : '');
+  };
   if (!collected.length) {
     return '<div class="an-hint">Диалог пока не собран. Нажмите «⬆ Собрать весь диалог» выше — ' +
       'или вставьте текст вручную ниже.</div>' + manualSectionHtml(true);
@@ -1029,9 +1089,11 @@ function dialogTabHtml() {
     ? '<span class="an-chip" style="background:#E7F4EE;color:#0F5C45;border-color:#BFE3D2">✓ весь диалог собран</span>'
     : '<span class="an-chip" style="background:#FBEFD9;color:#6B3F00;border-color:#EAD9B8">⚠ возможен пропуск — нажмите «Собрать весь диалог»</span>';
   return '<div class="an-meta">Собрано сообщений: ' + collected.length + ' ' + complete +
-    ' — порядок как в диалоге (сверху старые, снизу свежие), у каждой реплики дата.</div>' +
-    collected.map((m) => '<div class="an-card"><div class="an-k">' + head(m) + '</div>' +
-      '<div class="an-item" style="white-space:pre-wrap">' + esc(m.text) + '</div></div>').join('') +
+    ' — порядок как в диалоге (сверху старые, снизу свежие).</div>' +
+    '<div class="an-dlg-list">' + collected.map((m) =>
+      '<div class="an-dlg' + (m.side === 'op' ? ' an-dlg-op' : m.side === 'cl' ? ' an-dlg-cl' : '') + '">' +
+      (meta(m) ? '<div class="an-dlg-meta">' + meta(m) + '</div>' : '') +
+      '<div class="an-dlg-text">' + esc(m.text) + '</div></div>').join('') + '</div>' +
     manualSectionHtml(false);
 }
 
@@ -1048,7 +1110,7 @@ function renderPanel() {
   // шапка: название + закрытие (кнопки действий ушли в тулбар под вкладками);
   // весь блок липнет к верху при прокрутке — вкладки и кнопки всегда под рукой
   let html = '<div class="an-sticky"><div class="an-h"><b>Analis · разбор диалога</b>' +
-    '<button class="an-close" id="analis-close">Закрыть ✕</button></div>' +
+    '<button class="an-close" id="analis-close" aria-label="Закрыть панель" title="Закрыть панель">✕</button></div>' +
     '<div class="an-tabs">' + TABS.map(([id, name]) => {
       const count = id === 'dialog' ? collected.length : id === 'istoriya' ? lastHistory.length : 0;
       const cnt = count ? '<span class="an-count">(' + count + ')</span>' : '';
@@ -1076,6 +1138,13 @@ function renderPanel() {
       '</div></div>';
   } else {
     html += main;
+  }
+  // плавающий переход к вариантам: в длинном разборе они далеко — кнопка липнет к низу
+  const nv = lastResult && lastResult.ok && lastResult.data && Array.isArray(lastResult.data.variants)
+    ? lastResult.data.variants.length : 0;
+  if (currentTab === 'razbor' && !collecting && !analyzing && nv) {
+    html += '<button class="an-jump" id="an-jump" title="перейти к вариантам ответа">↓ ' +
+      nv + ' варианта</button>';
   }
   html += '<div class="an-rz-top" data-rz="top" title="потяни за край — высота (двойной клик — сброс)"></div>' +
     '<div class="an-rz-left" data-rz="left" title="потяни за край — ширина (двойной клик — сброс)"></div>' +
@@ -1199,6 +1268,14 @@ async function bindPanelHandlers() {
     renderPanel();
     savePanelState();
   }));
+  // плавающая кнопка: раскрыть секцию «Что отправить» и прокрутить к ней
+  const jm = panel.querySelector('#an-jump');
+  if (jm) jm.addEventListener('click', () => {
+    const t = panel.querySelector('#an-variants');
+    if (!t) return;
+    t.open = true;
+    t.scrollIntoView({behavior: 'smooth', block: 'start'});
+  });
   refreshPreview();                            // превью сразу показывает текущий черновик
   bindResizeHandles();
 }
