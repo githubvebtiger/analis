@@ -14,6 +14,13 @@
 #    ре-исполняют main-модуль через runpy.run_path(run_name="__mp_main__"),
 #    и без guard'а воркер запускает ВТОРОЙ pytest.main (вложенная сессия,
 #    _check_not_importing_main → RuntimeError во всех multiprocessing-тестах).
+#  * CREATE_NEW_PROCESS_GROUP: console ctrl-ивент «сторожа» (~100 с после
+#    старта консоли) уходит ВСЕЙ процесс-группе. run_tests.py глушит SIGINT
+#    сам, но любой прямой `python -m pytest` в той же консоли ловит
+#    KeyboardInterrupt где попало (даже после «9 passed» — на flush точки в
+#    colorama, run 31.12: test_owner_alive «падал» только локально). Поэтому
+#    runner при первом входе пере-запускает себя в новой процесс-группе:
+#    и свой SIGBREAK, и чужой ctrl-ивент консоли до pytest уже не доходят.
 import sys
 import os
 import time
@@ -38,6 +45,13 @@ _sigint_count = 0
 _IGNORED = {signal.SIGINT}
 if hasattr(signal, "SIGBREAK"):
     _IGNORED.add(signal.SIGBREAK)
+
+
+def _out(line):
+    """Диагностика ранера — в stdout с немедленным flush: в Actions-логе
+    stderr-строки ранера терялись/перемешивались, а по stdout порядок железный."""
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
 
 
 def _sigint_handler(signum, frame):
@@ -69,14 +83,27 @@ import pytest  # noqa: E402  (импорт глушим под SIG_IGN)
 for _s in _IGNORED:
     signal.signal(_s, _sigint_handler)
 
-def _out(line):
-    """Диагностика ранера — в stdout с немедленным flush: в Actions-логе
-    stderr-строки ранера терялись/перемешивались, а по stdout порядок железный."""
-    sys.stdout.write(line + "\n")
-    sys.stdout.flush()
-
-
 if __name__ == "__main__":
+    # Отдельная процесс-группа: перепрямой себя туда, чтобы console ctrl-ивент
+    # «сторожа» (всей группе консоли) не добивал ни pytest, ни сам runner.
+    # На Windows — CREATE_NEW_PROCESS_GROUP; на POSIX-раннере (CI ubuntu не
+    # используется, но на всякий) группы нет — ivен идёт процессу, и SIG_IGN
+    # выше его уже держит, так что re-exec только для nt.
+    if os.name == "nt" and os.environ.get("ANALIS_NO_REEXEC") != "1":
+        import subprocess
+        _flags = 0x00000200  # CREATE_NEW_PROCESS_GROUP
+        _env = dict(os.environ, ANALIS_NO_REEXEC="1")
+        _out("RUNNER: re-exec в новой процесс-группе (pid=%d)" % os.getpid())
+        _p = subprocess.run([sys.executable] + sys.argv, creationflags=_flags, env=_env)
+        _dump_ki_log("after-reexec")
+        _out("RUNNER rc=%s" % _p.returncode)
+        try:
+            with open(RUNNER_RC, "w", encoding="utf-8", newline="\n") as f:
+                f.write("%d" % _p.returncode)
+        except OSError:
+            pass
+        sys.exit(_p.returncode)
+
     # Зомби-папка --basetemp (pytest.ini: .pytest-tmp). Если предыдущий прогон
     # умер насовсем (сторож/kill), на Windows остаётся каталог с выжженным ACL:
     # ни listing, ни chmod его не берут, и pytest на КАЖДОМ тесте с tmp_path
