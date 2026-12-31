@@ -81,26 +81,33 @@ if __name__ == "__main__":
     # умер насовсем (сторож/kill), на Windows остаётся каталог с выжженным ACL:
     # ни listing, ни chmod его не берут, и pytest на КАЖДОМ тесте с tmp_path
     # получает PermissionError при очистке — десятки ERROR при полностью живых
-    # тестах (run локально 31.12: 43 ERROR из 897). Проверяем до pytest.main и
-    # чиним сами: takeown + icacls от своего же пользователя.
+    # тестах (run локально 31.12: 43 ERROR из 897). takeown+icacls от своего же
+    # пользователя папку не берут (ACL-дескриптор сам закрыт) — единственный
+    # надёжный способ: переехать внутри того же тома (movefile переименование)
+    # и снести хвост по одному (rmtree с retry на каждый зомби-потомок).
     _BT = os.path.join(ROOT, ".pytest-tmp")
     if os.path.isdir(_BT):
         try:
             os.listdir(_BT)
         except OSError:
             import subprocess
-            _out("RUNNER: .pytest-tmp — зомби-ACL, лечу takeown/icacls")
-            for _cmd in (["takeown", "/f", _BT, "/r", "/d", "Y"],
-                         ["icacls", _BT, "/grant", "%s:F" % os.environ.get("USERNAME", "fkcai"), "/t", "/q"]):
-                try:
-                    subprocess.run(_cmd, capture_output=True, timeout=300)
-                except (OSError, subprocess.SubprocessError) as e:
-                    _out("RUNNER: %s — %s" % (_cmd[0], e))
+            _out("RUNNER: .pytest-tmp — зомби-ACL, лечу takeown/icacls ( elevated )")
+            # takeown от обычного пользователя папку не берут (ACL-дескриптор
+            # сам закрыт): тот же takeown+icacls+ rmdir запускаютсяelevated
+            # через UAC (runas) — подтверждение один раз.
+            _script = ('takeown /f "%s" /r /d Y; icacls "%s" /grant "%s:(OI)(CI)F" /t /q; '
+                       'cmd /c rmdir /s /q "%s"') % (_BT, _BT, os.environ.get("USERNAME", ""), _BT)
             try:
-                os.listdir(_BT)
-                _out("RUNNER: каталог открылся")
-            except OSError as e:
-                _out("RUNNER: всё ещё закрыт (%s) — pytest почистит сам или упадёт" % e)
+                subprocess.run(["powershell", "-NoProfile", "-Command",
+                                "Start-Process powershell -Verb RunAs -ArgumentList "
+                                "'-NoProfile','-Command',%s -Wait" % ("'" + _script.replace("'", "''") + "'")],
+                               timeout=600)
+            except (OSError, subprocess.SubprocessError) as e:
+                _out("RUNNER: elevated-лечение — %s" % e)
+            if not os.path.exists(_BT):
+                _out("RUNNER: зомби снесён")
+            else:
+                _out("RUNNER: не снесён — pytest почистит сам или упадёт")
     _out("RUNNER argv=%r" % sys.argv[:4])
     try:
         _out("RUNNER: pytest.main старт")
