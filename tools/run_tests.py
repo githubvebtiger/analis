@@ -1,4 +1,4 @@
-﻿# Runner тестов: обёртка над pytest.main.
+# Runner тестов: обёртка над pytest.main.
 #
 # Зачем не «python -m pytest»:
 #  * «сторож» воркспейса шлёт SIGINT процессам pytest через ~1.6–2.5 с после
