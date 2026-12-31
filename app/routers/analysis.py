@@ -151,7 +151,11 @@ async def view_analysis(request: Request, analysis_id: str):
     declared_total = parsed_total = 0
     active_index = 0
     # Тексты переписок читаем, только если нужен значок скрипта; иначе — флаги одним запросом
-    need_script = cur_stage == 2 and bool(list_scripts(2))
+    if cur_stage == 1:
+        from src.nabiv_scripts import nabiv_scripts
+        need_script = bool(nabiv_scripts()) or bool(list_scripts(1))
+    else:
+        need_script = bool(list_scripts(2))
     with_text = get_transcript_ids([a.get("id") for a in op_rows])
     for a in op_rows:
         if a.get("id") == int(analysis_id):

@@ -293,11 +293,12 @@ def test_seller_prompt_has_stretched_scale_and_sale_score():
     from app.services import qual_prompts as Q
     s1, s2 = Q.system_single(1), Q.system_single(2)
     # Набивщик — та же строгая шкала, что у продажника (с 31.12.2026), но пять баллов
-    assert "ТИПИЧНАЯ ОЦЕНКА ДЛЯ" not in s1 and "8 — работа без замечаний" in s1 and "пять баллов" in s1 and "sale" not in s1
+    assert "ТИПИЧНАЯ ОЦЕНКА ДЛЯ" not in s1 and "замечаний нет И есть хотя бы одно сильное место" in s1 \
+        and "пять баллов" in s1 and "sale" not in s1
     assert "sale" not in Q.ANALYSIS_TOOL["input_schema"]["properties"]["scores"]["properties"]
     # Продажник — шкала без «7–8 по умолчанию», шестой балл, общая — среднее шести
     assert "ТИПИЧНАЯ ОЦЕНКА ДЛЯ" not in s2 and "не ниже 7, пока нет" not in s2
-    assert "8 — работа без замечаний; 9 — только если" in s2 and "sale — шестой балл" in s2 and "среднее арифметическое шести" in s2
+    assert "замечаний нет И есть хотя бы одно сильное место" in s2 and "sale — шестой балл" in s2 and "среднее арифметическое шести" in s2
     assert "balance не ниже 7" not in s2 and "7–8" not in s2 and "финал и работа по фазам продажи" in s2
     for must in ("Подстройка под стиль собеседника", "Без давления и допросов", "САМОПРОВЕРКА"):
         assert must in s2
@@ -312,14 +313,17 @@ def test_seller_prompt_has_stretched_scale_and_sale_score():
 
 
 def test_scale_is_strict_for_both_stages():
-    """Строгая шкала: продажник с 22.12.2026, набивщик с 31.12.2026 — норма — 8, для 9 — места в разных моментах."""
+    """Строгая шкала: продажник с 22.12.2026, набивщик с 31.12.2026; с 31.12.2026 норма — 7,
+    8 требует сильного места с цитатой, самопроверка «все ≥ 8»."""
     from app.services import qual_prompts as Q
     from app.services.llm_analysis import scale_era
     s1, s2 = Q.system_single(1), Q.system_single(2)
     for must in ("Норма — не сильное место", "в РАЗНЫХ моментах разговора", "Своя история — шаг сценария",
-                 "обязательная норма (8)"):
+                 "обязательная норма (7)"):
         assert must in s1 and must in s2, must
-    for must in ("Сильный ход — конкретный и выше сценария", "это 8, а не сильный ход", "норма, а не «сухость»"):
+    for must in ("Итоговая самопроверка", "замечаний нет И есть хотя бы одно сильное место"):
+        assert must in s1 and must in s2, must
+    for must in ("Сильный ход — конкретный и выше сценария", "это и есть норма (7), а не сильный ход", "норма, а не «сухость»"):
         assert must in s2 and must not in s1, must
     # У набивщика своя лестница finale и ни слова о sale; у продажника — фазы
     assert "Цель набивщика — НЕ назначить встречу" in s1 and "Цель набивщика" not in s2
@@ -434,13 +438,64 @@ def test_short_script_does_not_count_as_copied():
     assert u["copied"] == 0.0 and not u["flag"]
 
 
-def test_script_hint_only_when_flagged():
+def test_script_hint_numbers_always_give_direction():
+    """С цифрами скрипта строка идёт всегда (для own_words); предписание human — только при flag."""
     from app.services.llm_analysis import _script_hint
-    assert _script_hint(None) == "" and _script_hint({"copied": 0.3, "flag": False}) == ""
+    assert _script_hint(None) == ""
+    h = _script_hint({"copied": 0.3, "own": 0.85, "flag": False})
+    assert "15% текста оператора" in h and "own_words" in h and "weaknesses" not in h
     h = _script_hint({"copied": 0.72, "own": 0.2, "flag": True})
-    assert "80% текста оператора" in h and "перенесён на 72%" in h
+    assert "80% текста оператора" in h and "перенесён на 72%" in h and "weaknesses" in h
     h = _script_hint({"copied": 0.1, "own": 0.3, "flag": True})
     assert "70% текста оператора" in h and "перенесён" not in h
+
+
+def test_nabiv_scripts_repo_file():
+    """Скрипты набивщика из репо: 13 ниш, текст не пустой, ветки «Собеседник:» вычищены."""
+    from src.nabiv_scripts import nabiv_scripts
+    from src.script_match import script_usage
+    scripts = nabiv_scripts()
+    assert len(scripts) == 13 and all(s["title"] and s["text"].strip() for s in scripts)
+    assert all("Собеседник:" not in s["text"] for s in scripts)
+    # Оператор гоняет реплики из «Риэлтора» дословно → своя малая доля
+    lines = next(s for s in scripts if s["title"] == "Риэлтор")["text"].splitlines()[:3]
+    tr = "Переписка\n" + "\n".join(f"[01.10 10:0{i}] Оператор: {r}" for i, r in enumerate(lines)) \
+         + "\n[01.10 10:09] Иван: а ты сам откуда будешь знать?"
+    u = script_usage(tr, [s["text"] for s in scripts])
+    assert u["own"] < 0.2 and u["flag"]
+
+
+def test_chat_script_stage1_uses_repo_scripts(monkeypatch):
+    """_chat_script: этап 1 берёт скрипты набивщика из файла + DB stage 1; этап 2 — только DB."""
+    from app.services import ai_jobs as J
+    monkeypatch.setattr(J, "list_scripts", lambda stage: [{"text": "db stage скрипт"}])
+    texts = J.list_scripts(1)
+    # Набивщик с файлом: цифры считаются по union файла и DB
+    tr = "Переписка\n[01.10 10:00] Оператор: короткое своё сообщение про жизнь и работу"
+    u1 = J._chat_script(1, tr)
+    assert u1 is not None and u1["own"] > 0.5          # свой текст против скриптов набивщика
+    u2 = J._chat_script(2, tr)
+    assert u2 is not None                              # этап 2 — DB продажника
+    assert J._chat_script(1, None) is None and J._chat_script(2, None) is None
+
+
+def test_own_words_field_and_report_row():
+    """own_words в обеих схемах; строка «Как говорит оператор» в отчёте — только при наличии поля."""
+    from app.services import qual_prompts as Q
+    from app.services.llm_analysis import _fmt_analysis_md
+    for tool in (Q.ANALYSIS_TOOL, Q.ANALYSIS_TOOL_STAGE2):
+        props = tool["input_schema"]["properties"]
+        assert "own_words" in props and "own_words_note" in props
+        assert "own_words" in tool["input_schema"]["required"]
+        assert props["own_words"]["enum"] == ["своими словами", "смешанно", "заготовки"]
+    base = {"overall": 7.5, "overall_note": "ок", "continuation_chance": 6, "verdict": "в",
+            "scores": {"emotion": 8, "human": 8, "reactions": 8, "balance": 8, "finale": 8}, "client_type": "Контактный"}
+    md = _fmt_analysis_md(dict(base), "Иван")
+    assert "Как говорит оператор" not in md
+    md = _fmt_analysis_md({**base, "own_words": "заготовки", "own_words_note": "Почти всё из скрипта."}, "Иван")
+    assert "### Как говорит оператор\nзаготовки. Почти всё из скрипта." in md
+    # Строка идёт после типа собеседника и до критериев
+    assert md.index("Как говорит оператор") < md.index("### Критерии оценки")
 
 
 def test_reply_check_texts_and_issues(monkeypatch):

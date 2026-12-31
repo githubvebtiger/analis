@@ -118,7 +118,7 @@ def _attach_ai(nr: dict, rid, stage: int, with_script: bool = True, llm=_UNSET,
     nr["_llm_key"] = json.dumps({k: v for k, v in (llm or {}).items() if k not in ("status_at", "owner")},
                                 ensure_ascii=False, sort_keys=True, default=str)
     nr["_res_key"] = _short_hash({k: v for k, v in (llm or {}).items() if k not in ("status", "error", "status_at", "owner")})
-    if with_script and int(stage or 2) == 2 and rid:
+    if with_script and rid:
         transcript = get_chat_transcript(rid)
         nr["has_transcript"] = bool(transcript)
         nr["script"] = _chat_script(stage, transcript)

@@ -410,9 +410,9 @@ def test_f4_client_not_interested_is_not_operator_fail():
 def test_stage1_scale_and_taxonomy_versions():
     from app.services import qual_prompts as Q, seller_taxonomy as T
     p = Q.system_single(1)
-    assert "отсюда начинай" not in p and "образцово" in p and "отреагировал сухо или мимо его слов" in p
+    assert "отсюда начинай" not in p and "образцово" in p and "но откликнулся сухо или" in p
     assert "sale" not in p and "этапа продажника" not in p and "не ниже 7." not in p
-    assert "отреагировал сухо или мимо его слов" not in Q.system_single(2)
+    assert "но откликнулся сухо или" not in Q.system_single(2)
     assert T.TAXONOMY_VERSION == 2 and T.BY_CODE["s_warm"]["v"] == T.BY_CODE["s_responsive"]["v"] == 2
 
 

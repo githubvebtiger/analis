@@ -1118,6 +1118,11 @@ def _fmt_analysis_md(data: dict, client_name: str) -> str:
         f"## Разбор диалога ({client_name})\n",
         f"### Тип собеседника\n"
         f"{data.get('client_type') or '—'}. {data.get('client_type_note') or ''}\n",
+    ]
+    if data.get("own_words"):
+        parts.append(f"### Как говорит оператор\n"
+                     f"{data['own_words']}. {data.get('own_words_note') or ''}\n")
+    parts += [
         "### Критерии оценки\n\n"
         "| Критерий | Балл | Комментарий |\n|---|---|---|\n"
         + "\n".join(rows)
@@ -1243,15 +1248,17 @@ def has_messages(transcript: Optional[str]) -> bool:
 
 
 def _script_hint(script: Optional[dict]) -> str:
-    """Подсказка, только когда скрипт скопирован выше порога: иначе это шум для модели."""
-    if not script or not script.get("flag"):
+    """Данные о скрипте. При flag — предписание weaken/human; иначе только цифры для own_words."""
+    if not script:
         return ""
     from src.script_match import COPY_THRESHOLD
     why = f"{round((1 - script['own']) * 100)}% текста оператора — заготовки из скриптов почти дословно"
     if script["copied"] >= COPY_THRESHOLD:
         why += f", один скрипт перенесён на {round(script['copied'] * 100)}%"
-    return (f"Скрипт: оператор шлёт заготовки и мало пишет от себя ({why}). "
-            "Отметь это в weaknesses и учти в балле human (ниже 7).\n")
+    if script.get("flag"):
+        return (f"Скрипт: оператор шлёт заготовки и мало пишет от себя ({why}). "
+                "Отметь это в weaknesses и учти в балле human (ниже 7).\n")
+    return f"Скрипт: {why}. Используй это для own_words, сверяясь с текстом.\n"
 
 
 @llm_purpose("analysis")

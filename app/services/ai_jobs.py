@@ -33,10 +33,15 @@ logger = logging.getLogger("analis")
 
 
 def _chat_script(stage: int, transcript: Optional[str]) -> Optional[dict]:
-    """Сколько скрипта оператор шлёт дословно — только продажник и только при заданных скриптах."""
-    if int(stage or 2) != 2 or not transcript:
+    """Сколько скрипта оператор шлёт дословно. Этап 1: скрипты набивщика из репо + DB;
+    этап 2: скрипты продажника из DB. Пусто, если скриптов нет."""
+    if not transcript:
         return None
-    scripts = [x["text"] for x in list_scripts(2)]
+    if int(stage or 2) == 1:
+        from src.nabiv_scripts import nabiv_scripts
+        scripts = [x["text"] for x in nabiv_scripts()] + [x["text"] for x in list_scripts(1)]
+    else:
+        scripts = [x["text"] for x in list_scripts(2)]
     return script_usage(transcript, scripts) if scripts else None
 
 
