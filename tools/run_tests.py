@@ -19,6 +19,16 @@ import os
 import time
 import signal
 
+# На GH-раннере stdout у python — cp1252 (не utf-8, как в локальной консоли):
+# кириллица в маркерах ранера («старт», «вернул») роняла процесс с
+# UnicodeEncodeError до первого теста (run#16, падение за 1с). Reconfigure
+# в utf-8 + errors="replace" как страховка; pytest наследует те же потоки.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
