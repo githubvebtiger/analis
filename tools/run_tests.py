@@ -33,6 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 KI_LOG = os.path.join(ROOT, "ki_log.txt")
+RUNNER_RC = os.path.join(ROOT, "runner_rc.txt")
 _sigint_count = 0
 _IGNORED = {signal.SIGINT}
 if hasattr(signal, "SIGBREAK"):
@@ -94,6 +95,18 @@ if __name__ == "__main__":
         with open(KI_LOG, "a", encoding="utf-8") as f:
             f.write("ИТОГ: rc=%s, SIGINT пропущено: %d\n" % (rc, _sigint_count))
             f.flush()
+    except OSError:
+        pass
+    # Настоящий rc — в файл: run#19 показал, что на GH-раннере прерывание
+    # «сторожа» (~100с) достаётся и самому pwsh-шагу (консольный ctrl-ивент
+    # идёт всем процессам консоли): python его глотает и доживает до rc=0,
+    # а pwsh помечает скрипт прерванным и после выхода дочернего процесса
+    # выбрасывает остаток скрипта, выходя с 1 — маркер «STEP rc=» не печатается.
+    # Локально в интерактивной консоли того же кода RC=0. Шахматы: второй шаг
+    # workflow читает этот файл свежей оболочкой и пинит вердикт джобы.
+    try:
+        with open(RUNNER_RC, "w", encoding="utf-8") as f:
+            f.write("%d\n" % rc)
     except OSError:
         pass
     sys.exit(rc)

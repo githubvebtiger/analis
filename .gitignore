@@ -81,4 +81,5 @@ Thumbs.db
 .coverage
 htmlcov/
 ki_log.txt
+runner_rc.txt
 .pytest-tmp/
