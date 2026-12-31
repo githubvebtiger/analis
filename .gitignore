@@ -86,3 +86,9 @@ runner_rc.txt
 
 tests/test_zz_flake_probe.py
 probe_out.txt
+
+full_run*.txt
+f*_err.txt
+rmdir_out.txt
+takeown_out.txt
+probe_out.txt
