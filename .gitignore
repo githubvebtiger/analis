@@ -49,12 +49,17 @@ font_cache/
 
 # Настоящие переписки в примерах для тестов: раньше лежали только на сервере,
 # но без них CI глотал test_feedback/test_interim/test_web (KeyError: location
-# на пустом glob). Коммитим — 1.9 MB, зато CI прогоняет их по-настоящему.
+# на пустом glob) и test_tg_pdf_parser (FileNotFoundError фикстур). Коммитим —
+# 1.9 MB, зато CI прогоняет их по-настоящему. ВНИМАНИЕ на порядок: глобальный
+# *.pdf ниже перебивает ранние !-антиправила, поэтому антиправило для vk_web
+# дублируется ПОСЛЕ него.
 /tests/fixtures/*
 !/tests/fixtures/.gitkeep
+!/tests/fixtures/tg_new_format_lines.txt
 !/tests/fixtures/vk_web/
 !/tests/fixtures/vk_web/*.pdf
 *.pdf
+!/tests/fixtures/vk_web/*.pdf
 
 # Служебное
 node_modules/
