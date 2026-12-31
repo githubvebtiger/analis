@@ -42,11 +42,12 @@ def _sigint_handler(signum, frame):
 
 
 def _dump_ki_log(tag):
-    """Содержимое ki_log.txt в stderr — чтобы хвост CI-лога видел источник."""
+    """Содержимое ki_log.txt в stdout — чтобы хвост CI-лога видел источник."""
     try:
         with open(KI_LOG, "r", encoding="utf-8") as f:
-            sys.stderr.write("=== ki_log (%s) ===\n%s=== конец ki_log ===\n" % (tag, f.read()))
-            sys.stderr.flush()
+            _out("=== ki_log (%s) ===" % tag)
+            _out(f.read().rstrip())
+            _out("=== конец ki_log ===")
     except OSError:
         pass
 
@@ -57,18 +58,28 @@ import pytest  # noqa: E402  (импорт глушим под SIG_IGN)
 for _s in _IGNORED:
     signal.signal(_s, _sigint_handler)
 
+def _out(line):
+    """Диагностика ранера — в stdout с немедленным flush: в Actions-логе
+    stderr-строки ранера терялись/перемешивались, а по stdout порядок железный."""
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+
+
 if __name__ == "__main__":
-    sys.stderr.write("RUNNER argv=%r\n" % sys.argv[:4])
+    _out("RUNNER argv=%r" % sys.argv[:4])
     try:
+        _out("RUNNER: pytest.main старт")
         rc = pytest.main(sys.argv[1:])
+        _out("RUNNER: pytest.main вернул rc=%s" % rc)
     except KeyboardInterrupt:
         # pytest сам часто глотает KI и возвращает INTERRUPTED, но если
         # прервало мимо — показываем источник и даём suite один повтор.
-        sys.stderr.write("RUNNER: пойман KeyboardInterrupt, dump ki_log, повтор\n")
+        _out("RUNNER: пойман KeyboardInterrupt, dump ki_log, повтор")
         _dump_ki_log("before-retry")
         rc = pytest.main(sys.argv[1:])
+        _out("RUNNER: повтор вернул rc=%s" % rc)
     _dump_ki_log("after-run")
-    sys.stderr.write("RUNNER rc=%s\n" % rc)
+    _out("RUNNER rc=%s" % rc)
     try:
         with open(KI_LOG, "a", encoding="utf-8") as f:
             f.write("ИТОГ: rc=%s, SIGINT пропущено: %d\n" % (rc, _sigint_count))
