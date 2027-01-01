@@ -770,3 +770,13 @@ def test_stage1_skip_mark_not_spent_on_empty():
     out = annotate_stage1(tr)
     assert empty_mark() + "  [[" not in out
     assert "я водитель  [[НЕ УЧИТЫВАТЬ В ОЦЕНКЕ]]" in out   # пометка досталась настоящему ответу
+
+
+def test_contact_stay_is_minimum_not_strength():
+    """Согласие остаться на связи — минимум скрипта, не сильное место: правило
+    есть в вердикте группы обоих этапов и в калибровке шкалы набивщика (31.12)."""
+    from app.services.qual_prompts import SYSTEM_SINGLE_STAGE1, SYSTEM_GROUP_STAGE2
+    assert "Согласие остаться на связи — обязательный минимум скрипта" in SYSTEM_GROUP
+    assert "не бери диалоги, где итог только «остался на связи»" in SYSTEM_GROUP
+    assert "«Согласился общаться», «не оборвал разговор» — не плюс" in SYSTEM_GROUP_STAGE2
+    assert "обязательный минимум скрипта, а не\n  сильное место и не повод для 8+" in SYSTEM_SINGLE_STAGE1
